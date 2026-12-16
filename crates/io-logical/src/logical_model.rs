@@ -11,7 +11,7 @@ use crate::variable::Variable;
 ///
 /// The model is *multi-valued*: every variable has levels `0..=maximum level`, and an update
 /// function selects one level per step. Boolean models are the special case where every maximum
-/// level is `0`; nothing in the model assumes it.
+/// level is `1` (a Boolean variable's levels are `0` and `1`); nothing in the model assumes it.
 ///
 /// # Order is deterministic
 ///

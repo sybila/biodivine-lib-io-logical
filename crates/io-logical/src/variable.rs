@@ -8,9 +8,10 @@ use crate::update::UpdateFunction;
 /// One variable of a logical model: an identifier, a range of levels, an optional initial level,
 /// an optional position, annotations, and an update function.
 ///
-/// A new variable is Boolean (its maximum level is `0`) with an unknown update function. The
-/// setters return a [`ModelError`] when they would break an invariant — for example when a level
-/// does not fit under the maximum level.
+/// A new variable is Boolean with an unknown update function. *Boolean* means its levels are `0`
+/// and `1`, that is its [maximum level](Variable::max_level) is `1`; a variable that can only
+/// take level `0` has maximum level `0`. The setters return a [`ModelError`] when they would
+/// break an invariant — for example when a level does not fit under the maximum level.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
@@ -43,13 +44,14 @@ pub struct Variable {
 }
 
 impl Variable {
-    /// A variable named `identifier`, Boolean (maximum level `0`), without initial level,
-    /// position, annotations, and with an unknown update function.
+    /// A variable named `identifier`, Boolean (its levels are `0` and `1`, so its maximum level
+    /// is `1`), without initial level, position, annotations, and with an unknown update
+    /// function.
     pub fn new(identifier: VariableName) -> Self {
         Variable {
             identifier,
             display_name: None,
-            max_level: Level::new(0),
+            max_level: Level::new(1),
             initial_level: None,
             position: None,
             annotations: Annotations::new(),
