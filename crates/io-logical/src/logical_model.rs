@@ -1,9 +1,10 @@
 //! The semantic model: variables with their update functions and the regulations between them.
 
+use crate::condition::{ComparisonOperator, Condition};
 use crate::error::{LevelContext, ModelError};
-use crate::name::VariableName;
+use crate::name::{Level, VariableName};
 use crate::regulation::Regulation;
-use crate::update::UpdateFunction;
+use crate::update::{Term, UpdateFunction};
 use crate::variable::Variable;
 
 /// A logical model: an ordered list of variables and an ordered list of regulations between
@@ -210,5 +211,131 @@ impl LogicalModel {
         self.find_variable_mut(name)
             .ok_or_else(|| ModelError::UnknownVariable { name: name.clone() })?
             .set_update_function(update_function)
+    }
+
+    /// Gives every input the identity update function.
+    ///
+    /// An *input* is a variable whose update function is unknown and that nothing regulates
+    /// ([`is_input`](LogicalModel::is_input)); its level never changes on its own. Some file
+    /// formats have no way to write "no update function" and instead write the identity function
+    /// `x` (selecting level 1 exactly when the variable is already at level 1, and level 0
+    /// otherwise), which leaves the level unchanged too. This method makes that rewrite explicit:
+    /// after it, every input has the [`identity`](Self::identity_update_function) update function
+    /// instead of [`UpdateFunction::Unknown`], and so is no longer an input by the model's own
+    /// definition — the two representations are interchangeable, and this is the one that turns
+    /// into text in the Boolean formats.
+    ///
+    /// The inverse operation is [`turn_identities_into_inputs`](Self::turn_identities_into_inputs).
+    /// Converting a model to a Boolean format calls this on a copy, so the caller's model keeps
+    /// its inputs.
+    pub fn turn_inputs_into_identities(&mut self) {
+        let inputs: Vec<VariableName> = self
+            .variables
+            .iter()
+            .filter(|variable| self.is_input(variable.identifier()))
+            .map(|variable| variable.identifier().clone())
+            .collect();
+        for name in inputs {
+            if let Some(variable) = self.find_variable_mut(&name) {
+                let function =
+                    Self::identity_update_function(variable.identifier(), variable.max_level());
+                // The identity function never exceeds the variable's maximum level, so this
+                // cannot fail; the variable is right here in the model.
+                let _ = variable.set_update_function(function);
+            }
+        }
+    }
+
+    /// Turns every identity update function back into an unknown one.
+    ///
+    /// The inverse of [`turn_inputs_into_identities`](Self::turn_inputs_into_identities): every
+    /// variable whose update function is exactly the identity function for its maximum level
+    /// gets [`UpdateFunction::Unknown`] again. A variable that nothing then regulates is an input
+    /// again; one that something regulates becomes partially specified. Variables whose function
+    /// is not the identity are left alone.
+    pub fn turn_identities_into_inputs(&mut self) {
+        let identities: Vec<VariableName> = self
+            .variables
+            .iter()
+            .filter(|variable| {
+                Self::is_identity_update_function(
+                    variable.update_function(),
+                    variable.identifier(),
+                    variable.max_level(),
+                )
+            })
+            .map(|variable| variable.identifier().clone())
+            .collect();
+        for name in identities {
+            if let Some(variable) = self.find_variable_mut(&name) {
+                *variable.update_function_mut() = UpdateFunction::Unknown;
+            }
+        }
+    }
+
+    /// The identity update function of `name` over levels `0..=max_level`: the terms select the
+    /// variable's current level, from the highest down (the first matching term wins), so the
+    /// function selects exactly the level the variable already has.
+    fn identity_update_function(name: &VariableName, max_level: Level) -> UpdateFunction {
+        let mut terms = Vec::new();
+        let mut level = max_level;
+        while level.value() > 0 {
+            terms.push(Term::new(
+                level,
+                Condition::comparison(name.clone(), ComparisonOperator::GreaterOrEqual, level),
+            ));
+            level = Level::new(level.value() - 1);
+        }
+        UpdateFunction::Specified {
+            terms,
+            default_level: Level::new(0),
+        }
+    }
+
+    /// Whether `function` is the identity update function of `name` over `max_level`: for every
+    /// level `k` from the maximum down to `1`, the term `(k, name >= k)` is present and in that
+    /// order, and the default level is `0`.
+    fn is_identity_update_function(
+        function: &UpdateFunction,
+        name: &VariableName,
+        max_level: Level,
+    ) -> bool {
+        let UpdateFunction::Specified {
+            terms,
+            default_level,
+        } = function
+        else {
+            return false;
+        };
+        if *default_level != Level::new(0) {
+            return false;
+        }
+        let expected_count = usize::try_from(max_level.value()).ok();
+        if expected_count != Some(terms.len()) {
+            return false;
+        }
+        for (index, term) in terms.iter().enumerate() {
+            // The (index)-th term from the front must select level `max_level - index`.
+            let Ok(index_u32) = u32::try_from(index) else {
+                return false;
+            };
+            let Some(expected_level) = max_level.value().checked_sub(index_u32) else {
+                return false;
+            };
+            if term.level() != Level::new(expected_level) {
+                return false;
+            }
+            if !matches!(
+                term.condition(),
+                Condition::Comparison {
+                    variable,
+                    operator: ComparisonOperator::GreaterOrEqual,
+                    level,
+                } if variable == name && *level == Level::new(expected_level)
+            ) {
+                return false;
+            }
+        }
+        true
     }
 }
