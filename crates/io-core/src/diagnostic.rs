@@ -76,7 +76,7 @@ impl Diagnostic {
     /// Creates a diagnostic.
     ///
     /// `position` should be the position of the start of `span` in the parsed text — typically
-    /// what [`TextInput::position`] returns for `span.start()`. Both are stored, because a
+    /// what [`crate::TextInput::position`] returns for `span.start()`. Both are stored, because a
     /// diagnostic must be able to report its location on its own, without the parsed text.
     pub fn new(
         code: impl Into<String>,
