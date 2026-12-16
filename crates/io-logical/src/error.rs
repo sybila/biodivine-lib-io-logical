@@ -153,7 +153,8 @@ impl std::error::Error for RenamingError {}
 ///
 /// The crate itself produces no conversion errors yet; the format converters of this crate do,
 /// with the entry code `dynamics-changed` when they refuse a conversion that would change
-/// dynamics.
+/// dynamics and [`ConversionOptions::dynamics`](crate::ConversionOptions::dynamics) is
+/// [`Dynamics::Forbid`](crate::Dynamics::Forbid), the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversionError {
     entries: Vec<ReportEntry>,

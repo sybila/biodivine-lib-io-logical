@@ -51,8 +51,9 @@
 //! A conversion produces a [`Conversion<T>`]: the converted value and a [`ConversionReport`]
 //! of everything that was dropped or rewritten, each entry carrying a stable kebab-case code,
 //! the affected variable and a message. A conversion that would change the *dynamics* of the
-//! model is a [`ConversionError`] instead — unless the [`ConversionOptions`] ask for it. The
-//! options grow through `with_*` methods; the default refuses to rewrite names.
+//! model is a [`ConversionError`] instead — unless [`ConversionOptions`] asks for it with
+//! [`Dynamics::Allow`]. The options grow through `with_*` methods; the default refuses to
+//! rewrite names and refuses to change dynamics.
 //!
 //! Names that a target format cannot express are rewritten injectively by
 //! [`LogicalModel::rename_invalid_names`]: every invalid name gets a valid name that collides
@@ -96,7 +97,7 @@ mod variable;
 pub use crate::annotations::{Annotation, Annotations};
 pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::conversion::{
-    Conversion, ConversionOptions, ConversionReport, Renaming, ReportEntry,
+    Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
 };
 pub use crate::error::{ConversionError, LevelContext, ModelError, RenamingError};
 pub use crate::logical_model::LogicalModel;

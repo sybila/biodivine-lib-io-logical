@@ -167,31 +167,50 @@ pub enum Renaming {
     Allow,
 }
 
+/// What a conversion does when expressing the model in the target would change its *dynamics* —
+/// which state selects which level, or which variables exist. The set is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Dynamics {
+    /// Refuse: a conversion that would change the dynamics is a
+    /// [`ConversionError`](crate::ConversionError), never a success with a report. This is the
+    /// default, because a conversion that changes what the model does is a different model.
+    #[default]
+    Forbid,
+    /// Perform the conversion anyway; the report records every change the dynamics incurred.
+    Allow,
+}
+
 /// The options of a conversion. Options structs grow through `with_*` methods and can never be
 /// constructed with missing fields; the default is the strictest behaviour.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{ConversionOptions, Renaming};
+/// use biodivine_lib_io_logical::{ConversionOptions, Dynamics, Renaming};
 ///
-/// let options = ConversionOptions::new().with_renaming(Renaming::Allow);
+/// let options = ConversionOptions::new()
+///     .with_renaming(Renaming::Allow)
+///     .with_dynamics(Dynamics::Allow);
 /// assert_eq!(options.renaming(), Renaming::Allow);
+/// assert_eq!(options.dynamics(), Dynamics::Allow);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ConversionOptions {
     renaming: Renaming,
+    dynamics: Dynamics,
 }
 
 impl Default for ConversionOptions {
     fn default() -> Self {
         ConversionOptions {
             renaming: Renaming::Refuse,
+            dynamics: Dynamics::Forbid,
         }
     }
 }
 
 impl ConversionOptions {
-    /// The default options: names the target cannot express are refused.
+    /// The default options: names the target cannot express are refused, and a conversion that
+    /// would change the dynamics is refused.
     pub fn new() -> Self {
         ConversionOptions::default()
     }
@@ -201,9 +220,20 @@ impl ConversionOptions {
         self.renaming
     }
 
+    /// What to do when the conversion would change the dynamics of the model.
+    pub fn dynamics(&self) -> Dynamics {
+        self.dynamics
+    }
+
     /// Sets what to do with names the target cannot express.
     pub fn with_renaming(mut self, renaming: Renaming) -> Self {
         self.renaming = renaming;
+        self
+    }
+
+    /// Sets what to do when the conversion would change the dynamics of the model.
+    pub fn with_dynamics(mut self, dynamics: Dynamics) -> Self {
+        self.dynamics = dynamics;
         self
     }
 }
