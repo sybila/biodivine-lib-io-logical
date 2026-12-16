@@ -1,5 +1,5 @@
 [package]
-name = "io-aeon"
+name = "biodivine-lib-io-aeon"
 description = "Reading and writing the .aeon format for Boolean networks."
 version.workspace = true
 edition.workspace = true

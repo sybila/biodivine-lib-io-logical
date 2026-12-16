@@ -1,5 +1,5 @@
 [package]
-name = "io-booleannet"
+name = "biodivine-lib-io-booleannet"
 description = "Reading and writing the BooleanNet text format for Boolean networks."
 version.workspace = true
 edition.workspace = true

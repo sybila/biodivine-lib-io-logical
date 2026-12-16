@@ -1,11 +1,40 @@
 [package]
-name = "io-logical"
-description = "Conversion between the supported logical model formats through a common intermediate model."
+name = "biodivine-lib-io-logical"
+description = "Conversion between logical model formats through a common intermediate model."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+
+# One feature per format. The three Boolean text formats are on by default; everything else is
+# opt-in, so the default build stays small. `xlsx` pulls in the XLSX support of the TabularQual
+# crate and implies `tabular-qual`.
+[features]
+default = ["aeon", "bnet", "booleannet"]
+aeon = ["dep:biodivine-lib-io-aeon"]
+bnet = ["dep:biodivine-lib-io-bnet"]
+booleannet = ["dep:biodivine-lib-io-booleannet"]
+tabular-qual = ["dep:biodivine-lib-io-tabular-qual"]
+xlsx = ["tabular-qual", "biodivine-lib-io-tabular-qual/xlsx"]
+ginsim = ["dep:biodivine-lib-io-ginsim"]
+maboss = ["dep:biodivine-lib-io-maboss"]
+# Placeholder feature: the conversion from and to `biodivine-lib-sbml` is wired here when the
+# dependency can be resolved in the build environment. `biodivine-lib-sbml` currently pulls in
+# crates that are not available offline (see the workspace notes), so its path dependency is not
+# declared yet; enabling this feature alone must keep the workspace building.
+sbml = []
+bma = ["dep:biodivine-lib-io-bma"]
+
+[dependencies]
+biodivine-lib-io-aeon = { path = "../io-aeon", optional = true }
+biodivine-lib-io-bnet = { path = "../io-bnet", optional = true }
+biodivine-lib-io-booleannet = { path = "../io-booleannet", optional = true }
+biodivine-lib-io-tabular-qual = { path = "../io-tabular-qual", optional = true }
+biodivine-lib-io-ginsim = { path = "../io-ginsim", optional = true }
+biodivine-lib-io-maboss = { path = "../io-maboss", optional = true }
+# release: switch to a version
+biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true }
 
 [lints]
 workspace = true

@@ -1,5 +1,5 @@
 [package]
-name = "io-maboss"
+name = "biodivine-lib-io-maboss"
 description = "Reading and writing the MaBoSS format for Boolean networks with stochastic rates."
 version.workspace = true
 edition.workspace = true
