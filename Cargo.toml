@@ -1,0 +1,37 @@
+# The Cargo workspace of the Biodivine model I/O libraries: one crate per model format, a shared
+# foundation crate, and the crate `biodivine-lib-io-logical`, which converts between the formats.
+# See `docs/design.md` for the layout and the reasons behind it.
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# `scripts/verify.sh` builds the workspace with this toolchain, so the declared floor is checked,
+# not just declared. Clippy reads it as its `msrv` as well.
+rust-version = "1.95"
+license = "MIT"
+authors = ["Sybila Laboratory <sybila@fi.muni.cz>"]
+
+# Every public item is documented: `missing_docs` makes that a lint, and the documentation gate
+# (`RUSTDOCFLAGS="-D warnings" cargo doc`) turns it into a hard failure.
+[workspace.lints.rust]
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+uninlined_format_args = "warn"
+
+# Integer conversions. An `as` cast between integer types can silently truncate, wrap or flip the
+# sign. Where a conversion is genuinely infallible it is written as `From`/`TryFrom` with an
+# explicit expectation, which documents why it cannot fail.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+cast_lossless = "warn"
+checked_conversions = "warn"
+
+# Deterministic iteration. Iterating a hash container yields an order that depends on the hasher
+# and the insertion history; the libraries promise deterministic output, so iterating one is an
+# error. Hash containers stay allowed as pure lookup maps, which are never iterated.
+iter_over_hash_type = "warn"
