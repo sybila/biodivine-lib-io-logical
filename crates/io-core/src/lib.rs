@@ -2,9 +2,10 @@
 //! the input preparation that every text parser starts from, and the parsed-value wrapper.
 //!
 //! This crate is format-agnostic: it knows nothing about any particular model file format, and
-//! defines no diagnostic codes of its own. The format crates (`biodivine-lib-io-aeon`,
-//! `biodivine-lib-io-bnet` and their siblings) build their parsers on the types here and
-//! define the kebab-case codes of their diagnostics, listing them in their own documentation.
+//! contains no rule of any one format. Its expression layer defines a small set of diagnostic
+//! codes (listed below); the format crates (`biodivine-lib-io-aeon`, `biodivine-lib-io-bnet`
+//! and their siblings) build their parsers on the types here and define the kebab-case codes of
+//! their own diagnostics, listing them in their own documentation.
 //!
 //! # The pieces
 //!
