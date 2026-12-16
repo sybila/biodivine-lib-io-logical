@@ -19,6 +19,34 @@
 //!   the first; it can never be empty. [`Parsed`] is the success type and carries the
 //!   warnings of a parse that succeeded with complaints.
 //!
+//! # Expressions
+//!
+//! Every model format of this workspace contains Boolean or multi-valued expressions, and the
+//! formats disagree about how they are written: the same text `a & b ^ c` groups differently in
+//! different formats, and some formats have function calls while others do not. This crate
+//! therefore has **one** tokenizer, **one** parser and **one** printer for expressions, all
+//! driven by a [`Dialect`]: a description, in pure data, of the operators (symbol, precedence,
+//! associativity, arity), the identifiers, the numeric literals, the function calls and the
+//! nesting limit of one format. A format crate defines its dialect with [`Dialect::builder`];
+//! nothing about any particular format is hard-coded here, and a new format needs no change to
+//! this library.
+//!
+//! - [`parse_expression`] parses one expression and returns an [`Expression`] tree.
+//! - [`Dialect::print_expression`] prints a tree back, with the smallest number of parentheses
+//!   that makes it parse again to the same tree.
+//! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
+//!
+//! ## Nesting, and why deep expressions are safe
+//!
+//! The dialect limits how deep an expression may *nest*: the number of grouping constructs —
+//! open parentheses, call argument lists and prefix-operator applications — open at the same
+//! time. Exceeding the limit (1,000 by default) is the `nesting-too-deep` diagnostic. A chain
+//! of binary operators is **not** nesting: `a & a & ...` a hundred thousand times nests at
+//! depth one, and parses to a tree a hundred thousand levels deep. Such a deep tree is
+//! therefore an ordinary input, and no part of the pipeline may rely on the call stack for it:
+//! the parser, [`Drop`], [`Clone`], [`PartialEq`], [`Hash`], [`std::fmt::Debug`] and the
+//! printer of [`Expression`] are all iterative. See the documentation of [`Expression`].
+//!
 //! # How a parser uses these
 //!
 //! A parser recovers at the next line or element instead of stopping at the first problem, and
@@ -66,17 +94,45 @@
 //!
 //! # Diagnostic codes
 //!
-//! This crate defines no diagnostic codes. Each format crate defines its own and lists them in
-//! its crate documentation, as the workspace guidelines require.
+//! The expression layer of this crate defines these codes; every diagnostic it produces carries
+//! one of them:
+//!
+//! - `unexpected-character` — a character starts no token: it is not whitespace, an
+//!   identifier, a number, an operator symbol or punctuation of the dialect.
+//! - `unexpected-end-of-input` — the input ended where an operand or more input was required.
+//! - `unexpected-token` — a token appeared where the grammar does not allow it.
+//! - `expected-closing-parenthesis` — a `(` was never closed; every open one is reported.
+//! - `nesting-too-deep` — more grouping constructs are open at the same time than the
+//!   dialect's nesting limit allows.
+//! - `non-associative-operator` — a non-associative operator followed another operator at the
+//!   same precedence, which would be ambiguous.
+//! - `unknown-function` — a call used a name that the dialect does not declare.
+//! - `function-arity-mismatch` — a call of a declared function used the wrong number of
+//!   arguments.
+//!
+//! Each format crate defines its own codes for its own problems and lists them in its crate
+//! documentation, as the workspace guidelines require.
 
 mod diagnostic;
+mod dialect;
+mod expression;
 mod input;
 mod parse_error;
 mod parsed;
+mod parser;
+mod printer;
 mod span;
+mod tokenizer;
 
 pub use crate::diagnostic::{Diagnostic, Severity};
+pub use crate::dialect::{
+    Associativity, CallSpec, CharClass, Dialect, DialectBuilder, DialectError, FunctionSpec,
+    IdentifierSpec, NumberSpec, Operator, OperatorKind,
+};
+pub use crate::expression::Expression;
 pub use crate::input::{LineEndings, TextInput};
 pub use crate::parse_error::ParseError;
 pub use crate::parsed::Parsed;
+pub use crate::parser::parse_expression;
 pub use crate::span::{Position, Span};
+pub use crate::tokenizer::{Token, TokenKind, tokenize};
