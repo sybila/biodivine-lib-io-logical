@@ -73,7 +73,7 @@ pub enum UpdateFunction {
     /// The source gives no update function for the variable. What this means depends on the
     /// model around it: a variable with no regulations is an *input* (its value never changes
     /// on its own), and a variable with regulations is only *partially specified* (some states
-    /// have no selected level). [`LogicalModel::is_input`] and
+    /// have no selected level). [`LogicalModel::is_input`](crate::LogicalModel::is_input) and
     /// [`LogicalModel::is_partially_specified`](crate::LogicalModel::is_partially_specified)
     /// tell the two apart.
     Unknown,
