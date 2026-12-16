@@ -499,12 +499,16 @@ impl std::fmt::Debug for Condition {
                         } else {
                             "Or"
                         };
-                        pending.push(DebugPiece::Text(Cow::Borrowed(")")));
-                        for condition in conditions.iter().rev() {
-                            pending.push(DebugPiece::Text(Cow::Borrowed(", ")));
-                            pending.push(DebugPiece::Node(condition));
+                        // The pieces in the order they are written; they are pushed onto the
+                        // stack in reverse, so that they pop in the written order.
+                        let mut pieces: Vec<DebugPiece<'_>> =
+                            vec![DebugPiece::Text(Cow::Owned(format!("{name}(")))];
+                        for condition in conditions.iter() {
+                            pieces.push(DebugPiece::Node(condition));
+                            pieces.push(DebugPiece::Text(Cow::Borrowed(", ")));
                         }
-                        pending.push(DebugPiece::Text(Cow::Owned(format!("{name}("))));
+                        pieces.push(DebugPiece::Text(Cow::Borrowed(")")));
+                        pending.extend(pieces.into_iter().rev());
                     }
                     Condition::Not(inner) => {
                         pending.push(DebugPiece::Text(Cow::Borrowed(")")));
@@ -515,18 +519,104 @@ impl std::fmt::Debug for Condition {
                         function,
                         arguments,
                     } => {
-                        pending.push(DebugPiece::Text(Cow::Borrowed(")")));
-                        for argument in arguments.iter().rev() {
-                            pending.push(DebugPiece::Text(Cow::Borrowed(", ")));
-                            pending.push(DebugPiece::Node(argument));
+                        let mut pieces: Vec<DebugPiece<'_>> =
+                            vec![DebugPiece::Text(Cow::Owned(format!("Call({function:?}")))];
+                        for argument in arguments.iter() {
+                            pieces.push(DebugPiece::Node(argument));
+                            pieces.push(DebugPiece::Text(Cow::Borrowed(", ")));
                         }
-                        pending.push(DebugPiece::Text(Cow::Borrowed(", ")));
-                        pending.push(DebugPiece::Text(Cow::Owned(format!("{function:?}"))));
-                        pending.push(DebugPiece::Text(Cow::Borrowed("Call(")));
+                        pieces.push(DebugPiece::Text(Cow::Borrowed(")")));
+                        pending.extend(pieces.into_iter().rev());
                     }
                 },
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chain of `depth` nested negations over one comparison, built without recursion.
+    fn deep_not(depth: usize) -> Condition {
+        let x = VariableName::new("x").unwrap();
+        let mut condition =
+            Condition::comparison(x.clone(), ComparisonOperator::Equal, Level::new(0));
+        for _ in 0..depth {
+            condition = Condition::Not(Box::new(condition));
+        }
+        condition
+    }
+
+    #[test]
+    fn a_deep_chain_survives_clone_compare_hash_debug_and_drop() {
+        // Deep enough that a recursive implementation would overflow a default thread stack.
+        let depth = 100_000;
+        let condition = deep_not(depth);
+        let cloned = condition.clone();
+        assert_eq!(condition, cloned);
+        let mut hashed = std::collections::hash_map::DefaultHasher::new();
+        cloned.hash(&mut hashed);
+        let text = format!("{cloned:?}");
+        assert!(text.starts_with("Not(Not("));
+        assert!(text.contains("Comparison(\"x\", ==, 0)"));
+        drop(cloned);
+        drop(condition);
+    }
+
+    #[test]
+    fn a_deep_chain_that_differs_is_detected() {
+        // Same depth, same shape, but the innermost comparison differs in its level.
+        let a = deep_not(100_000);
+        let x = VariableName::new("x").unwrap();
+        let mut b = Condition::comparison(x, ComparisonOperator::Equal, Level::new(1));
+        for _ in 0..100_000 {
+            b = Condition::Not(Box::new(b));
+        }
+        assert_ne!(a, b);
+        assert_eq!(a, deep_not(100_000));
+    }
+
+    #[test]
+    fn rewriting_a_deep_chain_is_iterative() {
+        let x = VariableName::new("x").unwrap();
+        let y = VariableName::new("y").unwrap();
+        let mut condition =
+            Condition::comparison(x.clone(), ComparisonOperator::Equal, Level::new(0));
+        for _ in 0..100_000 {
+            condition = Condition::Not(Box::new(condition));
+        }
+        let mut rename = |name: &VariableName| (name == &x).then(|| y.clone());
+        let rewritten = condition.rewrite_variable_names(&mut rename);
+        assert!(matches!(rewritten, Condition::Not(_)));
+        // Walk down to the leaf through references and check the name changed.
+        let mut current: &Condition = &rewritten;
+        let mut depth = 0;
+        loop {
+            match current {
+                Condition::Not(inner) => {
+                    depth += 1;
+                    current = inner;
+                }
+                Condition::Comparison { variable, .. } => {
+                    assert_eq!(variable, &y);
+                    break;
+                }
+                _ => panic!("expected a comparison at the leaf"),
+            }
+        }
+        assert_eq!(depth, 100_000);
+    }
+
+    #[test]
+    fn the_constructors_normalize_only_the_empty_and_single_cases() {
+        assert!(matches!(Condition::and(vec![]), Condition::True));
+        assert!(matches!(Condition::or(vec![]), Condition::False));
+        let single = Condition::True;
+        assert!(matches!(Condition::and(vec![single]), Condition::True));
+        let conjunction = Condition::and(vec![Condition::True, Condition::False]);
+        assert!(matches!(conjunction, Condition::And(ref conditions) if conditions.len() == 2));
     }
 }

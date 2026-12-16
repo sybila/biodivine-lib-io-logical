@@ -14,7 +14,7 @@ use std::fmt;
 /// let name = VariableName::new("Separase").expect("not empty");
 /// assert_eq!(name.as_str(), "Separase");
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VariableName(String);
 
 impl VariableName {
@@ -43,6 +43,13 @@ impl VariableName {
     /// ```
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl std::fmt::Debug for VariableName {
+    /// The name as a string literal, so that it reads the same in `Debug` output everywhere.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
     }
 }
 
