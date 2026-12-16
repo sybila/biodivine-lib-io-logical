@@ -27,6 +27,11 @@ sbml = []
 bma = ["dep:biodivine-lib-io-bma"]
 
 [dependencies]
+# The shared expression layer: the format crates hand their update functions to the converters of
+# this crate as `biodivine-lib-io-core` expression trees, which the converters walk into
+# `Condition`s. It is a plain dependency (not feature-gated) because every format module that
+# exists needs it; with no format feature on, it is simply unused.
+biodivine-lib-io-core = { path = "../io-core" }
 biodivine-lib-io-aeon = { path = "../io-aeon", optional = true }
 biodivine-lib-io-bnet = { path = "../io-bnet", optional = true }
 biodivine-lib-io-booleannet = { path = "../io-booleannet", optional = true }

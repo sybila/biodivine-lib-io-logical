@@ -163,10 +163,6 @@ pub struct ConversionError {
 impl ConversionError {
     /// An error holding `entries`. Returns `None` for an empty list: an error is never empty.
     /// (Crate-internal: users receive errors, they do not build them.)
-    #[expect(
-        dead_code,
-        reason = "the format converters of this crate build conversion errors; none exists yet"
-    )]
     pub(crate) fn new(entries: Vec<ReportEntry>) -> Option<Self> {
         if entries.is_empty() {
             None

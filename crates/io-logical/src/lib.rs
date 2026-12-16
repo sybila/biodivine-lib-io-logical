@@ -94,8 +94,20 @@ mod renaming;
 mod update;
 mod variable;
 
+// The expression walk is used only by the format converters, so it exists only when at least one
+// of them does.
+#[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
+mod expression_walk;
+
 pub use crate::annotations::{Annotation, Annotations};
 pub use crate::condition::{ComparisonOperator, Condition};
+
+// One public module per Boolean text format, each with exactly the pair `to_logical` and
+// `from_logical` (the section-5.1 shape). They exist only when the format feature is on.
+#[cfg(feature = "aeon")]
+pub mod aeon;
+// (bnet and booleannet modules are added as their files land.)
+
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
 };
