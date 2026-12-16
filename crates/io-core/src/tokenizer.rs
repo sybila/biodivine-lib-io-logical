@@ -182,10 +182,9 @@ pub(crate) fn tokenize_prepared(
         let identifier = dialect.identifier();
         if identifier.first().contains(c) {
             let mut end = i + char_len;
-            let chars = text[end..].char_indices();
-            for (offset, next) in chars {
+            while let Some(next) = text[end..].chars().next() {
                 if identifier.follow().contains(next) {
-                    end = end + offset + next.len_utf8();
+                    end += next.len_utf8();
                 } else {
                     break;
                 }
@@ -316,6 +315,18 @@ mod tests {
         assert_eq!(tokens.len(), 3);
         assert_eq!(tokens[0].text("β1 _x γ"), Some("β1"));
         assert_eq!(tokens[1].text("β1 _x γ"), Some("_x"));
+    }
+
+    #[test]
+    fn identifiers_with_many_continuation_characters_are_scanned_to_the_end() {
+        // Regression: the scan once double-counted its position and swallowed the character
+        // after a run of continuation characters.
+        let tokens = tokenize(&dialect(), "abc >= abcd_x").expect("valid");
+        let texts: Vec<_> = tokens
+            .iter()
+            .map(|t| t.text("abc >= abcd_x").unwrap())
+            .collect();
+        assert_eq!(texts, vec!["abc", ">=", "abcd_x"]);
     }
 
     #[test]
