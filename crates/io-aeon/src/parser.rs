@@ -506,12 +506,12 @@ fn check_consistent_names(
                             Span::new(at, base + use_.span.end()),
                             input.position(at),
                             format!(
-                                "the function name `{}` is used with {} arguments here, but with \
-                                 {} arguments at line {}, column {}; every use of a function \
-                                 name must take the same number of arguments",
+                                "the function name `{}` is used with {} argument{} here, but with {} argument{} at line {}, column {}; every use of a function name must take the same number of arguments",
                                 use_.name,
                                 use_.arity,
+                                if use_.arity == 1 { "" } else { "s" },
                                 seen[0],
+                                if seen[0] == 1 { "" } else { "s" },
                                 other.line(),
                                 other.column(),
                             ),
@@ -703,9 +703,22 @@ fn empty_name_failure(
 
 /// The failure for a missing regulation arrow.
 fn arrow_failure(chars: &[char], pos: usize) -> LineFailure {
-    if is_name_attempt(chars, pos) {
-        let c = chars[pos];
-        return LineFailure {
+    let missing_arrow = LineFailure {
+        code: "invalid-regulation",
+        at: byte_offset(chars, pos),
+        length: 0,
+        message: "expected the regulation arrow `-` after the source name; a regulation is \
+                  written `source -sign target` with the sign `>`, `|` or `?`, and a trailing \
+                  `?` marks a non-observable regulation"
+            .to_owned(),
+    };
+    match chars.get(pos) {
+        // A name character: the arrow is simply missing (or the line is two names); the name
+        // itself is fine, so this is a structural problem of the line.
+        Some(c) if is_name_char(*c) => missing_arrow,
+        // Any other character that is not whitespace and not structural text tried to continue
+        // the name but cannot.
+        Some(&c) if !c.is_whitespace() && !STRUCTURAL.contains(&c) => LineFailure {
             code: "invalid-name",
             at: byte_offset(chars, pos),
             length: c.len_utf8(),
@@ -714,16 +727,8 @@ fn arrow_failure(chars: &[char], pos: usize) -> LineFailure {
                  the .aeon name grammar (letters, digits, `_`, `{{`, `}}`) and cannot continue \
                  the name"
             ),
-        };
-    }
-    LineFailure {
-        code: "invalid-regulation",
-        at: byte_offset(chars, pos),
-        length: 0,
-        message: "expected the regulation arrow `-` after the source name; a regulation is \
-                  written `source -sign target` with the sign `>`, `|` or `?`, and a trailing \
-                  `?` marks a non-observable regulation"
-            .to_owned(),
+        },
+        _ => missing_arrow,
     }
 }
 
@@ -757,10 +762,16 @@ fn trailing_failure(chars: &[char], pos: usize) -> LineFailure {
 
 /// The failure for a missing `:` after the name of an update function.
 fn colon_failure(chars: &[char], pos: usize) -> LineFailure {
-    let (code, length) = if is_name_attempt(chars, pos) {
-        ("invalid-name", chars.get(pos).map_or(0, |c| c.len_utf8()))
-    } else {
-        ("invalid-function", 0)
+    let (code, length) = match chars.get(pos) {
+        // A name character: the name has ended and the colon is missing — a structural problem
+        // of the line, not a name problem.
+        Some(c) if is_name_char(*c) => ("invalid-function", 0),
+        // Any other character that is not whitespace and not structural text tried to continue
+        // the name but cannot.
+        Some(&c) if !c.is_whitespace() && !STRUCTURAL.contains(&c) => {
+            ("invalid-name", c.len_utf8())
+        }
+        _ => ("invalid-function", 0),
     };
     let message = if code == "invalid-name" {
         format!(
@@ -787,6 +798,7 @@ fn colon_failure(chars: &[char], pos: usize) -> LineFailure {
 /// How a character is called in a message.
 fn describe_char(c: Option<char>) -> String {
     match c {
+        Some(c) if c.is_whitespace() => "whitespace".to_owned(),
         Some(c) => format!("`{c}`"),
         None => "the end of the line".to_owned(),
     }

@@ -425,6 +425,7 @@ impl AeonModel {
         Variables {
             model: self,
             index: 0,
+            phase: 0,
             seen: HashSet::new(),
         }
     }
@@ -511,11 +512,17 @@ impl AeonModel {
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::NewlineInText`] when the text contains a line break, which a
-    /// comment line cannot.
+    /// Returns [`ModelError::NewlineInText`] when the text contains a line break, and
+    /// [`ModelError::InvalidComment`] when the text starts with `!`: the line would be written
+    /// as a `#!` annotation and would not parse back as a comment.
     pub fn add_comment(&mut self, text: &str) -> Result<(), ModelError> {
         if text.contains(['\n', '\r']) {
             return Err(ModelError::NewlineInText);
+        }
+        if text.starts_with('!') {
+            return Err(ModelError::InvalidComment {
+                text: text.to_owned(),
+            });
         }
         self.elements.push(Element::Comment(text.to_owned()));
         Ok(())
@@ -616,6 +623,9 @@ impl AeonModel {
 struct Variables<'a> {
     model: &'a AeonModel,
     index: usize,
+    /// Where a regulation has been processed up to: 0 — nothing yet, 1 — the source was
+    /// offered, 2 — done with this element.
+    phase: usize,
     /// Lookup only — never iterated, so the iteration order stays the file's order.
     seen: HashSet<&'a str>,
 }
@@ -626,23 +636,34 @@ impl<'a> Iterator for Variables<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         while self.index < self.model.elements.len() {
             let element = &self.model.elements[self.index];
-            self.index += 1;
             match element {
                 Element::Regulation(regulation) => {
-                    // The source first, then the target, in the order they were written.
-                    if self.seen.insert(regulation.source.as_str()) {
-                        return Some(&regulation.source);
+                    // The source first, then the target; both belong to this element, so the
+                    // index moves only after the target was offered.
+                    if self.phase == 0 {
+                        self.phase = 1;
+                        if self.seen.insert(regulation.source.as_str()) {
+                            return Some(&regulation.source);
+                        }
+                        continue;
                     }
+                    self.phase = 0;
+                    self.index += 1;
                     if self.seen.insert(regulation.target.as_str()) {
                         return Some(&regulation.target);
                     }
                 }
-                Element::UpdateFunction(function)
-                    if self.seen.insert(function.target.as_str()) =>
-                {
-                    return Some(&function.target);
+                Element::UpdateFunction(function) => {
+                    self.phase = 0;
+                    self.index += 1;
+                    if self.seen.insert(function.target.as_str()) {
+                        return Some(&function.target);
+                    }
                 }
-                _ => {}
+                _ => {
+                    self.phase = 0;
+                    self.index += 1;
+                }
             }
         }
         None
@@ -701,6 +722,12 @@ pub enum ModelError {
     },
     /// A comment or an annotation cannot contain a line break.
     NewlineInText,
+    /// A comment whose text starts with `!` would be written as a `#!` annotation line, so it
+    /// cannot parse back as a comment.
+    InvalidComment {
+        /// The text that was passed.
+        text: String,
+    },
     /// An annotation path segment or value contains text the line format cannot express (a
     /// backtick in a segment, a line break anywhere).
     UnrepresentableText,
@@ -752,6 +779,11 @@ impl fmt::Display for ModelError {
             ModelError::NewlineInText => {
                 write!(f, "a comment or an annotation cannot contain a line break")
             }
+            ModelError::InvalidComment { text } => write!(
+                f,
+                "a comment whose text starts with `!` (`{text}`) would be written as a `#!` \
+                 annotation line and could not parse back as a comment"
+            ),
             ModelError::UnrepresentableText => write!(
                 f,
                 "the annotation cannot be written as one line: a path segment contains a \
