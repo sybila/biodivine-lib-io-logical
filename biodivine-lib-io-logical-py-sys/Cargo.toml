@@ -1,0 +1,24 @@
+# The thin PyO3 layer of the workspace: one wrapper per public Rust item of the format crates and
+# of `biodivine-lib-io-logical`, exposed through a `register(module)` function and linked into the
+# `biodivine-sys` extension of the `biodivine-py` repository, where the idiomatic Python module
+# (`biodivine.io_logical`) lives.
+#
+# This crate is a placeholder: it has no dependencies and no code yet. The PyO3 dependency is
+# added when the bindings are written; a change to the public Rust API usually needs a matching
+# change to the wrappers here and to the Python package.
+[package]
+name = "biodivine-lib-io-logical-py-sys"
+description = "Thin PyO3 wrappers of the Biodivine model I/O libraries (placeholder)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "biodivine_lib_io_logical_py_sys"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
