@@ -1,0 +1,6 @@
+Ca2+c* = H+ATPase and not IL-2
+H+ATPase* = Ca2+c
+IL-2* = not Ca2+c or H+ATPase
+andy* = nor and notx
+Truthy* = FalsePositive and Randomly
+_x* = +y and -z

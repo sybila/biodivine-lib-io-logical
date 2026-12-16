@@ -1,0 +1,8 @@
+this is not a rule
+B* A
+C = = maybe
+A ! B
+A = (B
+A = 1, 2)
+A* = "x"
+A B
