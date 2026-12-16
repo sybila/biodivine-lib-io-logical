@@ -36,5 +36,11 @@ biodivine-lib-io-maboss = { path = "../io-maboss", optional = true }
 # release: switch to a version
 biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true }
 
+[dev-dependencies]
+# Used only by the test utility that compares two models' update functions as BDDs, so it is a
+# dev-dependency and never appears in the library's public API. The same version requirement the
+# other Biodivine libraries use.
+biodivine-lib-bdd = ">=0.6.2, <1.0.0"
+
 [lints]
 workspace = true

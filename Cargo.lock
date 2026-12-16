@@ -100,6 +100,7 @@ version = "0.1.0"
 name = "biodivine-lib-io-logical"
 version = "0.1.0"
 dependencies = [
+ "biodivine-lib-bdd",
  "biodivine-lib-io-aeon",
  "biodivine-lib-io-bma",
  "biodivine-lib-io-bnet",
