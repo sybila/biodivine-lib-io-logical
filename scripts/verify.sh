@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+#
+# Runs every verification gate of this repository and prints each command with its exit code.
+#
+#     scripts/verify.sh          # from the repository root, or anywhere
+#     make verify                # same thing
+#
+# Scope notes:
+#   * clippy runs with `-D warnings`, so the gate fails on a warning, not just on an error. The
+#     feature combinations of `biodivine-lib-io-logical` are all linted: default, no default
+#     features, and every feature at once.
+#   * the minimum-Rust-version run is a real build with the oldest toolchain the project declares
+#     (see `[workspace.package]` in Cargo.toml), not a version-string check.
+#   * rustdoc runs with warnings denied, so a broken link or a missing documentation on a public
+#     item fails the gate.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+MSRV="1.95.0"
+
+failures=0
+run() {
+    printf '\n$ %s\n' "$*"
+    "$@"
+    local status=$?
+    printf -- '-> exit %s\n' "$status"
+    if [ "$status" -ne 0 ]; then
+        failures=$((failures + 1))
+        printf '!!! FAILED: %s\n' "$*"
+    fi
+    return 0
+}
+
+printf '=== environment\n'
+rustc --version
+cargo --version
+if rustc "+$MSRV" --version >/dev/null 2>&1; then
+    rustc "+$MSRV" --version
+else
+    printf 'toolchain %s is not installed\n' "$MSRV"
+fi
+
+# --- format and lint --------------------------------------------------------------------------
+run cargo fmt --check
+run cargo clippy --workspace --all-targets -- -D warnings
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --all-targets -- -D warnings
+run cargo clippy -p biodivine-lib-io-logical --all-features --all-targets -- -D warnings
+
+# --- tests ------------------------------------------------------------------------------------
+run cargo test --workspace
+run cargo test -p biodivine-lib-io-logical --no-default-features
+
+# --- minimum supported Rust version (a real build) ----------------------------------------------
+if rustc "+$MSRV" --version >/dev/null 2>&1; then
+    run cargo "+$MSRV" check --workspace --all-targets
+    run cargo "+$MSRV" check -p biodivine-lib-io-logical --all-features --all-targets
+else
+    printf '\n!!! toolchain %s is not installed: cannot verify the declared MSRV\n' "$MSRV"
+    failures=$((failures + 1))
+fi
+
+# --- documentation ------------------------------------------------------------------------------
+run env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+run env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p biodivine-lib-io-logical --all-features
+
+printf '\n=== summary\n'
+if [ "$failures" -eq 0 ]; then
+    echo "all gates passed"
+else
+    echo "$failures gate(s) failed"
+fi
+exit "$failures"
