@@ -1,0 +1,135 @@
+use crate::span::{Position, Span};
+use std::fmt::{self, Display};
+
+/// How serious a diagnostic is.
+///
+/// The set is closed by definition: a diagnostic either stops the parse or does not.
+///
+/// ```
+/// use biodivine_lib_io_core::Severity;
+///
+/// assert!(Severity::Error < Severity::Warning);
+/// assert_eq!(Severity::Error.to_string(), "error");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Severity {
+    /// The input cannot be parsed as stated; the whole parse fails.
+    Error,
+    /// The input parses, but something in it is unusual; the result carries the diagnostic as
+    /// a warning.
+    Warning,
+}
+
+impl Severity {
+    /// `true` for [`Severity::Error`].
+    pub fn is_error(&self) -> bool {
+        matches!(self, Severity::Error)
+    }
+}
+
+impl Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Severity::Error => f.write_str("error"),
+            Severity::Warning => f.write_str("warning"),
+        }
+    }
+}
+
+/// One problem found in an input: what is wrong, where it is, and what was expected.
+///
+/// Every parser of this workspace reports its problems as diagnostics. A diagnostic carries:
+///
+/// - a **code**, a stable identifier in kebab-case (for example `unexpected-character`) that
+///   programs can match on instead of the message text. Codes are defined by each format crate
+///   and listed in that crate's documentation; this crate defines no codes of its own.
+/// - a [`Severity`]: an error fails the parse, a warning is accepted with.
+/// - a [`Span`] pointing at the offending source, and the [`Position`] of the start of that
+///   span (1-based line and 1-based character column), resolved when the diagnostic is created.
+/// - a **message** that says what is wrong and what was expected.
+///
+/// ```
+/// use biodivine_lib_io_core::{Diagnostic, Position, Severity, Span, TextInput};
+///
+/// let input = TextInput::new("x = a $ b\n");
+/// let offset = input.text().find('$').unwrap();
+/// let span = Span::new(offset, offset + 1);
+/// let diagnostic = Diagnostic::new(
+///     "unexpected-character",
+///     Severity::Error,
+///     span,
+///     input.position(span.start()),
+///     "expected an operator or an operand, found `$`",
+/// );
+/// assert_eq!(diagnostic.position().to_string(), "1:7");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Diagnostic {
+    code: String,
+    severity: Severity,
+    span: Span,
+    position: Position,
+    message: String,
+}
+
+impl Diagnostic {
+    /// Creates a diagnostic.
+    ///
+    /// `position` should be the position of the start of `span` in the parsed text — typically
+    /// what [`TextInput::position`] returns for `span.start()`. Both are stored, because a
+    /// diagnostic must be able to report its location on its own, without the parsed text.
+    pub fn new(
+        code: impl Into<String>,
+        severity: Severity,
+        span: Span,
+        position: Position,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            severity,
+            span,
+            position,
+            message: message.into(),
+        }
+    }
+
+    /// The stable kebab-case code of the problem, for example `unexpected-character`.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// Whether the problem is an error or a warning.
+    pub fn severity(&self) -> Severity {
+        self.severity
+    }
+
+    /// The span of the source the diagnostic points at.
+    pub fn span(&self) -> Span {
+        self.span
+    }
+
+    /// The 1-based line and 1-based character column of the start of [`Diagnostic::span`].
+    pub fn position(&self) -> Position {
+        self.position
+    }
+
+    /// What is wrong and what was expected.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "[{severity}] {code}: {message} (line {line}, column {column})",
+            severity = self.severity,
+            code = self.code,
+            message = self.message,
+            line = self.position.line(),
+            column = self.position.column(),
+        )
+    }
+}
