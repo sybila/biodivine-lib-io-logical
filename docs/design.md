@@ -96,6 +96,21 @@ dropping a chain of 100,000 operators. Sharing the parser means the stack-safety
 work is done once, for every format; keeping the dialects separate means each format keeps its own
 semantics.
 
+Two decisions make this concrete:
+
+- **Nesting means grouping constructs, not depth.** The limit counts how many parenthesised
+  groups, call argument lists and prefix-operator applications are open at the same time. A flat
+  chain `a & a & ...` a hundred thousand times long opens one group and is not nesting: it parses
+  to a tree a hundred thousand levels deep, and that tree must survive the whole pipeline. The
+  limit therefore protects against pathological *input shape*, while stack safety protects against
+  the *tree* that any input can produce.
+- **The tree is a boxed enum, and every recursive-looking operation is iterative.** `Drop`,
+  `Clone`, `PartialEq`, `Hash`, `Debug` and the printer are implemented over explicit work stacks
+  (and `Clone` rebuilds the tree breadth-first in reverse), because derived implementations and
+  recursive descent overflow an ordinary thread stack on a deep chain. The parser itself is a
+  precedence parser with explicit stacks for operands and for operators and open groups. The cost
+  is hand-written trait implementations; the benefit is that no input can abort a process.
+
 ## 8. Semantics of the intermediate model
 
 - A variable has an identifier, an optional display name, levels `0..=max_level`, an optional

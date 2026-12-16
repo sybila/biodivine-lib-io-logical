@@ -66,7 +66,7 @@ impl Display for LineEndings {
 ///
 /// - A leading UTF-8 byte-order mark (U+FEFF) is removed. A mark before the first character
 ///   would otherwise become part of the first token of the file, which is how a BOM used to
-///   turn a `.bnet` header line into data. Byte-order marks of UTF-16 encodings cannot appear
+///   turn the header line of a text format into data. Byte-order marks of UTF-16 encodings cannot appear
 ///   in a Rust `str`; code that reads bytes should decode first and strip such a mark on the
 ///   byte level before calling [`TextInput::new`].
 /// - Line ends of all three styles (LF, CRLF and CR) are understood, and a `\r\n` pair counts

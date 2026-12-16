@@ -425,7 +425,7 @@ impl<'a> ExpressionParser<'a> {
         self.nesting = self.nesting.saturating_sub(1);
         match boundary {
             Some(Frame::Group { open, values_start }) => {
-                let count = self.values.len() - values_start;
+                let count = self.values.len().saturating_sub(values_start);
                 if count == 0 {
                     return Err(vec![self.diagnostic(
                         "unexpected-token",
@@ -459,7 +459,7 @@ impl<'a> ExpressionParser<'a> {
                 } else {
                     commas + 1
                 };
-                if self.values.len() - values_start != arguments {
+                if self.values.len().saturating_sub(values_start) != arguments {
                     // Defensive: the checks at every comma and operand make this unreachable.
                     return Err(vec![self.diagnostic(
                         "unexpected-token",
@@ -676,5 +676,41 @@ mod tests {
         assert_eq!(error.first().position().to_string(), "1:7");
         // With parentheses it is fine.
         assert!(parse_expression(&dialect, "(a < b) < c").is_ok());
+    }
+
+    #[test]
+    fn a_group_after_a_prefix_operator_belongs_to_it() {
+        let tree = parse_expression(&simple(), "!(a)")
+            .expect("valid")
+            .into_value();
+        assert_eq!(
+            tree,
+            Expression::prefix("!", Expression::identifier("a", Span::new(2, 3))),
+        );
+        // And the group does not steal the prefix: `!(a) & b` is `(!a) & b` when `!` binds
+        // tighter than `&`, which it does in this dialect.
+        let tree = parse_expression(&simple(), "!(a) & b")
+            .expect("valid")
+            .into_value();
+        assert_eq!(
+            tree,
+            Expression::infix(
+                Expression::prefix("!", Expression::identifier("a", Span::new(2, 3))),
+                "&",
+                Expression::identifier("b", Span::new(8, 9)),
+            ),
+        );
+    }
+
+    #[test]
+    fn misplaced_tokens_are_reported() {
+        // Two expressions in a row, an empty group, a trailing comma and a stray comma.
+        for input in ["a b", "()", "f(a,)", "(a, b)"] {
+            let error = parse_expression(&simple(), input).unwrap_err();
+            assert!(!error.diagnostics().is_empty(), "`{input}` must not parse",);
+        }
+        // A comma outside any call.
+        let error = parse_expression(&simple(), "a, b").unwrap_err();
+        assert_eq!(error.first().code(), "unexpected-token");
     }
 }

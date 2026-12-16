@@ -36,6 +36,25 @@
 //!   that makes it parse again to the same tree.
 //! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
 //!
+//! ```
+//! use biodivine_lib_io_core::{Associativity, Dialect, Operator, parse_expression};
+//!
+//! // A dialect with `!` binding tightest, then `^`, then `&`, then `|`; all binary operators
+//! // group to the right.
+//! let dialect = Dialect::builder()
+//!     .with_operator(Operator::binary("|", 1, Associativity::Right))
+//!     .with_operator(Operator::binary("&", 2, Associativity::Right))
+//!     .with_operator(Operator::binary("^", 3, Associativity::Right))
+//!     .with_operator(Operator::prefix("!", 4))
+//!     .build()
+//!     .expect("the operators are valid");
+//!
+//! let tree = parse_expression(&dialect, "!a & b ^ c").expect("valid").into_value();
+//! // `!` applies to `a` alone (it binds tighter than `&`), and `^` binds tighter than `&`, so
+//! // no parentheses are needed anywhere:
+//! assert_eq!(dialect.print_expression(&tree), "!a & b ^ c");
+//! ```
+//!
 //! ## Nesting, and why deep expressions are safe
 //!
 //! The dialect limits how deep an expression may *nest*: the number of grouping constructs —
