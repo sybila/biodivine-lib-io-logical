@@ -5,11 +5,13 @@ Guide for agents and contributors working in this repository.
 ## What this is
 
 A Cargo workspace of Rust libraries for reading, writing and converting Boolean and multi-valued
-regulatory-network model formats. `docs/design.md` records the structural decisions and their
-reasons; read it before changing the layout, the dependency directions or the public API.
+regulatory-network model formats. [`docs/design.md`](docs/design.md) records the structural
+decisions and their reasons; read it before changing the layout, the dependency directions or the
+public API.
 
-`docs/api-guidelines.md` holds the API rules every crate follows. **Read it before writing or
-reviewing public code**, and follow it: it takes the place of a human API review.
+[`docs/api-guidelines.md`](docs/api-guidelines.md) holds the API rules every crate follows. **Read
+it before writing or reviewing public code**, and follow it: it takes the place of a human API
+review.
 
 ## Commands
 
