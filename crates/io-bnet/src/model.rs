@@ -1,0 +1,445 @@
+//! The model: variables, rules and comments of a `.bnet` file.
+
+use std::fmt;
+use std::str::FromStr;
+
+use biodivine_lib_io_core::{Expression, Parsed};
+
+/// The name of a variable — a *gene*, in the `.bnet` format's own words.
+///
+/// The name is kept exactly as the file writes it; the format does not constrain it beyond
+/// being non-empty text on one line, and it is the converter's job (not the parser's) to check
+/// whether a target format can express it.
+///
+/// ```
+/// use biodivine_lib_io_bnet::VariableName;
+///
+/// let name: VariableName = "Gene1".parse().expect("any text is a name");
+/// assert_eq!(name.as_str(), "Gene1");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VariableName(String);
+
+impl VariableName {
+    /// The name as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for VariableName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for VariableName {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+impl From<String> for VariableName {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl FromStr for VariableName {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.to_owned()))
+    }
+}
+
+/// One rule line of a `.bnet` file: a target, its function, and an optional probability.
+///
+/// A target may carry several rules (a probabilistic network); [`BnetModel::rules_for`] finds
+/// them all, in file order.
+///
+/// ```
+/// use biodivine_lib_io_bnet::BnetModel;
+///
+/// let model = BnetModel::parse("targets, factors\nGene1, !Gene2 | Gene3\n")
+///     .expect("valid")
+///     .into_value();
+/// let rule = model.rules().next().expect("one rule");
+/// assert_eq!(rule.target().as_str(), "Gene1");
+/// assert_eq!(rule.probability(), None);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Rule {
+    target: VariableName,
+    function: Expression,
+    /// The probability exactly as written, validated to be a number in `[0, 1]` when the rule
+    /// was created. Keeping the text makes the model equal to the re-parse of its own printing.
+    probability: Option<String>,
+}
+
+impl Rule {
+    pub(crate) fn new(
+        target: VariableName,
+        function: Expression,
+        probability: Option<String>,
+    ) -> Self {
+        Self {
+            target,
+            function,
+            probability,
+        }
+    }
+
+    /// The variable this rule updates.
+    pub fn target(&self) -> &VariableName {
+        &self.target
+    }
+
+    /// The update function, as the shared expression tree.
+    pub fn function(&self) -> &Expression {
+        &self.function
+    }
+
+    /// The probability as it was written, if the rule has one.
+    pub(crate) fn probability_text(&self) -> Option<&str> {
+        self.probability.as_deref()
+    }
+
+    /// The probability of this rule, if it has one.
+    ///
+    /// The value was validated when the rule was created (parsing or [`BnetModel::add_rule`]),
+    /// so this never fails; the text as written is kept separately and printed back unchanged.
+    pub fn probability(&self) -> Option<f64> {
+        self.probability
+            .as_deref()
+            .and_then(|text| text.parse().ok())
+    }
+}
+
+/// A line of the file: either a rule or a comment. Private; the model exposes filtered views.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Element {
+    Rule(Rule),
+    /// The text after the `#`, exactly as written.
+    Comment(String),
+}
+
+/// Which words the header uses. The grammar of the format writes `targets, factors`; its
+/// documentation also records `targets, functions`, and a probabilistic file may add a third
+/// column `probabilities`. The model keeps what the file says, so that it prints back the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Header {
+    /// `false` for `factors` (the grammar's word), `true` for `functions`.
+    pub(crate) functions_word: bool,
+    /// Whether the header declares a third column `probabilities`.
+    pub(crate) probabilities_column: bool,
+}
+
+impl Header {
+    pub(crate) fn render(&self) -> String {
+        let second = if self.functions_word {
+            "functions"
+        } else {
+            "factors"
+        };
+        if self.probabilities_column {
+            format!("targets, {second}, probabilities")
+        } else {
+            format!("targets, {second}")
+        }
+    }
+}
+
+/// A parsed `.bnet` model: the header, and the rules and comments of the file in order.
+///
+/// The order of the file is part of the model: [`BnetModel::rules`] and
+/// [`BnetModel::variables`] iterate in the order the file defines, and nothing about a model
+/// depends on the iteration order of a hash container.
+///
+/// # Example
+///
+/// ```
+/// use biodivine_lib_io_bnet::BnetModel;
+///
+/// let model = BnetModel::parse(
+///     "# an example from the format's documentation\ntargets, factors\nGene1, !Gene2 | !Gene3\nGene2, Gene3 & Gene4\nGene3, Gene2 & !Gene1\nGene4, 1\n",
+/// )
+/// .expect("valid")
+/// .into_value();
+/// assert_eq!(
+///     model.variables().map(|v| v.as_str()).collect::<Vec<_>>(),
+///     ["Gene1", "Gene2", "Gene3", "Gene4"],
+/// );
+/// assert_eq!(
+///     model.comments().next(),
+///     Some(" an example from the format's documentation"),
+/// );
+/// // Printing and parsing again gives the same model.
+/// let again = BnetModel::parse(&model.to_string())
+///     .expect("still valid")
+///     .into_value();
+/// assert_eq!(again, model);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct BnetModel {
+    pub(crate) header: Header,
+    pub(crate) elements: Vec<Element>,
+}
+
+impl BnetModel {
+    /// An empty model: the default header `targets, factors` and no rules or comments.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Parses a `.bnet` file.
+    ///
+    /// Every problem is reported: the result is an error holding **all** diagnostics of the
+    /// input when any of them is an error, and a [`Parsed`] model with the warnings when the
+    /// input parses. Parsing recovers at the next line after a bad one.
+    pub fn parse(input: &str) -> Result<Parsed<Self>, biodivine_lib_io_core::ParseError> {
+        crate::parser::parse(input)
+    }
+
+    /// The variables of the model: the targets of the rules, in the order they first appear in
+    /// the file, each once.
+    ///
+    /// A variable that only occurs inside a function is not a target and does not appear here;
+    /// the converter decides what the variable set of a converted model is.
+    pub fn variables(&self) -> impl Iterator<Item = &VariableName> {
+        Variables {
+            model: self,
+            index: 0,
+            seen: std::collections::HashSet::new(),
+        }
+    }
+
+    /// All rules of the model, in file order.
+    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
+        self.elements.iter().filter_map(|element| match element {
+            Element::Rule(rule) => Some(rule),
+            Element::Comment(_) => None,
+        })
+    }
+
+    /// The rules that update `target`, in file order. More than one rule means a probabilistic
+    /// network.
+    pub fn rules_for(&self, target: &VariableName) -> impl Iterator<Item = &Rule> {
+        self.rules().filter(move |rule| &rule.target == target)
+    }
+
+    /// The comments of the model, in file order, each as the text after its `#`.
+    pub fn comments(&self) -> impl Iterator<Item = &str> {
+        self.elements.iter().filter_map(|element| match element {
+            Element::Comment(text) => Some(text.as_str()),
+            Element::Rule(_) => None,
+        })
+    }
+
+    /// Appends a rule.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::ProbabilityOutOfRange`] when `probability` is not a finite number
+    /// in `[0, 1]`.
+    pub fn add_rule(
+        &mut self,
+        target: VariableName,
+        function: Expression,
+        probability: Option<f64>,
+    ) -> Result<(), ModelError> {
+        let text = match probability {
+            None => None,
+            Some(value) if value.is_finite() && (0.0..=1.0).contains(&value) => {
+                Some(value.to_string())
+            }
+            Some(value) => return Err(ModelError::ProbabilityOutOfRange { value }),
+        };
+        self.elements
+            .push(Element::Rule(Rule::new(target, function, text)));
+        Ok(())
+    }
+
+    /// Appends a comment with the given text (written after a `#`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::NewlineInComment`] when the text contains a line break, which a
+    /// `.bnet` comment cannot.
+    pub fn add_comment(&mut self, text: &str) -> Result<(), ModelError> {
+        if text.contains(['\n', '\r']) {
+            return Err(ModelError::NewlineInComment);
+        }
+        self.elements.push(Element::Comment(text.to_owned()));
+        Ok(())
+    }
+
+    /// Removes and returns the rule at position `index` of [`BnetModel::rules`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::IndexOutOfRange`] when there is no such rule.
+    pub fn remove_rule(&mut self, index: usize) -> Result<Rule, ModelError> {
+        let position = self
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, element)| matches!(element, Element::Rule(_)))
+            .nth(index)
+            .map(|(position, _)| position)
+            .ok_or(ModelError::IndexOutOfRange {
+                index,
+                len: self.rules().count(),
+            })?;
+        match self.elements.remove(position) {
+            Element::Rule(rule) => Ok(rule),
+            // The position was found among the rules, so this cannot happen.
+            Element::Comment(_) => unreachable!("a rule position held a comment"),
+        }
+    }
+
+    /// Removes and returns the comment at position `index` of [`BnetModel::comments`], as its
+    /// text after the `#`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::IndexOutOfRange`] when there is no such comment.
+    pub fn remove_comment(&mut self, index: usize) -> Result<String, ModelError> {
+        let position = self
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, element)| matches!(element, Element::Comment(_)))
+            .nth(index)
+            .map(|(position, _)| position)
+            .ok_or(ModelError::IndexOutOfRange {
+                index,
+                len: self.comments().count(),
+            })?;
+        match self.elements.remove(position) {
+            Element::Comment(text) => Ok(text),
+            // The position was found among the comments, so this cannot happen.
+            Element::Rule(_) => unreachable!("a comment position held a rule"),
+        }
+    }
+}
+
+/// Helper iterator behind [`BnetModel::variables`]: the targets in order of first appearance.
+struct Variables<'a> {
+    model: &'a BnetModel,
+    index: usize,
+    /// Lookup only — never iterated, so the iteration order stays the file's order.
+    seen: std::collections::HashSet<&'a str>,
+}
+
+impl<'a> Iterator for Variables<'a> {
+    type Item = &'a VariableName;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.index < self.model.elements.len() {
+            let element = &self.model.elements[self.index];
+            self.index += 1;
+            if let Element::Rule(rule) = element
+                && self.seen.insert(rule.target.as_str())
+            {
+                return Some(&rule.target);
+            }
+        }
+        None
+    }
+}
+
+/// Why an edit of a [`BnetModel`] failed.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ModelError {
+    /// An index passed to a `remove_*` method is not a position of the model.
+    IndexOutOfRange {
+        /// The index that was passed.
+        index: usize,
+        /// How many rules or comments the model holds.
+        len: usize,
+    },
+    /// A probability must be a finite number in `[0, 1]`.
+    ProbabilityOutOfRange {
+        /// The value that was passed.
+        value: f64,
+    },
+    /// A comment cannot contain a line break.
+    NewlineInComment,
+}
+
+impl fmt::Display for ModelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ModelError::IndexOutOfRange { index, len } => {
+                write!(
+                    f,
+                    "there is no element at index {index}; the model holds {len}"
+                )
+            }
+            ModelError::ProbabilityOutOfRange { value } => {
+                write!(f, "the probability {value} is not a number in [0, 1]")
+            }
+            ModelError::NewlineInComment => {
+                write!(f, "a comment cannot contain a line break")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ModelError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use biodivine_lib_io_core::Span;
+
+    fn identifier(name: &str) -> Expression {
+        Expression::identifier(name, Span::new(0, name.len()))
+    }
+
+    #[test]
+    fn add_rule_rejects_an_invalid_probability() {
+        let mut model = BnetModel::new();
+        assert!(
+            model
+                .add_rule("a".into(), identifier("b"), Some(1.5))
+                .is_err()
+        );
+        assert!(
+            model
+                .add_rule("a".into(), identifier("b"), Some(f64::NAN))
+                .is_err()
+        );
+        assert!(
+            model
+                .add_rule("a".into(), identifier("b"), Some(-0.1))
+                .is_err()
+        );
+        assert!(model.add_rule("a".into(), identifier("b"), None).is_ok());
+        assert!(
+            model
+                .add_rule("a".into(), identifier("b"), Some(0.5))
+                .is_ok()
+        );
+        assert_eq!(model.rules().count(), 2);
+    }
+
+    #[test]
+    fn remove_reports_out_of_range() {
+        let mut model = BnetModel::new();
+        model.add_rule("a".into(), identifier("b"), None).unwrap();
+        let error = model.remove_rule(1).unwrap_err();
+        assert_eq!(error, ModelError::IndexOutOfRange { index: 1, len: 1 });
+        let error = model.remove_comment(0).unwrap_err();
+        assert_eq!(error, ModelError::IndexOutOfRange { index: 0, len: 0 });
+    }
+
+    #[test]
+    fn comment_rejects_newlines() {
+        let mut model = BnetModel::new();
+        assert_eq!(model.add_comment("a\nb"), Err(ModelError::NewlineInComment));
+        assert!(model.add_comment("a b").is_ok());
+    }
+}
