@@ -1,0 +1,6 @@
+targets, factors
+# the first comment
+A, B & C
+# a comment between rules
+B, A
+# a trailing comment
