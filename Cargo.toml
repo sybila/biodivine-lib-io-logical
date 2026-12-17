@@ -36,10 +36,11 @@ checked_conversions = "warn"
 # error. Hash containers stay allowed as pure lookup maps, which are never iterated.
 iter_over_hash_type = "warn"
 
-# When a crate of this workspace starts depending on `biodivine-lib-xml-dom` (directly or through
-# another library), uncomment the patch so that the whole workspace resolves every copy of the XML
-# DOM library to the one local checkout, instead of mixing it with a crates.io copy whose types do
-# not match:
-#
-# [patch.crates-io]
-# biodivine-lib-xml-dom = { path = "../biodivine-lib-xml-dom" }
+# `biodivine-lib-sbml` depends on `biodivine-lib-xml-dom` (a crates.io requirement; a `[patch]`
+# written inside that library's own manifest is ignored once it is a dependency here). Without the
+# patch below, the graph would contain two copies of the XML DOM library — the crates.io one that
+# `biodivine-lib-sbml` pulls in and the local checkout that `io-ginsim` depends on by path — and
+# their types do not match. The patch makes the whole workspace resolve every copy of the XML DOM
+# library to the one local checkout.
+[patch.crates-io]
+biodivine-lib-xml-dom = { path = "../biodivine-lib-xml-dom" }

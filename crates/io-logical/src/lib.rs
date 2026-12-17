@@ -120,6 +120,32 @@
 //! - `rank-dropped` *(entry)* — a rule's rank label, which the common model does not hold.
 //! - `regulation-not-expressible` *(entry)* — a regulation, which BooleanNet has no syntax for.
 //!
+//! SBML-qual only:
+//!
+//! - `no-model` *(error)* — a document without a `<model>` element.
+//! - `missing-species-id`, `duplicate-species`, `unknown-species` *(error)* — the species a
+//!   transition needs are not declared, or are declared twice.
+//! - `consumption-effect`, `production-effect` *(error)* — an input or output effect that changes
+//!   levels outside the term structure.
+//! - `invalid-formula` *(error)* — a formula outside the subset the common condition holds.
+//! - `input-threshold-missing` *(error)* — a `<ci>` names an input or output with no
+//!   `thresholdLevel` or `outputLevel` to represent.
+//! - `invalid-attribute` *(error)* — an attribute value the format cannot parse.
+//! - `document-error`, `invalid-text`, `unknown-variable` *(error)* — the written document is
+//!   refused, a note cannot appear in XML, or a condition names no variable of the model.
+//! - `conflicting-terms` *(entry)* — two terms that can hold together with different levels; the
+//!   same code as the validation report.
+//! - `constant-species` *(entry)* — a species marked `constant`, whose level never changes.
+//! - `compartment-dropped`, `core-content-ignored` *(entry)* — content the common model has no
+//!   place for.
+//! - `multiple-transitions`, `outputless-transition` *(entry)* — a transition that assigns no
+//!   level of its own.
+//! - `operator-expanded` *(entry)* — `neq`, `implies` or `xor` expanded into the Boolean
+//!   structure they mean.
+//! - `threshold-dropped`, `essentiality-dropped`, `regulation-dropped`,
+//!   `update-function-dropped` *(entry)* — regulation and update metadata the written document
+//!   cannot carry.
+//!
 //! # What a Boolean conversion does with what it cannot express
 //!
 //! A Boolean format holds the levels `0` and `1` and nothing else, so the converters are explicit
@@ -221,6 +247,8 @@ pub mod aeon;
 pub mod bnet;
 #[cfg(feature = "booleannet")]
 pub mod booleannet;
+#[cfg(feature = "sbml")]
+pub mod sbml;
 
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
