@@ -58,6 +58,10 @@ pub(crate) fn parse(text: &str) -> Result<Expression, Vec<RuleProblem>> {
     let mut operators: Vec<OpItem> = Vec::new();
     let mut depth = 0usize;
     let mut index = 0usize;
+    // The end of the last token read: the position the trailing errors point at. It is tracked
+    // because `Expression::span()` walks a whole subtree, and calling it once per operator would
+    // make a chain of a hundred thousand negations quadratic.
+    let mut last_end = 0usize;
 
     // Applies one operator that was just popped off the operator stack; on a missing operand it
     // records the problem.
@@ -91,6 +95,7 @@ pub(crate) fn parse(text: &str) -> Result<Expression, Vec<RuleProblem>> {
 
     while index < toks.len() {
         let tok = &toks[index];
+        last_end = tok.end;
         match &tok.kind {
             Kind::Ident | Kind::QuotedName | Kind::True | Kind::False | Kind::Number => {
                 let base = primary_of(text, tok);
@@ -304,11 +309,9 @@ pub(crate) fn parse(text: &str) -> Result<Expression, Vec<RuleProblem>> {
                     message: "an opening `(` without its closing `)`".into(),
                 }),
                 _ => {
-                    let at = operands
-                        .last()
-                        .map(|e| e.span().end())
-                        .unwrap_or(text.len());
-                    apply!(item, at);
+                    // `last_end`, not `operands.last().span()`: the span walk of a subtree
+                    // would make a chain of a hundred thousand negations quadratic.
+                    apply!(item, last_end);
                 }
             }
         }

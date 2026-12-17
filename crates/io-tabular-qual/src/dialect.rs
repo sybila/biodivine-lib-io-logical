@@ -12,9 +12,16 @@
 //! exposes it as data, so that tests and users can read the format's operator rules without
 //! running a parse.
 
+use std::sync::OnceLock;
+
 use biodivine_lib_io_core::{
     Associativity, CallSpec, CharClass, Dialect, IdentifierSpec, NumberSpec, Operator,
 };
+
+/// The one dialect of the format, built once: the printer asks for a precedence on every node of
+/// a tree, and building the dialect anew each time dominated the cost of printing a chain of a
+/// hundred thousand operators.
+static CACHED: OnceLock<Dialect> = OnceLock::new();
 
 /// How deep a rule may nest (grouping parentheses).
 ///
@@ -33,6 +40,14 @@ pub(crate) const NESTING_LIMIT: usize = 1_000_000;
 /// `name op level`. The colon notation `A:2` is the comparison `A >= 2` written compactly; it is
 /// not an operator of its own.
 pub fn dialect() -> Dialect {
+    cached().clone()
+}
+
+pub(crate) fn cached() -> &'static Dialect {
+    CACHED.get_or_init(build)
+}
+
+fn build() -> Dialect {
     Dialect::builder()
         .with_operator(Operator::binary("|", 1, Associativity::Left))
         .with_operator(Operator::binary("^", 2, Associativity::Left))
@@ -68,7 +83,7 @@ pub fn dialect() -> Dialect {
 /// The printer uses this; a symbol the format does not define has no precedence and gets
 /// parentheses on every side.
 pub(crate) fn precedence_of(symbol: &str) -> Option<u8> {
-    dialect().find_operator(symbol).map(Operator::precedence)
+    cached().find_operator(symbol).map(Operator::precedence)
 }
 
 /// Whether `symbol` is one of the comparison operators of the format.

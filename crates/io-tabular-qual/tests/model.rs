@@ -359,3 +359,38 @@ fn the_faure_fixture_reads_with_its_input() {
     assert_eq!(model_sheet.model_id(), Some("Faure2006"));
     assert!(model_sheet.source().is_some());
 }
+
+/// A chain of a hundred thousand operators survives the whole pipeline — parse, print, re-parse —
+/// on the default thread stack (brief 3.7: no code path may overflow the stack).
+#[test]
+fn a_hundred_thousand_operators_survive_the_model() {
+    let mut chain = String::from("a");
+    for _ in 0..100_000 {
+        chain.push_str(" & b");
+    }
+    let negated = format!("{}a", "!".repeat(100_000));
+    let model = TabularQualModel::parse(&format!(
+        "=== Species.csv\nSpecies_ID,Name\na,a\nb,b\n\n\
+         === Transitions.csv\nTarget,Level,Rule\na,1,{chain}\n"
+    ))
+    .expect("valid")
+    .into_value();
+    let text = model.to_string();
+    let again = TabularQualModel::parse(&text)
+        .expect("still valid")
+        .into_value();
+    assert_eq!(again, model);
+
+    // The same for a chain of negations, which counts as nesting.
+    let model = TabularQualModel::parse(&format!(
+        "=== Species.csv\nSpecies_ID,Name\na,a\n\n\
+         === Transitions.csv\nTarget,Level,Rule\na,1,{negated}\n"
+    ))
+    .expect("valid")
+    .into_value();
+    let text = model.to_string();
+    let again = TabularQualModel::parse(&text)
+        .expect("still valid")
+        .into_value();
+    assert_eq!(again, model);
+}
