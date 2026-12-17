@@ -196,7 +196,9 @@ fn encode(model: &LogicalModel) -> (LogicalModel, Vec<BitPlan>) {
                 } else {
                     format!("{base}_b{level}_{attempt}")
                 };
-                if let Ok(name) = VariableName::new(text) && !taken.contains(name.as_str()) {
+                if let Ok(name) = VariableName::new(text)
+                    && !taken.contains(name.as_str())
+                {
                     chosen = Some(name);
                     break;
                 }
@@ -274,7 +276,10 @@ fn bit_expressions(
     let maximum = plan.maximum;
     // The condition "bit `level` of `owner` is on", for a 1-based bit.
     let bit_on = |owner: &BitPlan, level: u32| -> Condition {
-        match owner.bits.get(usize::try_from(level.wrapping_sub(1)).unwrap_or(usize::MAX)) {
+        match owner
+            .bits
+            .get(usize::try_from(level.wrapping_sub(1)).unwrap_or(usize::MAX))
+        {
             Some(name) => Condition::comparison(
                 name.clone(),
                 ComparisonOperator::GreaterOrEqual,
@@ -287,44 +292,40 @@ fn bit_expressions(
     // `x >= threshold` becomes the disjunction of the bits from `threshold` up (true for a
     // threshold at or below 0, false above the maximum level), and the other operators follow.
     // A comparison of a Boolean variable, or of a name no variable defines, is kept as it is.
-    let mut expand = |name: &VariableName,
-                      operator: ComparisonOperator,
-                      level: Level|
-     -> Option<Condition> {
-        let owner = plans_by_name.get(name.as_str())?;
-        let maximum_u64 = u64::from(owner.maximum);
-        let at_least = |threshold: u64| -> Condition {
-            if threshold == 0 {
-                return Condition::True;
-            }
-            if threshold > maximum_u64 {
-                return Condition::False;
-            }
-            let from = usize::try_from(threshold).unwrap_or(usize::MAX);
-            let parts: Vec<Condition> = (from..=owner.bits.len())
-                .map(|level| {
-                    let level_u32 = u32::try_from(level).unwrap_or(u32::MAX);
-                    bit_on(owner, level_u32)
-                })
-                .collect();
-            Condition::or(parts)
+    let mut expand =
+        |name: &VariableName, operator: ComparisonOperator, level: Level| -> Option<Condition> {
+            let owner = plans_by_name.get(name.as_str())?;
+            let maximum_u64 = u64::from(owner.maximum);
+            let at_least = |threshold: u64| -> Condition {
+                if threshold == 0 {
+                    return Condition::True;
+                }
+                if threshold > maximum_u64 {
+                    return Condition::False;
+                }
+                let from = usize::try_from(threshold).unwrap_or(usize::MAX);
+                let parts: Vec<Condition> = (from..=owner.bits.len())
+                    .map(|level| {
+                        let level_u32 = u32::try_from(level).unwrap_or(u32::MAX);
+                        bit_on(owner, level_u32)
+                    })
+                    .collect();
+                Condition::or(parts)
+            };
+            let compared = u64::from(level.value());
+            Some(match operator {
+                ComparisonOperator::GreaterOrEqual => at_least(compared),
+                ComparisonOperator::Greater => at_least(compared + 1),
+                ComparisonOperator::LessOrEqual => !at_least(compared + 1),
+                ComparisonOperator::Less => !at_least(compared),
+                ComparisonOperator::Equal => {
+                    Condition::and(vec![at_least(compared), !at_least(compared + 1)])
+                }
+            })
         };
-        let compared = u64::from(level.value());
-        Some(match operator {
-            ComparisonOperator::GreaterOrEqual => at_least(compared),
-            ComparisonOperator::Greater => at_least(compared + 1),
-            ComparisonOperator::LessOrEqual => !at_least(compared + 1),
-            ComparisonOperator::Less => !at_least(compared),
-            ComparisonOperator::Equal => {
-                Condition::and(vec![at_least(compared), !at_least(compared + 1)])
-            }
-        })
-    };
 
     match variable.update_function() {
-        UpdateFunction::Unknown => (1..=maximum)
-            .map(|level| bit_on(plan, level))
-            .collect(),
+        UpdateFunction::Unknown => (1..=maximum).map(|level| bit_on(plan, level)).collect(),
         UpdateFunction::Specified {
             terms,
             default_level,
@@ -339,8 +340,7 @@ fn bit_expressions(
                 masks.push(mask.encode_comparisons(&mut expand));
                 earlier = Condition::or(vec![earlier, term.condition().clone()]);
             }
-            let no_term =
-                Condition::Not(Box::new(earlier)).encode_comparisons(&mut expand);
+            let no_term = Condition::Not(Box::new(earlier)).encode_comparisons(&mut expand);
 
             (1..=maximum)
                 .map(|level| {

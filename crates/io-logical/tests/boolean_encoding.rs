@@ -120,10 +120,7 @@ fn evaluate(condition: &Condition, levels: &HashMap<&str, u32>) -> bool {
 
 /// The level the update function selects under `levels`: the first term whose condition holds,
 /// or the default level when none holds.
-fn selected_level(
-    function: &UpdateFunction,
-    levels: &HashMap<&str, u32>,
-) -> Option<Level> {
+fn selected_level(function: &UpdateFunction, levels: &HashMap<&str, u32>) -> Option<Level> {
     match function {
         UpdateFunction::Unknown => None,
         UpdateFunction::Specified {
@@ -153,7 +150,10 @@ fn enumerate_states(max_levels: &[(String, u32)]) -> Vec<HashMap<&str, u32>> {
     for _ in 0..total {
         let mut state = HashMap::new();
         for (index, (name, _)) in max_levels.iter().enumerate() {
-            state.insert(name.as_str(), u32::try_from(counter[index]).expect("a small level"));
+            state.insert(
+                name.as_str(),
+                u32::try_from(counter[index]).expect("a small level"),
+            );
         }
         states.push(state);
         // Mixed-radix increment.
@@ -213,7 +213,10 @@ impl Encoding {
                 }
             })
             .collect();
-        Encoding { model: encoded, bits }
+        Encoding {
+            model: encoded,
+            bits,
+        }
     }
 
     /// The level of the variable `name` in the projected state `state` (the highest active bit).
@@ -225,7 +228,11 @@ impl Encoding {
             .expect("the test knows every variable");
         let mut level = 0;
         for variable in &bits.variables {
-            if *state.get(variable.as_str()).expect("the encoding sets every bit") > 0 {
+            if *state
+                .get(variable.as_str())
+                .expect("the encoding sets every bit")
+                > 0
+            {
                 level += 1;
             }
         }
@@ -236,7 +243,9 @@ impl Encoding {
     fn canonical(&self, state: &HashMap<&str, u32>) -> HashMap<&str, u32> {
         let mut encoded: HashMap<&str, u32> = HashMap::new();
         for bits in &self.bits {
-            let value = *state.get(bits.name.as_str()).expect("the state covers every variable");
+            let value = *state
+                .get(bits.name.as_str())
+                .expect("the state covers every variable");
             for (index, variable) in bits.variables.iter().enumerate() {
                 // The unary pattern: bit `k` is on exactly when `k <= value`.
                 let on = value > u32::try_from(index).unwrap_or(u32::MAX);
@@ -296,7 +305,10 @@ fn check_exhaustive(model: &LogicalModel) {
 
         // The projection of the canonical encoding is the state itself.
         for bits in &encoding.bits {
-            assert_eq!(encoding.project(&bits.name, &encoded), state[bits.name.as_str()]);
+            assert_eq!(
+                encoding.project(&bits.name, &encoded),
+                state[bits.name.as_str()]
+            );
         }
 
         // The level the original model selects for every variable in one step. An input
@@ -321,7 +333,9 @@ fn check_exhaustive(model: &LogicalModel) {
                 continue;
             }
             let name = variable.identifier().as_str().to_owned();
-            let current = *encoded.get(name.as_str()).expect("every encoded variable is a bit");
+            let current = *encoded
+                .get(name.as_str())
+                .expect("every encoded variable is a bit");
             let new = encoding.update(&name, &encoded);
             if new != current {
                 let mut stepped = encoded.clone();
@@ -409,11 +423,7 @@ fn name(text: &str) -> VariableName {
     VariableName::new(text).expect("a valid name")
 }
 
-fn comparison(
-    variable: &str,
-    operator: ComparisonOperator,
-    level: u32,
-) -> Condition {
+fn comparison(variable: &str, operator: ComparisonOperator, level: u32) -> Condition {
     Condition::comparison(name(variable), operator, Level::new(level))
 }
 
@@ -513,8 +523,14 @@ fn masking_model() -> LogicalModel {
             &name("x"),
             UpdateFunction::Specified {
                 terms: vec![
-                    Term::new(Level::new(0), comparison("a", ComparisonOperator::GreaterOrEqual, 1)),
-                    Term::new(Level::new(3), comparison("b", ComparisonOperator::GreaterOrEqual, 1)),
+                    Term::new(
+                        Level::new(0),
+                        comparison("a", ComparisonOperator::GreaterOrEqual, 1),
+                    ),
+                    Term::new(
+                        Level::new(3),
+                        comparison("b", ComparisonOperator::GreaterOrEqual, 1),
+                    ),
                 ],
                 default_level: Level::new(0),
             },
@@ -562,11 +578,10 @@ fn call_model() -> LogicalModel {
             UpdateFunction::Specified {
                 terms: vec![Term::new(
                     Level::new(2),
-                    Condition::call("f", vec![comparison(
-                        "a",
-                        ComparisonOperator::GreaterOrEqual,
-                        1,
-                    )]),
+                    Condition::call(
+                        "f",
+                        vec![comparison("a", ComparisonOperator::GreaterOrEqual, 1)],
+                    ),
                 )],
                 default_level: Level::new(0),
             },
@@ -614,8 +629,7 @@ fn test_a_masked_lower_term_selects_no_higher_level() {
     let encoding = Encoding::of(&model);
 
     // The state A = 1, B = 0, x = 0: the first matching term selects level 0.
-    let state: HashMap<&str, u32> =
-        HashMap::from([("a", 1), ("b", 0), ("x", 0)]);
+    let state: HashMap<&str, u32> = HashMap::from([("a", 1), ("b", 0), ("x", 0)]);
     let encoded = encoding.canonical(&state);
     for variable in ["x_b1", "x_b2", "x_b3"] {
         assert_eq!(

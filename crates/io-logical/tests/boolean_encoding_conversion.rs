@@ -70,7 +70,11 @@ fn boolean_model() -> LogicalModel {
             UpdateFunction::Specified {
                 terms: vec![Term::new(
                     Level::new(1),
-                    Condition::comparison(name("b"), ComparisonOperator::GreaterOrEqual, Level::new(1)),
+                    Condition::comparison(
+                        name("b"),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(1),
+                    ),
                 )],
                 default_level: Level::new(0),
             },
@@ -139,7 +143,10 @@ fn test_allow_encodes_and_reports() {
 
     let aeon_conversion = aeon::from_logical(&model, &options).expect("converts");
     let text = aeon_conversion.value().to_string();
-    assert!(text.contains("x_b1") && text.contains("x_b2"), "got: {text}");
+    assert!(
+        text.contains("x_b1") && text.contains("x_b2"),
+        "got: {text}"
+    );
     let report = aeon_conversion.report();
     assert!(
         report
@@ -161,7 +168,10 @@ fn test_allow_encodes_and_reports() {
 
     let bnet_conversion = bnet::from_logical(&model, &options).expect("converts");
     let text = bnet_conversion.value().to_string();
-    assert!(text.contains("x_b1") && text.contains("x_b2"), "got: {text}");
+    assert!(
+        text.contains("x_b1") && text.contains("x_b2"),
+        "got: {text}"
+    );
     assert!(
         bnet_conversion
             .report()
@@ -172,7 +182,10 @@ fn test_allow_encodes_and_reports() {
 
     let booleannet_conversion = booleannet::from_logical(&model, &options).expect("converts");
     let text = booleannet_conversion.value().to_string();
-    assert!(text.contains("x_b1") && text.contains("x_b2"), "got: {text}");
+    assert!(
+        text.contains("x_b1") && text.contains("x_b2"),
+        "got: {text}"
+    );
     assert!(
         booleannet_conversion
             .report()
@@ -208,7 +221,9 @@ fn test_bit_names_go_through_the_renaming_machinery() {
     let parsed = AeonModel::parse(&conversion.value().to_string())
         .expect("the written model is valid")
         .into_value();
-    let back = aeon::to_logical(&parsed).expect("converts back").into_value();
+    let back = aeon::to_logical(&parsed)
+        .expect("converts back")
+        .into_value();
     for variable in back.variables() {
         assert_eq!(variable.max_level(), Level::new(1));
     }
@@ -231,16 +246,20 @@ fn test_boolean_models_convert_unchanged() {
         let parsed = AeonModel::parse(&written.to_string())
             .expect("valid")
             .into_value();
-        let back = aeon::to_logical(&parsed).expect("converts back").into_value();
-        let difference = common::first_difference(&model, &back)
-            .expect("the models are comparable");
+        let back = aeon::to_logical(&parsed)
+            .expect("converts back")
+            .into_value();
+        let difference =
+            common::first_difference(&model, &back).expect("the models are comparable");
         if let Some(difference) = difference {
             panic!("the round trip changed the model: {}", difference.message);
         }
     }
     // And the encoding leaves a Boolean model alone: no encoding entry in the report.
     let options = ConversionOptions::new().with_dynamics(Dynamics::Allow);
-    let report = aeon::from_logical(&model, &options).expect("converts").into_report();
+    let report = aeon::from_logical(&model, &options)
+        .expect("converts")
+        .into_report();
     assert!(
         !report
             .entries()
@@ -263,27 +282,39 @@ fn test_round_trips_through_every_format_equal_the_encoding() {
     expected.turn_inputs_into_identities();
 
     // .aeon
-    let written = aeon::from_logical(&model, &options).expect("converts").into_value();
+    let written = aeon::from_logical(&model, &options)
+        .expect("converts")
+        .into_value();
     let parsed = AeonModel::parse(&written.to_string())
         .expect("valid")
         .into_value();
-    let back = aeon::to_logical(&parsed).expect("converts back").into_value();
-    let difference = common::first_difference(&expected, &back)
-        .expect("the models are comparable");
+    let back = aeon::to_logical(&parsed)
+        .expect("converts back")
+        .into_value();
+    let difference = common::first_difference(&expected, &back).expect("the models are comparable");
     if let Some(difference) = difference {
-        panic!("the .aeon round trip changed the model: {}", difference.message);
+        panic!(
+            "the .aeon round trip changed the model: {}",
+            difference.message
+        );
     }
 
     // .bnet
-    let written = bnet::from_logical(&model, &options).expect("converts").into_value();
+    let written = bnet::from_logical(&model, &options)
+        .expect("converts")
+        .into_value();
     let parsed = BnetModel::parse(&written.to_string())
         .expect("valid")
         .into_value();
-    let back = bnet::to_logical(&parsed).expect("converts back").into_value();
-    let difference = common::first_difference(&expected, &back)
-        .expect("the models are comparable");
+    let back = bnet::to_logical(&parsed)
+        .expect("converts back")
+        .into_value();
+    let difference = common::first_difference(&expected, &back).expect("the models are comparable");
     if let Some(difference) = difference {
-        panic!("the .bnet round trip changed the model: {}", difference.message);
+        panic!(
+            "the .bnet round trip changed the model: {}",
+            difference.message
+        );
     }
 
     // BooleanNet
@@ -293,9 +324,10 @@ fn test_round_trips_through_every_format_equal_the_encoding() {
     let parsed = BooleannetModel::parse(&written.to_string())
         .expect("valid")
         .into_value();
-    let back = booleannet::to_logical(&parsed).expect("converts back").into_value();
-    let difference = common::first_difference(&expected, &back)
-        .expect("the models are comparable");
+    let back = booleannet::to_logical(&parsed)
+        .expect("converts back")
+        .into_value();
+    let difference = common::first_difference(&expected, &back).expect("the models are comparable");
     if let Some(difference) = difference {
         panic!(
             "the BooleanNet round trip changed the model: {}",
