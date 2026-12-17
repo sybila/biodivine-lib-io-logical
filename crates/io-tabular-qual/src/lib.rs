@@ -132,14 +132,36 @@ mod bundle;
 mod csvutil;
 
 pub use crate::dialect::dialect;
+
+/// Prints one rule of the format, with the smallest number of parentheses that makes the output
+/// parse back to the same tree.
+///
+/// A name that is not SId-shaped is written in double quotes, and the threshold shorthand is
+/// written as the comparison it is: `A:2` prints as `A >= 2`.
+///
+/// ```
+/// use biodivine_lib_io_tabular_qual::print_rule;
+///
+/// let model = biodivine_lib_io_tabular_qual::TabularQualModel::parse(
+///     "=== Species.csv\nSpecies_ID,Name\nX,\"my name\"\n\n\
+///      === Transitions.csv\nTarget,Level,Rule\nX,1,X:2 & X\n",
+/// )
+/// .expect("valid")
+/// .into_value();
+/// let rule = model.transitions_sheet().expect("sheet").entries()[0].rule();
+/// assert_eq!(print_rule(rule), "X >= 2 & X");
+/// ```
+pub fn print_rule(expression: &biodivine_lib_io_core::Expression) -> String {
+    rule::print_expression(expression)
+}
 pub use crate::error::{ModelError, ReadError};
 pub use crate::level::Level;
 pub use crate::model::{Sheet, TabularQualModel};
 pub use crate::sheets::ignored_sheet::IgnoredSheet;
-pub use crate::sheets::interactions_sheet::{InteractionsSheet, Interaction};
+pub use crate::sheets::interactions_sheet::{Interaction, InteractionsSheet};
 pub use crate::sheets::model_sheet::{ModelField, ModelSheet};
 pub use crate::sheets::species_sheet::{Annotation, Species, SpeciesSheet};
-pub use crate::sheets::transitions_sheet::{Term, TransitionsSheet, Transition, UpdateFunction};
+pub use crate::sheets::transitions_sheet::{Term, Transition, TransitionsSheet, UpdateFunction};
 pub use crate::vocabulary::{Sign, SpeciesType, UnknownVocabularyValue};
 
 // Re-export the shared diagnostics types so that a user of this crate does not need to depend

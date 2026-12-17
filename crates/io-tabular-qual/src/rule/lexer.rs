@@ -113,9 +113,7 @@ pub(crate) fn lex(text: &str) -> (Vec<Tok>, Vec<RuleProblem>) {
             }
             b'A'..=b'Z' | b'a'..=b'z' | b'_' => {
                 let start = i;
-                while i < bytes.len()
-                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_')
-                {
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                     i += 1;
                 }
                 let word = &text[start..i];
@@ -124,7 +122,11 @@ pub(crate) fn lex(text: &str) -> (Vec<Tok>, Vec<RuleProblem>) {
                     "FALSE" => Kind::False,
                     _ => Kind::Ident,
                 };
-                toks.push(Tok { kind, start, end: i });
+                toks.push(Tok {
+                    kind,
+                    start,
+                    end: i,
+                });
             }
             b'(' => {
                 toks.push(Tok {
@@ -219,18 +221,14 @@ mod tests {
         let (toks, diags) = lex("IKK & ! \"NFκB complex\"");
         assert!(diags.is_empty());
         assert_eq!(
-            toks.iter()
-                .map(|t| t.kind.clone())
-                .collect::<Vec<_>>(),
-            vec![
-                Kind::Ident,
-                Kind::Op("&"),
-                Kind::Op("!"),
-                Kind::QuotedName,
-            ],
+            toks.iter().map(|t| t.kind.clone()).collect::<Vec<_>>(),
+            vec![Kind::Ident, Kind::Op("&"), Kind::Op("!"), Kind::QuotedName,],
         );
         let quoted = &toks[3];
-        assert_eq!(text_of("IKK & ! \"NFκB complex\"", quoted), "\"NFκB complex\"");
+        assert_eq!(
+            text_of("IKK & ! \"NFκB complex\"", quoted),
+            "\"NFκB complex\""
+        );
     }
 
     #[test]

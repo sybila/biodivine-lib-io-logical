@@ -1,0 +1,4 @@
+Species_ID,Name,Compartment,Type,Constant,InitialLevel,MaxLevel,Relation1,Identifier1,Notes1
+CI,CI,cytosol,Internal,False,0,3,is,uniprot:P02549,CI repressor protein
+Cro,Cro,cytosol,Internal,False,3,3,is,uniprot:P02549,Cro protein
+C,IκB,cytosol,Internal,False,0,2,is,uniprot:P25963

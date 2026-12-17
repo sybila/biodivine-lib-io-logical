@@ -6,7 +6,7 @@
 //! a sheet the model did not know is reported with the warning `unknown-sheet` when it is not
 //! one of the two the specification names.
 
-use crate::sheets::common::{SourcePart, SheetCtx, read_sheet};
+use crate::sheets::common::{SheetCtx, SourcePart, read_sheet};
 
 /// A sheet of the model that is not one of the four the format defines.
 ///
@@ -53,10 +53,7 @@ impl IgnoredSheet {
 pub(crate) fn parse_sheet(
     name: &str,
     part: &SourcePart<'_>,
-) -> (
-    IgnoredSheet,
-    Vec<biodivine_lib_io_core::Diagnostic>,
-) {
+) -> (IgnoredSheet, Vec<biodivine_lib_io_core::Diagnostic>) {
     let mut ctx = SheetCtx::new(part);
     let text = read_sheet(&mut ctx);
     let rows = text.map(|text| text.records).unwrap_or_default();

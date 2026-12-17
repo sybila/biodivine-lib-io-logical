@@ -77,7 +77,11 @@ pub(crate) fn check_rule(
                     });
                 }
             }
-            Expression::Call { name, arguments, span } => {
+            Expression::Call {
+                name,
+                arguments,
+                span,
+            } => {
                 problems.push(RuleProblem {
                     code: "function-call",
                     span: *span,
@@ -139,7 +143,9 @@ pub(crate) fn check_rule(
 
 /// Whether `text` is a constant a rule may hold: a level or one of the two keywords.
 fn is_level_literal(text: &str) -> bool {
-    text == "TRUE" || text == "FALSE" || (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+    text == "TRUE"
+        || text == "FALSE"
+        || (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn right_text(expression: &Expression) -> &str {
@@ -184,14 +190,8 @@ mod tests {
             let span = Span::new(0, 1);
             if depth == 0 {
                 return match next(4) {
-                    0..=2 => Expression::identifier(
-                        names[next(names.len())],
-                        span,
-                    ),
-                    _ => Expression::literal(
-                        ["0", "1", "2", "TRUE", "FALSE"][next(5)],
-                        span,
-                    ),
+                    0..=2 => Expression::identifier(names[next(names.len())], span),
+                    _ => Expression::literal(["0", "1", "2", "TRUE", "FALSE"][next(5)], span),
                 };
             }
             match next(6) {
@@ -222,9 +222,7 @@ mod tests {
             let tree = generate(6, &names, &mut next);
             let text = print_expression(&tree);
             let back = parse_rule(&text)
-                .unwrap_or_else(|problems| {
-                    panic!("`{text}` does not parse: {problems:?}")
-                });
+                .unwrap_or_else(|problems| panic!("`{text}` does not parse: {problems:?}"));
             assert_eq!(back, tree, "the round trip changed `{text}`");
         }
     }

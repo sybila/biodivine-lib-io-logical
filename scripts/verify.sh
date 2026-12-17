@@ -59,6 +59,16 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bo
 # The SBML converter on its own, for the same reason.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sbml --all-targets -- -D warnings
 
+# --- the format crates that are not workspace-default members of io-logical -------------------
+# TabularQual: the CSV model crate. It is a workspace member, so the gates above already lint,
+# build and test it with its default features; the gates below make its feature matrix explicit:
+# the default surface (the CSV form) and every feature at once (the `xlsx` feature, which is
+# empty until the XLSX support lands and must not silently become a surface that compiles to
+# zero tests).
+run cargo clippy -p biodivine-lib-io-tabular-qual --all-features --all-targets -- -D warnings
+run cargo test -p biodivine-lib-io-tabular-qual
+run cargo test -p biodivine-lib-io-tabular-qual --all-features
+
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release
 run cargo test -p biodivine-lib-io-logical --no-default-features

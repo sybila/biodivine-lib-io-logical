@@ -1,0 +1,3 @@
+Transitions_ID,Target,Level,Rule
+tr_A,A,1,B
+tr_B,B,1,A | C

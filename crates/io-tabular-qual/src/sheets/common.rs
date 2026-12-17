@@ -50,13 +50,16 @@ impl<'a, 'b> SheetCtx<'a, 'b> {
         let span = Span::new(self.part.base + span.start(), self.part.base + span.end());
         let position = self.part.source.position(span.start());
         let message = message.into();
-        self.dispatch(severity, Diagnostic::new(
-            code,
+        self.dispatch(
             severity,
-            span,
-            position,
-            format!("{message} [in {}]", self.part.file_name),
-        ));
+            Diagnostic::new(
+                code,
+                severity,
+                span,
+                position,
+                format!("{message} [in {}]", self.part.file_name),
+            ),
+        );
     }
 
     fn dispatch(&mut self, severity: Severity, diagnostic: Diagnostic) {
@@ -69,12 +72,7 @@ impl<'a, 'b> SheetCtx<'a, 'b> {
 
     /// A diagnostic about a rule, whose problems carry spans relative to the text of the rule
     /// cell. The map from the cell value to the source turns them into exact positions.
-    pub fn rule_problem(
-        &mut self,
-        cell: (usize, usize),
-        rule_text: &str,
-        problem: &RuleProblem,
-    ) {
+    pub fn rule_problem(&mut self, cell: (usize, usize), rule_text: &str, problem: &RuleProblem) {
         let text = self.part.text;
         let map = value_offset_map(text, cell, rule_text);
         let within = |offset: usize| {
@@ -132,11 +130,7 @@ pub(crate) fn cell_span(sheet: &SheetText, record: usize, index: usize) -> Optio
     if sheet.spans_unreliable {
         return None;
     }
-    sheet
-        .spans
-        .get(record)?
-        .get(index)
-        .copied()
+    sheet.spans.get(record)?.get(index).copied()
 }
 
 /// The suffix of a repeated column: `Relation` is `Relation1`, `Notes12` is `Notes12`.

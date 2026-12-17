@@ -5,9 +5,9 @@ use biodivine_lib_io_core::{Expression, Span};
 use crate::level::Level;
 use crate::rule::print_expression;
 use crate::sheets::common::{
-    SourcePart, SheetCtx, cell_span, is_sid, parse_checked_rule, read_sheet, repeated,
+    SheetCtx, SourcePart, cell_span, is_sid, parse_checked_rule, read_sheet, repeated,
 };
-use crate::sheets::species_sheet::{pair_annotations, unquote, Annotation};
+use crate::sheets::species_sheet::{Annotation, pair_annotations, unquote};
 
 /// One row of the Transitions sheet: one rule.
 ///
@@ -110,6 +110,13 @@ impl Transition {
     /// The `Comments` cell, as written.
     pub fn comments(&self) -> Option<&str> {
         self.comments.as_deref()
+    }
+
+    /// The cells of the unknown columns of the sheet, one per column, in the order of the
+    /// columns; a cell the row does not hold is empty. Unknown content is part of the model and
+    /// is written back unchanged.
+    pub fn unknown_cells(&self) -> &[String] {
+        &self.unknown
     }
 
     /// The annotation pairs of the transition; an identifier without a relation takes the
@@ -331,7 +338,10 @@ impl TransitionsSheet {
                 level,
                 rule: &entry.rule,
             };
-            match groups.iter_mut().find(|(target, _)| *target == entry.target) {
+            match groups
+                .iter_mut()
+                .find(|(target, _)| *target == entry.target)
+            {
                 Some((_, terms)) => terms.push(term),
                 None => groups.push((entry.target.as_str(), vec![term])),
             }
@@ -359,8 +369,7 @@ impl TransitionsSheet {
 
     /// The CSV text of the sheet, header row included.
     pub(crate) fn write_sheet(&self) -> String {
-        let mut records: Vec<Vec<String>> =
-            vec![self.columns.iter().map(Column::header).collect()];
+        let mut records: Vec<Vec<String>> = vec![self.columns.iter().map(Column::header).collect()];
         for entry in &self.entries {
             records.push(self.cells_of(entry));
         }
@@ -377,7 +386,7 @@ impl TransitionsSheet {
             let cell = match column {
                 Column::Id => entry.id.clone().unwrap_or_default(),
                 Column::Name => entry.name.clone().unwrap_or_default(),
-                Column::Target => entry.target.clone(),
+                Column::Target => write_reference(&entry.target),
                 Column::Level => entry
                     .level
                     .map(|level| level.to_string())
@@ -408,11 +417,7 @@ impl TransitionsSheet {
                     value
                 }
                 Column::Unknown(_) => {
-                    let value = entry
-                        .unknown
-                        .get(unknown)
-                        .cloned()
-                        .unwrap_or_default();
+                    let value = entry.unknown.get(unknown).cloned().unwrap_or_default();
                     unknown += 1;
                     value
                 }
@@ -431,8 +436,11 @@ impl TransitionsSheet {
 pub(crate) fn parse_sheet(
     part: &SourcePart<'_>,
     resolve: &dyn Fn(&str) -> bool,
-) -> (TransitionsSheet, Vec<biodivine_lib_io_core::Diagnostic>, Vec<biodivine_lib_io_core::Diagnostic>)
-{
+) -> (
+    TransitionsSheet,
+    Vec<biodivine_lib_io_core::Diagnostic>,
+    Vec<biodivine_lib_io_core::Diagnostic>,
+) {
     let mut ctx = SheetCtx::new(part);
     let sheet = parse_transitions(&mut ctx, resolve);
     (sheet, ctx.errors, ctx.warnings)
@@ -498,9 +506,7 @@ fn parse_transitions(
             ctx.error(
                 "missing-column",
                 Span::new(0, text_len),
-                format!(
-                    "the Transitions sheet needs a `{required}` column (specification §2.2.4)"
-                ),
+                format!("the Transitions sheet needs a `{required}` column (specification §2.2.4)"),
             );
         }
     }
@@ -525,10 +531,7 @@ fn parse_transitions(
             extra: Vec::new(),
         };
         for (column_index, column) in sheet.columns.iter().enumerate() {
-            let cell = row
-                .get(column_index)
-                .map(|cell| cell.trim())
-                .unwrap_or("");
+            let cell = row.get(column_index).map(|cell| cell.trim()).unwrap_or("");
             match column {
                 Column::Id => {
                     if !cell.is_empty() {
@@ -554,7 +557,8 @@ fn parse_transitions(
                     if !cell.is_empty() {
                         let (quoted, name) = unquote(cell);
                         if resolve(name) {
-                            entry.target = cell.to_owned();
+                            // The quotes of a name are notation; the model holds the name.
+                            entry.target = name.to_owned();
                         } else {
                             ctx.error(
                                 "unknown-species",
@@ -571,7 +575,7 @@ fn parse_transitions(
                                     )
                                 },
                             );
-                            entry.target = cell.to_owned();
+                            entry.target = name.to_owned();
                         }
                     } else {
                         ctx.error(
@@ -599,8 +603,8 @@ fn parse_transitions(
                 }
                 Column::Rule => {
                     if !cell.is_empty() {
-                        let cell_span = cell_span(&text, record, column_index)
-                            .unwrap_or((0, text_len));
+                        let cell_span =
+                            cell_span(&text, record, column_index).unwrap_or((0, text_len));
                         match parse_checked_rule(cell, resolve) {
                             Ok(rule) => entry.rule = rule,
                             Err(problems) => {
@@ -619,7 +623,9 @@ fn parse_transitions(
                     }
                 }
                 Column::Relation(_) => {
-                    if let Column::Relation(suffix) = column && !cell.is_empty() {
+                    if let Column::Relation(suffix) = column
+                        && !cell.is_empty()
+                    {
                         if !crate::vocabulary::is_relation(cell) {
                             ctx.warn(
                                 "unknown-vocabulary-value",
@@ -634,7 +640,9 @@ fn parse_transitions(
                     }
                 }
                 Column::Identifier(_) => {
-                    if let Column::Identifier(suffix) = column && !cell.is_empty() {
+                    if let Column::Identifier(suffix) = column
+                        && !cell.is_empty()
+                    {
                         entry.identifiers.push((*suffix, cell.to_owned()));
                     }
                 }
@@ -662,7 +670,9 @@ fn parse_transitions(
                     sheet.columns.len(),
                 ),
             );
-            entry.extra.extend(row[sheet.columns.len()..].iter().cloned());
+            entry
+                .extra
+                .extend(row[sheet.columns.len()..].iter().cloned());
         }
         sheet.entries.push(entry);
     }
@@ -686,3 +696,14 @@ fn parse_transitions(
     sheet
 }
 
+/// Writes a reference (a target) as the file writes it: bare when the name is SId-shaped, in
+/// double quotes otherwise (specification §3: names that do not conform to SId requirements
+/// "must be enclosed in double quotes when used").
+pub(crate) fn write_reference(reference: &str) -> String {
+    let (_, name) = unquote(reference);
+    if is_sid(name) {
+        name.to_owned()
+    } else {
+        format!("\"{name}\"")
+    }
+}

@@ -4,10 +4,8 @@ use std::str::FromStr;
 
 use biodivine_lib_io_core::Span;
 
-use crate::sheets::common::{
-    SourcePart, SheetCtx, cell_span, read_sheet, repeated,
-};
-use crate::sheets::species_sheet::{pair_annotations, unquote, Annotation};
+use crate::sheets::common::{SheetCtx, SourcePart, cell_span, read_sheet, repeated};
+use crate::sheets::species_sheet::{Annotation, pair_annotations, unquote};
 use crate::vocabulary::Sign;
 
 /// One row of the Interactions sheet: one pairwise relation.
@@ -78,6 +76,13 @@ impl Interaction {
     /// The `Comments` cell, as written.
     pub fn comments(&self) -> Option<&str> {
         self.comments.as_deref()
+    }
+
+    /// The cells of the unknown columns of the sheet, one per column, in the order of the
+    /// columns; a cell the row does not hold is empty. Unknown content is part of the model and
+    /// is written back unchanged.
+    pub fn unknown_cells(&self) -> &[String] {
+        &self.unknown
     }
 
     /// The annotation pairs of the interaction; an identifier without a relation takes the
@@ -213,8 +218,7 @@ impl InteractionsSheet {
 
     /// The CSV text of the sheet, header row included.
     pub(crate) fn write_sheet(&self) -> String {
-        let mut records: Vec<Vec<String>> =
-            vec![self.columns.iter().map(Column::header).collect()];
+        let mut records: Vec<Vec<String>> = vec![self.columns.iter().map(Column::header).collect()];
         for entry in &self.entries {
             records.push(self.cells_of(entry));
         }
@@ -229,8 +233,8 @@ impl InteractionsSheet {
         let mut unknown = 0;
         for column in &self.columns {
             let cell = match column {
-                Column::Target => entry.target.clone(),
-                Column::Source => entry.source.clone(),
+                Column::Target => crate::sheets::transitions_sheet::write_reference(&entry.target),
+                Column::Source => crate::sheets::transitions_sheet::write_reference(&entry.source),
                 Column::Sign => entry.sign.clone().unwrap_or_default(),
                 Column::Comments => entry.comments.clone().unwrap_or_default(),
                 Column::Relation(_) => {
@@ -257,11 +261,7 @@ impl InteractionsSheet {
                     value
                 }
                 Column::Unknown(_) => {
-                    let value = entry
-                        .unknown
-                        .get(unknown)
-                        .cloned()
-                        .unwrap_or_default();
+                    let value = entry.unknown.get(unknown).cloned().unwrap_or_default();
                     unknown += 1;
                     value
                 }
@@ -335,20 +335,18 @@ fn parse_interactions(
         let record = row_index + 1;
         let mut entry = Interaction::default();
         for (column_index, column) in sheet.columns.iter().enumerate() {
-            let cell = row
-                .get(column_index)
-                .map(|cell| cell.trim())
-                .unwrap_or("");
+            let cell = row.get(column_index).map(|cell| cell.trim()).unwrap_or("");
             match column {
                 Column::Target | Column::Source => {
                     let is_target = matches!(column, Column::Target);
                     if !cell.is_empty() {
                         let (quoted, name) = unquote(cell);
                         if resolve(name) {
+                            // The quotes of a name are notation; the model holds the name.
                             if is_target {
-                                entry.target = cell.to_owned();
+                                entry.target = name.to_owned();
                             } else {
-                                entry.source = cell.to_owned();
+                                entry.source = name.to_owned();
                             }
                         } else {
                             ctx.error(
@@ -360,9 +358,9 @@ fn parse_interactions(
                                 ),
                             );
                             if is_target {
-                                entry.target = cell.to_owned();
+                                entry.target = name.to_owned();
                             } else {
-                                entry.source = cell.to_owned();
+                                entry.source = name.to_owned();
                             }
                         }
                     } else {
@@ -393,7 +391,9 @@ fn parse_interactions(
                     }
                 }
                 Column::Relation(_) => {
-                    if let Column::Relation(suffix) = column && !cell.is_empty() {
+                    if let Column::Relation(suffix) = column
+                        && !cell.is_empty()
+                    {
                         if !crate::vocabulary::is_relation(cell) {
                             ctx.warn(
                                 "unknown-vocabulary-value",
@@ -408,7 +408,9 @@ fn parse_interactions(
                     }
                 }
                 Column::Identifier(_) => {
-                    if let Column::Identifier(suffix) = column && !cell.is_empty() {
+                    if let Column::Identifier(suffix) = column
+                        && !cell.is_empty()
+                    {
                         entry.identifiers.push((*suffix, cell.to_owned()));
                     }
                 }
@@ -436,7 +438,9 @@ fn parse_interactions(
                     sheet.columns.len(),
                 ),
             );
-            entry.extra.extend(row[sheet.columns.len()..].iter().cloned());
+            entry
+                .extra
+                .extend(row[sheet.columns.len()..].iter().cloned());
         }
         sheet.entries.push(entry);
     }

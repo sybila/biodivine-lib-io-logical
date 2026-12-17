@@ -1,0 +1,6 @@
+Transitions_ID,Name,Target,Level,Rule,Relation1,Identifier1
+tr_Cro_1,Cro activation,Cro,1,!CI:3,isDescribedBy,pubmed:12208841
+tr_Cro_2,Cro activation,Cro,2,!CI:2,isDescribedBy,pubmed:12208841
+tr_Cro_3,Cro activation,Cro,3,!CI,isDescribedBy,pubmed:12208841
+tr_CI,CI expression,CI,1,Cro < 1
+tr_C,expression of IκB,C,2,CI >= 2 | Cro >= 1

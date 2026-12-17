@@ -1,0 +1,3 @@
+Type,Constant,Relation,Sign
+input,True,is,positive
+internal,False,hasVersion,negative

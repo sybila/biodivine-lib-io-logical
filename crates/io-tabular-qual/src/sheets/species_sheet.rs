@@ -6,9 +6,7 @@ use biodivine_lib_io_core::Span;
 
 use crate::error::ModelError;
 use crate::level::Level;
-use crate::sheets::common::{
-    SourcePart, SheetCtx, cell_span, is_sid, read_sheet, repeated,
-};
+use crate::sheets::common::{SheetCtx, SourcePart, cell_span, is_sid, read_sheet, repeated};
 use crate::vocabulary::{SpeciesType, is_constant_value};
 
 /// One row of the Species sheet: one species.
@@ -110,6 +108,13 @@ impl Species {
     /// but they are part of the model and are written back.
     pub fn comments(&self) -> Option<&str> {
         self.comments.as_deref()
+    }
+
+    /// The cells of the unknown columns of the sheet, one per column, in the order of the
+    /// columns; a cell the row does not hold is empty. Unknown content is part of the model and
+    /// is written back unchanged.
+    pub fn unknown_cells(&self) -> &[String] {
+        &self.unknown
     }
 
     /// The annotation pairs of the species.
@@ -333,7 +338,9 @@ impl SpeciesSheet {
 
     /// The species with this `Species_ID`.
     pub fn find(&self, id: &str) -> Option<&Species> {
-        self.entries.iter().find(|entry| entry.id.as_deref() == Some(id))
+        self.entries
+            .iter()
+            .find(|entry| entry.id.as_deref() == Some(id))
     }
 
     /// The first species with this `Name`; names need not be unique (specification §3).
@@ -356,7 +363,9 @@ impl SpeciesSheet {
 
     /// Adds a species; it fails when its id is already taken.
     pub fn add(&mut self, mut species: Species) -> Result<(), ModelError> {
-        if let Some(id) = &species.id && self.find(id).is_some() {
+        if let Some(id) = &species.id
+            && self.find(id).is_some()
+        {
             return Err(ModelError::DuplicateSpeciesId { id: id.clone() });
         }
         if species.id.is_none() && species.name.is_none() {
@@ -385,8 +394,7 @@ impl SpeciesSheet {
 
     /// The CSV text of the sheet, header row included.
     pub(crate) fn write_sheet(&self) -> String {
-        let mut records: Vec<Vec<String>> =
-            vec![self.columns.iter().map(Column::header).collect()];
+        let mut records: Vec<Vec<String>> = vec![self.columns.iter().map(Column::header).collect()];
         for entry in &self.entries {
             records.push(self.cells_of(entry));
         }
@@ -440,11 +448,7 @@ impl SpeciesSheet {
                     value
                 }
                 Column::Unknown(_) => {
-                    let value = entry
-                        .unknown
-                        .get(unknown)
-                        .cloned()
-                        .unwrap_or_default();
+                    let value = entry.unknown.get(unknown).cloned().unwrap_or_default();
                     unknown += 1;
                     value
                 }
@@ -472,7 +476,11 @@ pub(crate) fn unquote(reference: &str) -> (bool, &str) {
 /// makes its rows meaningless.
 pub(crate) fn parse_sheet(
     part: &SourcePart<'_>,
-) -> (SpeciesSheet, Vec<biodivine_lib_io_core::Diagnostic>, Vec<biodivine_lib_io_core::Diagnostic>) {
+) -> (
+    SpeciesSheet,
+    Vec<biodivine_lib_io_core::Diagnostic>,
+    Vec<biodivine_lib_io_core::Diagnostic>,
+) {
     let mut ctx = SheetCtx::new(part);
     let sheet = parse_species(&mut ctx);
     (sheet, ctx.errors, ctx.warnings)
@@ -638,7 +646,9 @@ fn parse_species(ctx: &mut SheetCtx<'_, '_>) -> SpeciesSheet {
                     }
                 }
                 Column::Relation(_) => {
-                    if let Column::Relation(suffix) = column && !cell.is_empty() {
+                    if let Column::Relation(suffix) = column
+                        && !cell.is_empty()
+                    {
                         if !crate::vocabulary::is_relation(&cell) {
                             ctx.warn(
                                 "unknown-vocabulary-value",
@@ -653,7 +663,9 @@ fn parse_species(ctx: &mut SheetCtx<'_, '_>) -> SpeciesSheet {
                     }
                 }
                 Column::Identifier(_) => {
-                    if let Column::Identifier(suffix) = column && !cell.is_empty() {
+                    if let Column::Identifier(suffix) = column
+                        && !cell.is_empty()
+                    {
                         entry.identifiers.push((*suffix, cell));
                     }
                 }
@@ -705,7 +717,9 @@ fn parse_species(ctx: &mut SheetCtx<'_, '_>) -> SpeciesSheet {
                     sheet.columns.len(),
                 ),
             );
-            entry.extra.extend(row[sheet.columns.len()..].iter().cloned());
+            entry
+                .extra
+                .extend(row[sheet.columns.len()..].iter().cloned());
         }
         sheet.entries.push(entry);
     }

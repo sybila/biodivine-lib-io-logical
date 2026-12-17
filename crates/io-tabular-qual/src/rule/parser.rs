@@ -30,8 +30,8 @@
 
 use biodivine_lib_io_core::{Expression, Span};
 
-use crate::rule::lexer::{self, Kind, Tok};
 use crate::rule::RuleProblem;
+use crate::rule::lexer::{self, Kind, Tok};
 
 /// One item on the operator stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,7 +304,10 @@ pub(crate) fn parse(text: &str) -> Result<Expression, Vec<RuleProblem>> {
                     message: "an opening `(` without its closing `)`".into(),
                 }),
                 _ => {
-                    let at = operands.last().map(|e| e.span().end()).unwrap_or(text.len());
+                    let at = operands
+                        .last()
+                        .map(|e| e.span().end())
+                        .unwrap_or(text.len());
                     apply!(item, at);
                 }
             }
@@ -381,11 +384,7 @@ mod tests {
         let tree = parse("a & b ^ c").expect("valid");
         assert_eq!(
             tree,
-            Expression::infix(
-                Expression::infix(id("a"), "&", id("b")),
-                "^",
-                id("c")
-            )
+            Expression::infix(Expression::infix(id("a"), "&", id("b")), "^", id("c"))
         );
     }
 
@@ -410,11 +409,7 @@ mod tests {
         // Every worked example of `transition_rule_syntax.md`, "Operator Precedence".
         assert_eq!(
             parse("A & B | C").expect("valid"),
-            Expression::infix(
-                Expression::infix(id("A"), "&", id("B")),
-                "|",
-                id("C")
-            )
+            Expression::infix(Expression::infix(id("A"), "&", id("B")), "|", id("C"))
         );
         assert_eq!(
             parse("A | B & C").expect("valid"),
@@ -427,11 +422,7 @@ mod tests {
         assert_eq!(
             parse("A & B ^ C | D").expect("valid"),
             Expression::infix(
-                Expression::infix(
-                    Expression::infix(id("A"), "&", id("B")),
-                    "^",
-                    id("C")
-                ),
+                Expression::infix(Expression::infix(id("A"), "&", id("B")), "^", id("C")),
                 "|",
                 id("D")
             )
@@ -446,17 +437,16 @@ mod tests {
         );
         assert_eq!(
             parse("A & B & C").expect("valid"),
-            Expression::infix(
-                Expression::infix(id("A"), "&", id("B")),
-                "&",
-                id("C")
-            )
+            Expression::infix(Expression::infix(id("A"), "&", id("B")), "&", id("C"))
         );
     }
 
     #[test]
     fn equality_has_two_spellings_and_one_tree() {
-        assert_eq!(parse("A = 2").expect("valid"), parse("A == 2").expect("valid"));
+        assert_eq!(
+            parse("A = 2").expect("valid"),
+            parse("A == 2").expect("valid")
+        );
         assert_eq!(
             parse("A = 2").expect("valid"),
             Expression::infix(id("A"), "=", lit("2"))
@@ -476,11 +466,7 @@ mod tests {
         let tree = parse("IKK & ! \"NFκB complex\"").expect("valid");
         assert_eq!(
             tree,
-            Expression::infix(
-                id("IKK"),
-                "&",
-                Expression::prefix("!", id("NFκB complex"))
-            )
+            Expression::infix(id("IKK"), "&", Expression::prefix("!", id("NFκB complex")))
         );
     }
 
@@ -500,9 +486,11 @@ mod tests {
     #[test]
     fn unbalanced_parentheses_are_reported() {
         let problems = parse("(A & B").expect_err("missing )");
-        assert!(problems
-            .iter()
-            .any(|p| p.code == "expected-closing-parenthesis"));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.code == "expected-closing-parenthesis")
+        );
         let problems = parse("A & B)").expect_err("missing (");
         assert!(problems.iter().any(|p| p.code == "unexpected-token"));
     }
@@ -510,9 +498,7 @@ mod tests {
     #[test]
     fn an_empty_rule_is_an_error() {
         let problems = parse("   ").expect_err("empty");
-        assert!(problems
-            .iter()
-            .any(|p| p.code == "unexpected-end-of-input"));
+        assert!(problems.iter().any(|p| p.code == "unexpected-end-of-input"));
     }
 
     #[test]

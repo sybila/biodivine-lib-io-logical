@@ -196,6 +196,9 @@ mod tests {
         let text = "=== Species.csv\r\nSpecies_ID\r\nA\r\n";
         let sections = split(text).expect("valid");
         assert_eq!(sections.len(), 1);
-        assert_eq!(&text[sections[0].content.0..sections[0].content.1], "Species_ID\r\nA\r\n");
+        assert_eq!(
+            &text[sections[0].content.0..sections[0].content.1],
+            "Species_ID\r\nA\r\n"
+        );
     }
 }

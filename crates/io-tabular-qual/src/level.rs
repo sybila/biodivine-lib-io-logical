@@ -46,14 +46,10 @@ impl FromStr for Level {
     /// Parses a level: a run of ASCII digits, nothing else.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(ModelError::InvalidLevel {
-                text: s.to_owned(),
-            });
+            return Err(ModelError::InvalidLevel { text: s.to_owned() });
         }
         s.parse::<u32>()
             .map(Self)
-            .map_err(|_| ModelError::InvalidLevel {
-                text: s.to_owned(),
-            })
+            .map_err(|_| ModelError::InvalidLevel { text: s.to_owned() })
     }
 }

@@ -1,0 +1,2 @@
+Transitions_ID,Target,Level,Rule,Notes1,Notes2,ExtraCol
+tr_A,A,1,B,isDescribedBy,pubmed:1,a note,a second note,overflow cell

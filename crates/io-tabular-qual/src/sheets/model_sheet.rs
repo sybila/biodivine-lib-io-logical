@@ -8,7 +8,7 @@
 
 use biodivine_lib_io_core::Span;
 
-use crate::sheets::common::{SourcePart, SheetCtx, cell_span, read_sheet, repeated};
+use crate::sheets::common::{SheetCtx, SourcePart, cell_span, read_sheet, repeated};
 
 /// One row of the Model sheet: a field name and its value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,7 +250,11 @@ fn parse_model(ctx: &mut SheetCtx<'_, '_>) -> ModelSheet {
                 ),
             );
         }
-        let mut field = ModelField { key, value: value.to_owned(), extra: Vec::new() };
+        let mut field = ModelField {
+            key,
+            value: value.to_owned(),
+            extra: Vec::new(),
+        };
         if row.len() > 2 {
             field.extra.extend(row[2..].iter().cloned());
         }

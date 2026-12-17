@@ -228,7 +228,7 @@ impl TabularQualModel {
                     span,
                     input.position(span.start()),
                     message,
-                )))
+                )));
             }
         };
         let parts: Vec<Part> = sections
@@ -347,12 +347,14 @@ impl TabularQualModel {
 
     /// The Transitions sheet, when the model holds one.
     pub fn transitions_sheet(&self) -> Option<&transitions_sheet::TransitionsSheet> {
-        self.find_sheet("Transitions").and_then(Sheet::as_transitions)
+        self.find_sheet("Transitions")
+            .and_then(Sheet::as_transitions)
     }
 
     /// The Interactions sheet, when the model holds one.
     pub fn interactions_sheet(&self) -> Option<&interactions_sheet::InteractionsSheet> {
-        self.find_sheet("Interactions").and_then(Sheet::as_interactions)
+        self.find_sheet("Interactions")
+            .and_then(Sheet::as_interactions)
     }
 
     /// The species that no transition updates: their levels are fixed, which is what the format
@@ -404,7 +406,11 @@ impl TabularQualModel {
         if species.id.is_none() && species.name.is_none() {
             return Err(ModelError::MissingSpeciesIdentifier);
         }
-        if !self.sheets.iter().any(|sheet| matches!(sheet, Sheet::Species(_))) {
+        if !self
+            .sheets
+            .iter()
+            .any(|sheet| matches!(sheet, Sheet::Species(_)))
+        {
             self.sheets
                 .push(Sheet::Species(species_sheet::SpeciesSheet::new()));
         }
@@ -448,8 +454,9 @@ impl TabularQualModel {
             .iter()
             .any(|sheet| matches!(sheet, Sheet::Transitions(_)))
         {
-            self.sheets
-                .push(Sheet::Transitions(transitions_sheet::TransitionsSheet::new()));
+            self.sheets.push(Sheet::Transitions(
+                transitions_sheet::TransitionsSheet::new(),
+            ));
         }
         let sheet = self
             .sheets
@@ -691,7 +698,9 @@ fn build(
                 "missing-sheet",
                 Severity::Error,
                 Span::new(0, 0),
-                position_source.map(|s| s.position(0)).unwrap_or(biodivine_lib_io_core::Position::new(1, 1)),
+                position_source
+                    .map(|s| s.position(0))
+                    .unwrap_or(biodivine_lib_io_core::Position::new(1, 1)),
                 format!(
                     "the model needs a {required} sheet (specification §2.1); the input holds \
                      none"
@@ -707,7 +716,11 @@ fn build(
 }
 
 /// The position of an offset in a part's file.
-fn position_of(part: &Part, position_source: Option<&TextInput>, offset: usize) -> biodivine_lib_io_core::Position {
+fn position_of(
+    part: &Part,
+    position_source: Option<&TextInput>,
+    offset: usize,
+) -> biodivine_lib_io_core::Position {
     match position_source {
         Some(source) => source.position(part.base + offset),
         None => part.text.position(offset),

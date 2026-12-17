@@ -67,8 +67,7 @@ pub(crate) fn print_expression(expression: &Expression) -> String {
                     if parens {
                         stack.push(Frame::Text(")"));
                     }
-                    let operand_parens =
-                        needs_parens(operand, operator, true, Side::Right);
+                    let operand_parens = needs_parens(operand, operator, true, Side::Right);
                     stack.push(Frame::Node(operand, operand_parens));
                     stack.push(Frame::Text(operator));
                     if parens {
@@ -231,29 +230,23 @@ mod tests {
         assert_eq!(print_expression(&parse("a & b ^ c").unwrap()), "a & b ^ c");
         // `&` binds tighter than `^`, so the parentheses of `(a & b) ^ c` are redundant: the
         // minimal form prints and parses back to the same tree.
-        assert_eq!(print_expression(&parse("(a & b) ^ c").unwrap()), "a & b ^ c");
+        assert_eq!(
+            print_expression(&parse("(a & b) ^ c").unwrap()),
+            "a & b ^ c"
+        );
         assert_eq!(print_expression(&parse("a | b & c").unwrap()), "a | b & c");
-        assert_eq!(print_expression(&parse("a | (b & c)").unwrap()), "a | b & c");
+        assert_eq!(
+            print_expression(&parse("a | (b & c)").unwrap()),
+            "a | b & c"
+        );
         assert_eq!(
             print_expression(&parse("(a | b) & c").unwrap()),
             "(a | b) & c"
         );
-        assert_eq!(
-            print_expression(&parse("!!a").unwrap()),
-            "!!a"
-        );
-        assert_eq!(
-            print_expression(&parse("!(a & b)").unwrap()),
-            "!(a & b)"
-        );
-        assert_eq!(
-            print_expression(&parse("!a >= 2").unwrap()),
-            "!a >= 2"
-        );
-        assert_eq!(
-            print_expression(&parse("!(a >= 2)").unwrap()),
-            "!a >= 2"
-        );
+        assert_eq!(print_expression(&parse("!!a").unwrap()), "!!a");
+        assert_eq!(print_expression(&parse("!(a & b)").unwrap()), "!(a & b)");
+        assert_eq!(print_expression(&parse("!a >= 2").unwrap()), "!a >= 2");
+        assert_eq!(print_expression(&parse("!(a >= 2)").unwrap()), "!a >= 2");
     }
 
     #[test]

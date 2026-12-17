@@ -1,0 +1,4 @@
+Target,Source,Sign,Relation1,Identifier1,Notes1
+A,B,positive,isDescribedBy,pubmed:1234,B activates A
+B,A,negative,isDescribedBy,"pubmed:1234, ECO:0007392",A inhibits B
+C,A,dual,,,A affects C in both directions

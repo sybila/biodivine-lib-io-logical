@@ -263,15 +263,21 @@ mod tests {
         let text = write_record(&["=== Model.csv", "b"]);
         assert_eq!(text, "\"=== Model.csv\",b");
         let records = read_csv(&format!("{text}\n")).expect("valid");
-        assert_eq!(records, vec![vec!["=== Model.csv".to_owned(), "b".to_owned()]]);
+        assert_eq!(
+            records,
+            vec![vec!["=== Model.csv".to_owned(), "b".to_owned()]]
+        );
     }
 
     #[test]
     fn an_empty_line_holds_no_record() {
-        assert!(read_csv("a,b\n\n1,2\n").expect("valid") == vec![
-            vec!["a".to_owned(), "b".to_owned()],
-            vec!["1".to_owned(), "2".to_owned()],
-        ]);
+        assert!(
+            read_csv("a,b\n\n1,2\n").expect("valid")
+                == vec![
+                    vec!["a".to_owned(), "b".to_owned()],
+                    vec!["1".to_owned(), "2".to_owned()],
+                ]
+        );
         assert_eq!(cell_spans("a,b\n\n1,2\n").len(), 2);
         // A line of one comma is a record of two empty cells.
         assert_eq!(read_csv(",\n").expect("valid").len(), 1);

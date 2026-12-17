@@ -1,0 +1,4 @@
+Species_ID,Name,Type,Constant,InitialLevel,MaxLevel
+D,Input signal,Input,False,1,1
+E,Fixed level,Internal,True,2,2
+F,Never updated,Internal,False,0,1
