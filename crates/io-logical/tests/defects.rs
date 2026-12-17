@@ -418,8 +418,9 @@ fn test_d5_probabilistic_conversion_is_refused_and_probabilities_never_written()
 }
 
 /// The loss policy, feature by feature: a variable with an initial level, a position, a display
-/// name and annotations, and a regulation with a threshold, produce exactly the report entries the
-/// documentation promises for each target — never a silent drop.
+/// name and annotations, a regulation with a threshold, an unknown essentiality (the default of
+/// `Regulation::new`) and a dual sign, produce exactly the report entries the documentation
+/// promises for each target — never a silent drop.
 #[test]
 fn loss_policy_reports_every_unexpressible_feature() {
     let mut model = LogicalModel::new();
@@ -453,12 +454,22 @@ fn loss_policy_reports_every_unexpressible_feature() {
     model
         .add_regulation(Regulation::new(name("a"), name("b")).with_threshold(Level::new(1)))
         .unwrap();
+    // A dual sign, which `.aeon` cannot write. `Regulation::new` leaves the essentiality
+    // `Unknown`, which the format's two-state observable mark also cannot carry. The source `c`
+    // is an input, so no new function is needed.
+    model.add_variable(variable("c")).unwrap();
+    model
+        .add_regulation(Regulation::new(name("c"), name("b")).with_sign(Sign::Dual))
+        .unwrap();
 
-    // .aeon writes the regulation but not its threshold, and holds none of the variable metadata.
-    let aeon_codes =
-        report_codes(&aeon::from_logical(&model, &ConversionOptions::default()).unwrap());
+    // .aeon writes the regulations but not their thresholds, dual sign or unknown essentiality,
+    // and holds none of the variable metadata.
+    let aeon_conversion = aeon::from_logical(&model, &ConversionOptions::default()).unwrap();
+    let aeon_codes = report_codes(&aeon_conversion);
     for expected in [
         "threshold-dropped",
+        "sign-not-expressible",
+        "essentiality-not-expressible",
         "initial-level-dropped",
         "position-dropped",
         "display-name-dropped",
@@ -469,6 +480,12 @@ fn loss_policy_reports_every_unexpressible_feature() {
             ".aeon must report {expected}, got {aeon_codes:?}"
         );
     }
+    // What could not be written is written as the nearest expressible value, and the result is
+    // valid .aeon: the dual sign becomes an unknown sign, the unknown essentiality a
+    // non-observable mark.
+    let aeon_written = aeon_conversion.into_value();
+    AeonModel::parse(&aeon_written.to_string())
+        .unwrap_or_else(|error| panic!("the .aeon output must parse: {aeon_written}\n{error}"));
 
     // .bnet has no regulations at all, and holds none of the metadata.
     let bnet_codes =
