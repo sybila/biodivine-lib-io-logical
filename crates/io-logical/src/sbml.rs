@@ -36,8 +36,8 @@
 //! overlapping terms — and already-disjoint terms are written unchanged; the rewrite preserves
 //! the level every state selects, so it never changes the dynamics. Multi-valued variables stay
 //! multi-valued (`maxLevel`), initial levels are written, and the notes of a species, its
-//! transition, its inputs and its outputs are collected into the notes of the variable, so they
-//! survive the round trip. Names that are not valid SBML identifiers are refused by default and
+//! transition, its inputs and its outputs are collected into the notes of the variable — and
+//! written back as the notes of the species, so they survive the round trip. Names that are not valid SBML identifiers are refused by default and
 //! rewritten injectively under [`Renaming::Allow`]. The dynamics options play no role here: the
 //! format expresses every level the common model holds, so no conversion changes the dynamics.
 //!
@@ -1766,19 +1766,6 @@ pub fn from_logical(
             species_sid,
             TransitionOutputEffect::AssignmentLevel,
         ));
-
-        // The notes of the variable.
-        let notes = variable.annotations().notes();
-        if !notes.is_empty() {
-            match notes_element(&document, notes) {
-                Ok(element) => {
-                    transition.notes().set(element);
-                }
-                Err(error) => {
-                    errors.push(error);
-                }
-            }
-        }
 
         model_element.transitions().get_or_create().push(transition);
     }
