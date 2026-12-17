@@ -12,8 +12,9 @@ use biodivine_lib_io_aeon::AeonModel;
 use biodivine_lib_io_bnet::BnetModel;
 use biodivine_lib_io_booleannet::BooleannetModel;
 use biodivine_lib_io_logical::{
-    ComparisonOperator, Condition, ConversionOptions, Level, LogicalModel, ModelFormat, Regulation,
-    Renaming, Sign, Term, UpdateFunction, Variable, VariableName, aeon, bnet, booleannet,
+    Annotations, ComparisonOperator, Condition, ConversionOptions, Level, LogicalModel,
+    ModelFormat, Position, Regulation, Renaming, Sign, Term, UpdateFunction, Variable,
+    VariableName, aeon, bnet, booleannet,
 };
 
 fn name(text: &str) -> VariableName {
@@ -367,4 +368,158 @@ fn regulations_round_trip_and_multi_level_is_refused() {
             error.entries()
         );
     }
+}
+
+/// A probabilistic `.bnet` model — a probability, or a target with several rules — is refused at
+/// conversion with a clear code, and a conversion never writes a probability (the common model
+/// holds none). This pins both directions of defect D5's conversion side.
+#[test]
+fn test_d5_probabilistic_conversion_is_refused_and_probabilities_never_written() {
+    let model = BnetModel::parse("targets, factors, probabilities\na, b, 0.5\na, c, 0.5\nb, 0\n")
+        .expect("parses")
+        .into_value();
+    let error = bnet::to_logical(&model).expect_err("a probabilistic model must be refused");
+    assert!(
+        error
+            .entries()
+            .iter()
+            .any(|e| e.code() == "probabilistic-model"),
+        "must report probabilistic-model, got {:?}",
+        error.entries()
+    );
+
+    // A conversion to .bnet never writes a probability.
+    let mut logical = LogicalModel::new();
+    logical.add_variable(variable("a")).unwrap();
+    logical.add_variable(variable("b")).unwrap();
+    logical
+        .set_update_function(
+            &name("a"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(1),
+                    Condition::comparison(
+                        name("b"),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(1),
+                    ),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+    let written = bnet::from_logical(&logical, &ConversionOptions::default())
+        .expect("converts")
+        .into_value();
+    assert!(
+        written.rules().all(|rule| rule.probability().is_none()),
+        "no rule may carry a probability"
+    );
+}
+
+/// The loss policy, feature by feature: a variable with an initial level, a position, a display
+/// name and annotations, and a regulation with a threshold, produce exactly the report entries the
+/// documentation promises for each target — never a silent drop.
+#[test]
+fn loss_policy_reports_every_unexpressible_feature() {
+    let mut model = LogicalModel::new();
+    let mut a = variable("a");
+    a.set_initial_level(Level::new(1)).unwrap();
+    a.set_position(Position::new(3));
+    a.set_display_name("A display name");
+    let mut annotations = Annotations::new();
+    annotations.add_note("a note about a");
+    a.set_annotations(annotations);
+    model.add_variable(a).unwrap();
+    let b = variable("b");
+    model.add_variable(b.clone()).unwrap();
+    // `b` follows `a`, so every variable either is an input or has a function.
+    model
+        .set_update_function(
+            b.identifier(),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(1),
+                    Condition::comparison(
+                        name("a"),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(1),
+                    ),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+    model
+        .add_regulation(Regulation::new(name("a"), name("b")).with_threshold(Level::new(1)))
+        .unwrap();
+
+    // .aeon writes the regulation but not its threshold, and holds none of the variable metadata.
+    let aeon_codes =
+        report_codes(&aeon::from_logical(&model, &ConversionOptions::default()).unwrap());
+    for expected in [
+        "threshold-dropped",
+        "initial-level-dropped",
+        "position-dropped",
+        "display-name-dropped",
+        "variable-annotations-dropped",
+    ] {
+        assert!(
+            aeon_codes.contains(&expected.to_owned()),
+            ".aeon must report {expected}, got {aeon_codes:?}"
+        );
+    }
+
+    // .bnet has no regulations at all, and holds none of the metadata.
+    let bnet_codes =
+        report_codes(&bnet::from_logical(&model, &ConversionOptions::default()).unwrap());
+    for expected in [
+        "regulation-not-expressible",
+        "initial-level-dropped",
+        "position-dropped",
+        "display-name-dropped",
+        "variable-annotations-dropped",
+    ] {
+        assert!(
+            bnet_codes.contains(&expected.to_owned()),
+            ".bnet must report {expected}, got {bnet_codes:?}"
+        );
+    }
+
+    // BooleanNet keeps the initial level as an initial-value statement, but has no regulations and
+    // holds none of the other metadata.
+    let boolnet_codes =
+        report_codes(&booleannet::from_logical(&model, &ConversionOptions::default()).unwrap());
+    for expected in [
+        "regulation-not-expressible",
+        "position-dropped",
+        "display-name-dropped",
+        "variable-annotations-dropped",
+    ] {
+        assert!(
+            boolnet_codes.contains(&expected.to_owned()),
+            "BooleanNet must report {expected}, got {boolnet_codes:?}"
+        );
+    }
+    assert!(
+        !boolnet_codes.contains(&"initial-level-dropped".to_owned()),
+        "BooleanNet keeps the initial level as an initial-value statement"
+    );
+    let written = booleannet::from_logical(&model, &ConversionOptions::default())
+        .unwrap()
+        .into_value();
+    assert!(
+        written.to_string().contains("a = True"),
+        "the initial level 1 became an initial-value statement: {written}"
+    );
+}
+
+/// The codes of a conversion's report, in order.
+fn report_codes<T>(conversion: &biodivine_lib_io_logical::Conversion<T>) -> Vec<String> {
+    conversion
+        .report()
+        .entries()
+        .iter()
+        .map(|entry| entry.code().to_owned())
+        .collect()
 }
