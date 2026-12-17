@@ -638,3 +638,115 @@ fn evaluate(condition: &Condition, levels: &HashMap<String, u32>) -> Result<bool
         }),
     }
 }
+
+/// Compares the update functions of two models as BDDs, symbolically, and returns the first
+/// variable whose functions differ.
+///
+/// `Ok(None)` means every update function agrees in every state; `Ok(Some(name))` names the first
+/// variable (in the order of `first`) whose "selected level ≥ k" BDDs differ; `Err` says the
+/// models cannot be compared (an unknown-but-not-input function, a call of an uninterpreted
+/// function, an unknown name, or differing maximum levels).
+///
+/// Unlike [`first_difference`] this does not enumerate states, so it handles models of any size;
+/// the cost is the BDD construction alone. The condition walk is recursive, so a caller comparing
+/// models with very deep conditions should run it on a thread with a large stack.
+pub fn functions_equal(
+    first: &LogicalModel,
+    second: &LogicalModel,
+) -> Result<Option<String>, CompareError> {
+    // The two models must have the same variables, by name.
+    for variable in first.variables() {
+        if second.find_variable(variable.identifier()).is_none() {
+            return Ok(Some(variable.identifier().to_string()));
+        }
+    }
+    for variable in second.variables() {
+        if first.find_variable(variable.identifier()).is_none() {
+            return Ok(Some(variable.identifier().to_string()));
+        }
+    }
+
+    // The maximum levels must agree, or the encoding does not exist.
+    for variable in first.variables() {
+        let other = second
+            .find_variable(variable.identifier())
+            .expect("checked above");
+        if variable.max_level() != other.max_level() {
+            return Ok(Some(variable.identifier().to_string()));
+        }
+    }
+
+    // Neither model may have a function the encoding cannot express.
+    for model in [first, second] {
+        for variable in model.variables() {
+            match variable.update_function() {
+                UpdateFunction::Specified { terms, .. } => {
+                    for term in terms {
+                        check_condition(term.condition(), model)?;
+                    }
+                }
+                UpdateFunction::Unknown if model.is_input(variable.identifier()) => {}
+                UpdateFunction::Unknown => {
+                    return Err(CompareError {
+                        message: format!(
+                            "the update function of `{}` is unknown and the variable is not an \
+                             input, so it has no BDD",
+                            variable.identifier()
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    // One state bit per (variable, level >= 1), named after the position in `first`, so both
+    // models share one variable set.
+    let mut builder = BddVariableSetBuilder::new();
+    let mut bits: Vec<Vec<BddVariable>> = Vec::new();
+    for (index, variable) in first.variables().iter().enumerate() {
+        let mut variable_bits = Vec::new();
+        for k in 1..=variable.max_level().value() {
+            variable_bits.push(builder.make_variable(&format!("v{index}_b{k}")));
+        }
+        bits.push(variable_bits);
+    }
+    let variables = builder.build();
+    let bit_index: HashMap<String, usize> = first
+        .variables()
+        .iter()
+        .enumerate()
+        .map(|(index, variable)| (variable.identifier().to_string(), index))
+        .collect();
+
+    for (index, variable) in first.variables().iter().enumerate() {
+        let name = variable.identifier();
+        let first_bdds = level_bdds(
+            first,
+            variable.update_function(),
+            name,
+            &bits[index],
+            &bits,
+            &bit_index,
+            &variables,
+        )?;
+        let other = second
+            .find_variable(name)
+            .expect("checked above")
+            .update_function()
+            .clone();
+        let second_bdds = level_bdds(
+            second,
+            &other,
+            name,
+            &bits[index],
+            &bits,
+            &bit_index,
+            &variables,
+        )?;
+        let same = (0..bits[index].len()).all(|k| first_bdds[k] == second_bdds[k]);
+        if !same {
+            return Ok(Some(name.to_string()));
+        }
+    }
+    Ok(None)
+}
