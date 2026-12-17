@@ -29,6 +29,8 @@
 //! - `probabilistic-model` — a rule carries a probability (an error).
 //! - `repeated-target` — a target has more than one rule (an error).
 //! - `multi-level-variable` — a level above `1`, which a Boolean format cannot express (an error).
+//! - `update-function-missing` — a variable the model leaves without an update function while
+//!   something regulates it; a `.bnet` file needs one rule per variable (an error).
 //! - `function-not-expressible` — a function call the common model cannot hold, such as `maj` or
 //!   a `sumgt` whose threshold is a number (an error).
 //! - `call-not-expressible` — an uninterpreted function call, which `.bnet` has no place for (an
@@ -558,10 +560,12 @@ pub fn from_logical(
 
         let condition = match variable.update_function() {
             UpdateFunction::Unknown => {
-                // After `turn_inputs_into_identities` this should not happen, but an input that
-                // something regulates is partially specified and has no function to write.
+                // After `turn_inputs_into_identities` the only variables left without a function
+                // are partially specified ones — something regulates them but the model gives no
+                // update — and a `.bnet` file needs one rule per variable, so dropping it would
+                // change which variables exist.
                 errors.push(ReportEntry::new(
-                    "multi-level-variable",
+                    "update-function-missing",
                     Some(name.clone()),
                     "the variable has no update function; the .bnet format needs one rule per \
                      variable",

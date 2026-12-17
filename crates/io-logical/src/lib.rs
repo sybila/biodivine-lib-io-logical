@@ -78,6 +78,8 @@
 //!   this is a separate piece of work; until it lands the conversion is refused.
 //! - `comparison-not-boolean` *(error)* — an operator or comparison the common condition cannot
 //!   hold without changing the meaning.
+//! - `update-function-missing` *(error)* — a variable the model leaves without an update function
+//!   while something regulates it; `.bnet` and BooleanNet need one rule per variable.
 //! - `call-not-expressible` *(error)* — a call of an uninterpreted function, which the target has
 //!   no place for.
 //! - `operator-expanded` *(entry)* — an operator or defined function with no direct counterpart

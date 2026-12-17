@@ -523,3 +523,48 @@ fn report_codes<T>(conversion: &biodivine_lib_io_logical::Conversion<T>) -> Vec<
         .map(|entry| entry.code().to_owned())
         .collect()
 }
+
+/// A variable the model leaves without an update function while something regulates it —
+/// *partially specified* — cannot become a rule of `.bnet` or BooleanNet, which need one rule per
+/// variable; dropping it would change which variables exist, so it is an error, not a silent loss.
+/// (An input that nothing regulates is not this case: it is written as the identity, see D10.)
+#[test]
+fn partially_specified_variable_is_refused_by_bnet_and_booleannet() {
+    let mut model = LogicalModel::new();
+    let a = name("a");
+    let b = name("b");
+    model.add_variable(variable("a")).unwrap();
+    model.add_variable(variable("b")).unwrap();
+    // `a` regulates `b`, but `b` has no update function: partially specified.
+    model.add_regulation(Regulation::new(a, b)).unwrap();
+
+    for (format, error) in [
+        (
+            "bnet",
+            bnet::from_logical(&model, &ConversionOptions::default()).unwrap_err(),
+        ),
+        (
+            "BooleanNet",
+            booleannet::from_logical(&model, &ConversionOptions::default()).unwrap_err(),
+        ),
+    ] {
+        assert!(
+            error
+                .entries()
+                .iter()
+                .any(|e| e.code() == "update-function-missing"),
+            "{format} must refuse a partially specified variable, got {:?}",
+            error.entries()
+        );
+    }
+
+    // .aeon can hold it: `b` appears as the target of the regulation, with no function.
+    let written = aeon::from_logical(&model, &ConversionOptions::default())
+        .expect(".aeon holds a partially specified variable")
+        .into_value();
+    let again = AeonModel::parse(&written.to_string())
+        .expect("valid .aeon")
+        .into_value();
+    assert!(again.variables().any(|v| v.as_str() == "b"));
+    assert!(again.find_update_function(&"b".parse().unwrap()).is_none());
+}

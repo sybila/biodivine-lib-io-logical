@@ -27,6 +27,8 @@
 //! Report entries and errors produced here, in kebab-case:
 //!
 //! - `multi-level-variable` — a level above `1`, which a Boolean format cannot express (an error).
+//! - `update-function-missing` — a variable the model leaves without an update function while
+//!   something regulates it; BooleanNet needs one rule per variable (an error).
 //! - `undefined-constant` — `Random` inside a function, which has no Boolean value (an error).
 //! - `comparison-not-boolean` — a comparison that is not a Boolean function of the variable (an
 //!   error).
@@ -510,8 +512,10 @@ pub fn from_logical(
 
         let condition = match variable.update_function() {
             UpdateFunction::Unknown => {
+                // The only variables left without a function after `turn_inputs_into_identities`
+                // are partially specified ones, and BooleanNet needs one rule per variable.
                 errors.push(ReportEntry::new(
-                    "multi-level-variable",
+                    "update-function-missing",
                     Some(name.clone()),
                     "the variable has no update function; BooleanNet needs one rule per variable",
                 ));
