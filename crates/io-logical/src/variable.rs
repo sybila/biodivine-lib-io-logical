@@ -203,4 +203,25 @@ impl Variable {
         self.update_function = update_function;
         Ok(())
     }
+
+    /// A variable whose levels deliberately break the invariant that every level fits under the
+    /// maximum level. Test-only: every public setter refuses such a variable, so this is the one
+    /// way a test can show that the validation of a model reports what the setters prevent.
+    #[cfg(test)]
+    pub(crate) fn new_with_broken_levels(
+        identifier: VariableName,
+        max_level: Level,
+        initial_level: Option<Level>,
+        update_function: UpdateFunction,
+    ) -> Self {
+        Variable {
+            identifier,
+            display_name: None,
+            max_level,
+            initial_level,
+            position: None,
+            annotations: Annotations::new(),
+            update_function,
+        }
+    }
 }

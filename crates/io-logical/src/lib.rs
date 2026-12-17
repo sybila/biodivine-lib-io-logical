@@ -129,19 +129,53 @@
 //! identity function in `.bnet` and BooleanNet (their own way of saying a level never changes) and
 //! in `.aeon` only when nothing else mentions it, which is reported.
 //!
+//! # Validation and term disjointness
+//!
+//! [`LogicalModel::validate`] reports the problems a model can have that its constructors do not
+//! refuse, each with a stable kebab-case code and the variable it is about:
+//!
+//! - `level-out-of-range` — an initial level, a term level, a default level or a regulation
+//!   threshold above the variable's maximum level. The model's setters already prevent these;
+//!   the report is total for every model value.
+//! - `unknown-variable` — a condition or a regulation refers to a name that no variable defines.
+//! - `conflicting-terms` — two terms of one update function can hold in the same state while
+//!   selecting different levels. The first matching term wins, so the choice is deterministic,
+//!   but the overlap is nearly always a mistake.
+//! - `unreachable-term` — a term never selects its level: an earlier term always wins first, or
+//!   its condition never holds.
+//! - `not-decidable` — an analysis was skipped because a condition contains a call of an
+//!   uninterpreted function, whose meaning the model does not know. The analysis is reported as
+//!   not decided, never performed on an assumed meaning of the call.
+//! - `state-space-too-large` — an analysis was skipped because the states it ranges over are more
+//!   than [`AnalysisOptions::state_space_limit`] allows.
+//!
+//! Whether two terms can hold together, or whether one is always shadowed by an earlier one, is
+//! decided by enumerating the states over which the conditions range — the valuations of exactly
+//! the variables they mention — so the answer is exact whenever that many states is within the
+//! limit.
+//!
+//! [`LogicalModel::disjoint_update_functions`] rewrites every specified update function so that
+//! its term conditions are pairwise disjoint, **preserving the selected level in every state**:
+//! each condition after the first is conjoined with the negation of every earlier condition that
+//! can hold together with it, and a negation is left out only where the model proves the two
+//! conditions never hold together. This is what a target format whose rules must not overlap
+//! needs; the SBML-qual specification, for instance, requires that states where several terms
+//! hold give them equal levels.
+//!
 //! # What this crate does not do
 //!
 //! Reading and writing file formats lives in the format modules of this crate and in the format
-//! crates of the workspace; the semantic model here knows no file format. Validation of a model
-//! — levels in range, names that no variable defines, conflicting terms — is a step of its own
-//! and is not performed by the model's constructors, which only guard an invariant an edit can
-//! break. The multi-valued-to-Boolean encoding is not here yet; a multi-level model is refused
-//! with `multi-level-variable` until it is.
+//! crates of the workspace; the semantic model here knows no file format. Validation and
+//! disjointness are steps of their own, called when they are needed; the model's constructors
+//! only guard an invariant an edit can break. The multi-valued-to-Boolean encoding is not here
+//! yet; a multi-level model is refused with `multi-level-variable` until it is.
 #![deny(missing_docs)]
 
+mod analysis;
 mod annotations;
 mod condition;
 mod conversion;
+mod disjoint;
 mod error;
 mod format;
 mod logical_model;
@@ -149,6 +183,7 @@ mod name;
 mod regulation;
 mod renaming;
 mod update;
+mod validation;
 mod variable;
 
 // The expression walk is used only by the format converters, so it exists only when at least one
@@ -178,4 +213,5 @@ pub use crate::name::{Level, Position, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::renaming::{NameChange, NameRewriting};
 pub use crate::update::{Term, UpdateFunction};
+pub use crate::validation::{AnalysisOptions, ValidationIssue, ValidationReport};
 pub use crate::variable::Variable;

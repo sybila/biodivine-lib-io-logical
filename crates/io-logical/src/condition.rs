@@ -226,8 +226,9 @@ impl Condition {
 
 /// Collects the nodes of a tree in breadth-first order together with, for each node, the range
 /// of its children in that order (children always come after their parent). Shared by the
-/// iterative `Clone` and the name rewriting.
-fn collect_nodes(root: &Condition) -> (Vec<&Condition>, Vec<(usize, usize)>) {
+/// iterative `Clone`, the name rewriting, and the analysis machinery, which walks trees without
+/// recursion.
+pub(crate) fn collect_nodes(root: &Condition) -> (Vec<&Condition>, Vec<(usize, usize)>) {
     let mut nodes: Vec<&Condition> = vec![root];
     let mut child_ranges: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
