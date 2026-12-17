@@ -137,8 +137,10 @@ struct AeonToLogical<'a> {
 impl NodeHandler for AeonToLogical<'_> {
     fn identifier(&mut self, name: &str) -> Result<Condition, ReportEntry> {
         match name {
-            "true" | "0" | "True" => Ok(Condition::True),
-            "false" | "1" | "False" => Ok(Condition::False),
+            // In `.aeon` the spellings `true`, `1` and `True` are the constant true, and
+            // `false`, `0` and `False` the constant false.
+            "true" | "1" | "True" => Ok(Condition::True),
+            "false" | "0" | "False" => Ok(Condition::False),
             _ if self.variables.contains(name) => Ok(Condition::comparison(
                 VariableName::new(name)
                     .map_err(|error| ReportEntry::new("invalid-name", None, error.to_string()))?,
@@ -152,8 +154,8 @@ impl NodeHandler for AeonToLogical<'_> {
     }
 
     fn literal(&mut self, text: &str) -> Result<Condition, ReportEntry> {
-        // The .aeon dialect has no numeric literals; this is unreachable for parsed input, and
-        // reads a stray literal the way the constants do.
+        // The .aeon dialect has no numeric literals, so this is unreachable for parsed input; it
+        // reads a stray literal the way the constant identifiers are read.
         match text {
             "0" | "false" => Ok(Condition::False),
             _ => Ok(Condition::True),
