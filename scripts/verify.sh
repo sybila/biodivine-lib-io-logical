@@ -13,6 +13,10 @@
 #     (see `[workspace.package]` in Cargo.toml), not a version-string check.
 #   * rustdoc runs with warnings denied, so a broken link or a missing documentation on a public
 #     item fails the gate.
+#   * the test gate runs in release: the corpus round-trip test of `biodivine-lib-io-logical`
+#     compares update functions as BDDs over corpus models whose expression lines reach a
+#     megabyte, which takes tens of minutes in a debug build and about two minutes in release.
+#     With `BIODIVINE_CORPUS` unset the corpus tests self-skip and the run is equally fast.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,7 +58,7 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bn
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features booleannet --all-targets -- -D warnings
 
 # --- tests ------------------------------------------------------------------------------------
-run cargo test --workspace
+run cargo test --workspace --release
 run cargo test -p biodivine-lib-io-logical --no-default-features
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
