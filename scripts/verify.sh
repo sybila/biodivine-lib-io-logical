@@ -103,8 +103,9 @@ run cargo test -p biodivine-lib-io-logical --features tabular-qual,sbml --releas
 # `BIODIVINE_CORPUS` is set (as in `BIODIVINE_CORPUS=... make verify`) and skips with a
 # printed message when it is not. In release: the reference's reader is slow on the corpus's
 # deepest models, and the comparison walks deep condition trees, which the test runs on a
-# thread with a large stack.
-run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features tabular-qual,xlsx --release --test tabular_qual_reference
+# thread with a large stack. `--nocapture` so the per-set counts the run reports
+# (models compared, asserted paths, problems) are in the log.
+run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features tabular-qual,xlsx --release --test tabular_qual_reference -- --nocapture
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
