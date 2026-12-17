@@ -47,6 +47,11 @@ run cargo fmt --check
 run cargo clippy --workspace --all-targets -- -D warnings
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --all-targets -- -D warnings
 run cargo clippy -p biodivine-lib-io-logical --all-features --all-targets -- -D warnings
+# Each Boolean format feature on its own: a helper used by only one of them must be gated on that
+# feature, or the single-feature build carries dead code and fails.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features aeon --all-targets -- -D warnings
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bnet --all-targets -- -D warnings
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features booleannet --all-targets -- -D warnings
 
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace
