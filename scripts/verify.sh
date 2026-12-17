@@ -62,6 +62,10 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sb
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features tabular-qual --all-targets -- -D warnings
 # The XLSX form of TabularQual on its own: it pulls the TabularQual crate with its `xlsx` feature.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features xlsx --all-targets -- -D warnings
+# The GINsim feature on its own, for the same reason. The crate has no ginsim module until its
+# converter lands, so the gate keeps the feature from silently becoming a surface that compiles
+# to nothing; the test gate below is the one that runs the crate's own suites.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features ginsim --all-targets -- -D warnings
 
 # --- the format crates that are not workspace-default members of io-logical -------------------
 # TabularQual: the CSV model crate. It is a workspace member, so the gates above already lint,
@@ -79,6 +83,15 @@ run cargo test -p biodivine-lib-io-tabular-qual --all-features
 # `tabularqual` 0.1.7 (MIT), installed by `notes/setup.sh` into `/sandbox/notes/venv`, which the
 # suite finds on its own; `TABULARQUAL_PYTHON` points it elsewhere.
 run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-tabular-qual --features xlsx --test xlsx_reference
+
+# GINsim: the model crate and its corpus suite. The suite reads every GINsim model of the corpus
+# and asserts that every warning it produces is an explained one; a self-skipped acceptance test
+# is not a passed test, so this gate runs it with `GINSIM_REQUIRE=1`, which turns the skip into a
+# failure. Unlike the corpus suites of `biodivine-lib-io-logical` (which skip with a printed
+# message when `BIODIVINE_CORPUS` is unset), this gate therefore requires the corpus: run
+# `BIODIVINE_CORPUS=... make verify`. In release: the walk reads 86 archives and re-reads every
+# entry of each.
+run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-ginsim --release
 
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release
@@ -115,6 +128,10 @@ if rustc "+$MSRV" --version >/dev/null 2>&1; then
     # does not build `calamine` or `rust_xlsxwriter`; this one does (both build on 1.95.0, so no
     # version is pinned — see the run's `decisions.md`).
     run cargo "+$MSRV" check -p biodivine-lib-io-tabular-qual --all-features --all-targets
+    # The GINsim crate builds on 1.95.0 with its dependencies (`biodivine-lib-xml-dom` and its
+    # `parking_lot`/`quick-xml`/`cancel-this`, and `zip`); the `--all-features` run above already
+    # builds it through the `ginsim` feature, and this one builds it directly.
+    run cargo "+$MSRV" check -p biodivine-lib-io-ginsim --all-targets
 else
     printf '\n!!! toolchain %s is not installed: cannot verify the declared MSRV\n' "$MSRV"
     failures=$((failures + 1))
