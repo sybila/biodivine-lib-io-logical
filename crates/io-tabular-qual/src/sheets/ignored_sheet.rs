@@ -32,6 +32,32 @@ pub struct IgnoredSheet {
 }
 
 impl IgnoredSheet {
+    /// An ignored sheet with this name and these rows; the rows are written back as they are.
+    ///
+    /// ```
+    /// use biodivine_lib_io_tabular_qual::{IgnoredSheet, Sheet, TabularQualModel};
+    ///
+    /// let mut model = TabularQualModel::parse(
+    ///     "=== Species.csv\nSpecies_ID\nA\n\n=== Transitions.csv\nTarget,Rule\nA,TRUE\n",
+    /// )
+    /// .expect("valid")
+    /// .into_value();
+    /// model
+    ///     .add_sheet(Sheet::Other(IgnoredSheet::new(
+    ///         "Notes",
+    ///         vec![vec!["a note".to_owned()]],
+    ///     )))
+    ///     .expect("a new name");
+    /// let text = model.to_string();
+    /// assert!(text.contains("=== Notes.csv\na note\n"), "`{text}`");
+    /// ```
+    pub fn new(name: impl Into<String>, rows: Vec<Vec<String>>) -> Self {
+        Self {
+            name: name.into(),
+            rows,
+        }
+    }
+
     /// The name of the sheet, without the `.csv` of its file.
     pub fn name(&self) -> &str {
         &self.name
