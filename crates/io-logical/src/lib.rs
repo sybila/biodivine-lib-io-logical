@@ -236,7 +236,7 @@ mod variable;
 #[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 mod expression_walk;
 
-pub use crate::annotations::{Annotation, Annotations};
+pub use crate::annotations::{Annotation, Annotations, Person};
 pub use crate::condition::{ComparisonOperator, Condition};
 
 // One public module per Boolean text format, each with exactly the pair `to_logical` and

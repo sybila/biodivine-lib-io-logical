@@ -1,5 +1,6 @@
 //! The semantic model: variables with their update functions and the regulations between them.
 
+use crate::annotations::Annotations;
 use crate::condition::{ComparisonOperator, Condition};
 use crate::error::{LevelContext, ModelError};
 use crate::name::{Level, VariableName};
@@ -67,12 +68,25 @@ use crate::variable::Variable;
 pub struct LogicalModel {
     variables: Vec<Variable>,
     regulations: Vec<Regulation>,
+    annotations: Annotations,
 }
 
 impl LogicalModel {
     /// An empty model.
     pub fn new() -> Self {
         LogicalModel::default()
+    }
+
+    /// The annotations of the model as a whole: its qualifier–resource pairs, notes, creators,
+    /// contributors and dates. A format that carries model-level metadata reads it here; a
+    /// variable's own annotations are on the [`Variable`].
+    pub fn annotations(&self) -> &Annotations {
+        &self.annotations
+    }
+
+    /// Sets the annotations of the model as a whole.
+    pub fn set_annotations(&mut self, annotations: Annotations) {
+        self.annotations = annotations;
     }
 
     /// The variables, in source order.

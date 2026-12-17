@@ -258,6 +258,9 @@ fn encode(model: &LogicalModel) -> (LogicalModel, Vec<BitPlan>) {
     }
 
     let mut out = LogicalModel::new();
+    // The annotations of the model are not dynamics: they carry over unchanged, even though the
+    // regulations (which are not preserved by the encoding) do not.
+    out.set_annotations(model.annotations().clone());
     // Every name in `encoded` is unique by construction: kept names are unique in the source
     // model, and every generated bit name was checked against the taken names.
     out.push_variables(encoded);
