@@ -384,3 +384,32 @@ fn take_expressions(built: &mut Vec<Expression>, count: usize) -> Vec<Expression
     }
     parts
 }
+
+/// Collects the name of every identifier node in `expression`, in pre-order (left to right).
+///
+/// The `.bnet` format references input variables inside functions without giving them a rule of
+/// their own, so its converter needs the full set of referenced names, not just the targets. The
+/// walk is iterative, so a deep expression is as safe as a short one.
+pub(crate) fn collect_identifiers(expression: &Expression) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut stack: Vec<&Expression> = vec![expression];
+    while let Some(node) = stack.pop() {
+        match node {
+            Expression::Identifier { name, .. } => names.push(name.clone()),
+            Expression::Literal { .. } => {}
+            Expression::Call { arguments, .. } => {
+                // Reverse, so the first argument is popped first and the names stay left to right.
+                for argument in arguments.iter().rev() {
+                    stack.push(argument);
+                }
+            }
+            Expression::Prefix { operand, .. } => stack.push(operand),
+            Expression::Infix { left, right, .. } => {
+                // Right first, so the left operand and its whole subtree come before it.
+                stack.push(right);
+                stack.push(left);
+            }
+        }
+    }
+    names
+}

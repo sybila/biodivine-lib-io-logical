@@ -106,7 +106,9 @@ pub use crate::condition::{ComparisonOperator, Condition};
 // `from_logical` (the section-5.1 shape). They exist only when the format feature is on.
 #[cfg(feature = "aeon")]
 pub mod aeon;
-// (bnet and booleannet modules are added as their files land.)
+#[cfg(feature = "bnet")]
+pub mod bnet;
+// (the booleannet module is added as its file lands.)
 
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
