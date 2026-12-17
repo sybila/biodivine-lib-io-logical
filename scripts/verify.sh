@@ -62,6 +62,14 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sb
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release
 run cargo test -p biodivine-lib-io-logical --no-default-features
+# The SBML suites need the `sbml` feature, which is off by default and therefore left off by
+# both gates above: without this line `tests/sbml_convert.rs` and `tests/sbml_corpus.rs`
+# compile to zero tests and the acceptance-critical checks they carry (all 285 corpus models
+# against their `.aeon` versions, the 51 multivalued round trips, the validation of every
+# export) never run. The default features stay on, so the `.aeon` side of the corpus
+# comparison is available; the run repeats the other io-logical tests, which is cheap
+# compared with the corpus checks it exists for.
+run cargo test -p biodivine-lib-io-logical --features sbml --release
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
