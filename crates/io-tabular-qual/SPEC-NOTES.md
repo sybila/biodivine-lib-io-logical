@@ -287,3 +287,108 @@ implementation (read-only, MIT) and the workbooks themselves:
   spelling `!X:N` (which means `X < N`) is the same condition and parses. The comparison harness
   (`test-inputs/reference_spreadsheet.py`) rewrites `!X >= N` to `!X:N` for the reference's parser
   and compares the resulting ASTs; the rewrite is recorded in `/sandbox/notes/decisions.md`.
+
+## 11. The SBML annotation mapping (RDF)
+
+The specification maps the annotation columns of the sheets to the RDF annotations of the
+SBML-qual export (§2.2.1 Table 1, §2.2.2 Table 2, §2.2.3 Table 3, §2.2.4 Table 4 — the "Mapping"
+column; the qualifier lists in §7). The reference implementation (`tabularqual` 0.1.7, MIT) writes
+that mapping with libsbml's `CVTerm` and `ModelHistory`; its serializer fixes the exact RDF that
+every consumer of the format sees. The table below is the extraction both sources agree on, taken
+from the specification's mapping column and from the reference's writer
+(`tabularqual/sbml_writer.py`: `_add_annotations`, `_add_model_annotations`, `_add_model_history`,
+`_relation_to_predicate`, `identifiers.py`) and reader (`tabularqual/sbml_reader.py`:
+`_parse_rdf_annotation`, `_parse_annotations_to_list`, `_parse_person_string`), verified by running
+the reference writer and reading its output.
+
+### Namespaces (the reference writer declares these on every `rdf:RDF` it writes)
+
+| prefix | URI |
+| --- | --- |
+| `rdf` | `http://www.w3.org/1999/02/22-rdf-syntax-ns#` |
+| `bqbiol` | `http://biomodels.net/biology-qualifiers/` |
+| `bqmodel` | `http://biomodels.net/model-qualifiers/` |
+| `dcterms` | `http://purl.org/dc/terms/` |
+| `vCard` | `http://www.w3.org/2001/vcard-rdf/3.0#` |
+
+The reference also declares `vCard4` (`http://www.w3.org/2006/vcard/ns#`) and never uses it; the
+reader accepts `dc:` (`http://purl.org/dc/elements/1.1/`) spellings of the creator/contributor and
+date elements and normalises them to `dcterms:`.
+
+### Shape of an element annotation
+
+```xml
+<annotation>
+  <rdf:RDF ...namespaces...>
+    <rdf:Description rdf:about="#metaid_...">
+      <bqbiol:is>
+        <rdf:Bag>
+          <rdf:li rdf:resource="https://identifiers.org/go:0008150"/>
+        </rdf:Bag>
+      </bqbiol:is>
+    </rdf:Description>
+  </rdf:RDF>
+</annotation>
+```
+
+The subject of the `rdf:Description` is the `metaid` of the annotated element (libsbml assigns
+`metaid_N` in document order). Qualifier elements are `bqbiol:<name>` or `bqmodel:<name>`; each
+holds an `rdf:Bag` of `rdf:li rdf:resource="URL"` — one `li` per resource, so a spreadsheet cell
+with comma-separated identifiers becomes one element with several resources.
+
+### Model-sheet fields → RDF (specification §2.2.1 Table 1, reference `_add_model_annotations`)
+
+| Model field | RDF | qualifier vocabulary |
+| --- | --- | --- |
+| `Model_source` | `bqmodel:is` | model qualifiers |
+| `Publication` | `bqmodel:isDescribedBy` | model qualifiers |
+| `Origin_publication`, `Origin_model` | `bqmodel:isDerivedFrom` | model qualifiers |
+| `Taxon` | `bqbiol:hasTaxon` | biological qualifiers |
+| `Biological_process` | `bqbiol:isVersionOf` | biological qualifiers |
+| `Creator[1, 2, …]` | `dcterms:creator` | vCard persons (below) |
+| `Contributor[1, 2, …]` | `dcterms:contributor` | vCard persons |
+| `Created` | `dcterms:created` | `dcterms:W3CDTF` child, ISO-8601 |
+| `Modified` | `dcterms:modified` | `dcterms:W3CDTF` child, ISO-8601 |
+| `Notes[1, 2, …]`, `Version` | the model's XHTML `notes` | free text (the reference writes `Version: <v>` as a note paragraph) |
+| `Comments` | (not exported) | |
+
+Model qualifiers (`spec.py: RELATIONS_BQMODEL`): `is`, `isDerivedFrom`, `isDescribedBy`,
+`isInstanceOf`, `hasInstance`. Biological qualifiers (`RELATIONS_BQBIOL`): `is`, `hasVersion`,
+`isVersionOf`, `isDescribedBy`, `hasPart`, `isPartOf`, `hasProperty`, `isPropertyOf`, `encodes`,
+`isEncodedBy`, `isHomologTo`, `occursIn`, `hasTaxon`. A qualifier outside the list is written by
+the reference as `bqmodel:is`/`bqbiol:is` with a warning (the reference's
+`_relation_to_predicate` fallback); the specification's Appendix names the lists above.
+
+### A person (creator or contributor)
+
+The spreadsheet cell holds `[family name, given name, "organization", email]` — comma-separated,
+the organization in double quotes so that it may hold commas (the reference's
+`_parse_person_string` splits on commas outside quotes and drops the quotes). In RDF it is one
+`rdf:li rdf:parseType="Resource"` of the `rdf:Bag`:
+
+```xml
+<rdf:li rdf:parseType="Resource">
+  <vCard:N rdf:parseType="Resource">
+    <vCard:Family>Pastva</vCard:Family>
+    <vCard:Given>Samuel</vCard:Given>
+  </vCard:N>
+  <vCard:EMAIL>sam@example.org</vCard:EMAIL>
+  <vCard:ORG rdf:parseType="Resource">
+    <vCard:Orgname>Inria</vCard:Orgname>
+  </vCard:ORG>
+</rdf:li>
+```
+
+(`vCard:EMAIL` and `vCard:ORG` are omitted when the cell has no email/organization.)
+
+### Compact identifiers → `identifiers.org` URLs (reference `identifiers.py`)
+
+A compact identifier (`go:0008150`, `ncbigene/7132`, `CHEBI:35305`, a bare word, or already a URL)
+becomes a resource URL: values that start with `http://`, `https://`, `ftp://` or `urn:` are kept
+as they are; anything else is wrapped as `https://identifiers.org/<value>`. The reverse reads the
+path of an `identifiers.org`/`www.identifiers.org` URL back as the compact identifier and keeps
+every other value. The reference additionally normalises ChEBI to the canonical CURIE
+(`chebi:35305` → `CHEBI:35305`) and replaces the first `/` of a slash-form identifier with `:`
+(`ncbigene/7132` → `ncbigene:7132`); both are rewrites of the value the source holds. The
+workspace mapping keeps the value exactly (the round trip must be exact and a conversion never
+rewrites silently); the conflict with the reference is recorded in the run's `decisions.md`.

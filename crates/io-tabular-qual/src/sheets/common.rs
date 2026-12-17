@@ -148,6 +148,42 @@ pub(crate) fn repeated(name: &str, prefix: &str) -> Option<u32> {
     suffix.parse().ok()
 }
 
+/// Extends the repeated columns of a sheet so that every value of one kind has a cell.
+///
+/// The writer of a sheet writes a cell only up to its last column of each kind, and a hand-built
+/// entry may hold more relations, identifiers or notes than the sheet has columns: without this,
+/// the surplus would be dropped silently when the model is written. The new columns are appended
+/// after the last one, numbered after the highest suffix the kind already holds, so the header
+/// stays the numbered form the format defines.
+///
+/// `needed` holds, for the three kinds in the order relations, identifiers, notes, how many
+/// values the entry holds; `build` turns a kind (0, 1 or 2) and a suffix into the column;
+/// `suffix_of` answers the suffix of a column of one kind, if it is of that kind.
+pub(crate) fn ensure_repeated_columns<C>(
+    columns: &mut Vec<C>,
+    needed: [usize; 3],
+    build: impl Fn(usize, u32) -> C,
+    suffix_of: impl Fn(&C) -> Option<(usize, u32)>,
+) {
+    for kind in 0..3 {
+        let mut highest = 0;
+        let mut count = 0;
+        for column in columns.iter() {
+            if let Some((column_kind, suffix)) = suffix_of(column)
+                && column_kind == kind
+            {
+                highest = highest.max(suffix);
+                count += 1;
+            }
+        }
+        while count < needed[kind] {
+            highest += 1;
+            columns.push(build(kind, highest));
+            count += 1;
+        }
+    }
+}
+
 /// Whether `text` is an SBML SId (specification §3): ASCII, a letter or `_` first, then letters,
 /// digits and `_`.
 pub(crate) fn is_sid(text: &str) -> bool {

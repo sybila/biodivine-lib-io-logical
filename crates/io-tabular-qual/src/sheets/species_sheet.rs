@@ -167,6 +167,34 @@ impl Species {
     pub fn set_comments(&mut self, comments: impl Into<String>) {
         self.comments = Some(comments.into());
     }
+
+    /// Adds one annotation pair at the end: the qualifier `relation` for the compact identifier
+    /// `identifier`. The pair takes the next free suffix of the `Relation`/`Identifier` columns;
+    /// the sheet grows the columns when it needs them (see [`SpeciesSheet::add`]).
+    pub fn add_annotation(&mut self, relation: impl Into<String>, identifier: impl Into<String>) {
+        let suffix = next_annotation_suffix(&self.relations, &self.identifiers);
+        self.relations.push((suffix, relation.into()));
+        self.identifiers.push((suffix, identifier.into()));
+    }
+
+    /// Adds one note at the end; the sheet grows the `Notes` columns when it needs them.
+    pub fn add_note(&mut self, note: impl Into<String>) {
+        self.notes.push(note.into());
+    }
+}
+
+/// The suffix the next annotation pair of an entry takes: one past the highest suffix the two
+/// lists already hold, or `1` when both are empty.
+pub(crate) fn next_annotation_suffix(
+    relations: &[(u32, String)],
+    identifiers: &[(u32, String)],
+) -> u32 {
+    relations
+        .iter()
+        .map(|(suffix, _)| *suffix)
+        .chain(identifiers.iter().map(|(suffix, _)| *suffix))
+        .max()
+        .map_or(1, |suffix| suffix + 1)
 }
 
 /// One annotation pair of a species, transition or interaction.
@@ -380,6 +408,27 @@ impl SpeciesSheet {
         let mut aligned = std::mem::take(&mut species.unknown);
         aligned.resize(unknown_count, String::new());
         species.unknown = aligned;
+        // Grow the repeated columns so that every relation, identifier and note of the entry has
+        // a cell; the writer writes no cell beyond the last column of its kind.
+        crate::sheets::common::ensure_repeated_columns(
+            &mut self.columns,
+            [
+                species.relations.len(),
+                species.identifiers.len(),
+                species.notes.len(),
+            ],
+            |kind, suffix| match kind {
+                0 => Column::Relation(suffix),
+                1 => Column::Identifier(suffix),
+                _ => Column::Notes(suffix),
+            },
+            |column| match column {
+                Column::Relation(suffix) => Some((0, *suffix)),
+                Column::Identifier(suffix) => Some((1, *suffix)),
+                Column::Notes(suffix) => Some((2, *suffix)),
+                _ => None,
+            },
+        );
         self.entries.push(species);
         Ok(())
     }

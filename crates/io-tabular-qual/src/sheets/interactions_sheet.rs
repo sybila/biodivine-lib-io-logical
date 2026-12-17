@@ -110,6 +110,23 @@ impl Interaction {
     pub fn set_comments(&mut self, comments: impl Into<String>) {
         self.comments = Some(comments.into());
     }
+
+    /// Adds one annotation pair at the end: the qualifier `relation` for the compact identifier
+    /// `identifier`. The pair takes the next free suffix of the `Relation`/`Identifier` columns;
+    /// the sheet grows the columns when it needs them.
+    pub fn add_annotation(&mut self, relation: impl Into<String>, identifier: impl Into<String>) {
+        let suffix = crate::sheets::species_sheet::next_annotation_suffix(
+            &self.relations,
+            &self.identifiers,
+        );
+        self.relations.push((suffix, relation.into()));
+        self.identifiers.push((suffix, identifier.into()));
+    }
+
+    /// Adds one note at the end; the sheet grows the `Notes` columns when it needs them.
+    pub fn add_note(&mut self, note: impl Into<String>) {
+        self.notes.push(note.into());
+    }
 }
 
 /// One column of the Interactions sheet.
@@ -205,6 +222,27 @@ impl InteractionsSheet {
 
     /// Adds a relation.
     pub fn add(&mut self, interaction: Interaction) {
+        // Grow the repeated columns so that every relation, identifier and note of the entry has
+        // a cell; the writer writes no cell beyond the last column of its kind.
+        crate::sheets::common::ensure_repeated_columns(
+            &mut self.columns,
+            [
+                interaction.relations.len(),
+                interaction.identifiers.len(),
+                interaction.notes.len(),
+            ],
+            |kind, suffix| match kind {
+                0 => Column::Relation(suffix),
+                1 => Column::Identifier(suffix),
+                _ => Column::Notes(suffix),
+            },
+            |column| match column {
+                Column::Relation(suffix) => Some((0, *suffix)),
+                Column::Identifier(suffix) => Some((1, *suffix)),
+                Column::Notes(suffix) => Some((2, *suffix)),
+                _ => None,
+            },
+        );
         self.entries.push(interaction);
     }
 
