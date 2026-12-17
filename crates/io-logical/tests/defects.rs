@@ -1,0 +1,329 @@
+//! Regression tests for the defects the converters of `io-logical` resolve: D7 to D11, D18 and
+//! D21. Each test carries the id of the defect it pins.
+//!
+//! The tests need all three Boolean format converters, so they compile to nothing when any of
+//! their features is off.
+
+#![cfg(all(feature = "aeon", feature = "bnet", feature = "booleannet"))]
+
+use std::path::Path;
+
+use biodivine_lib_io_aeon::AeonModel;
+use biodivine_lib_io_bnet::BnetModel;
+use biodivine_lib_io_booleannet::BooleannetModel;
+use biodivine_lib_io_logical::{
+    ComparisonOperator, Condition, ConversionOptions, Level, LogicalModel, ModelFormat, Regulation,
+    Renaming, Sign, Term, UpdateFunction, Variable, VariableName, aeon, bnet, booleannet,
+};
+
+fn name(text: &str) -> VariableName {
+    VariableName::new(text).unwrap()
+}
+
+/// A Boolean variable with the identity-free default (maximum level 1).
+fn variable(text: &str) -> Variable {
+    Variable::new(name(text))
+}
+
+/// D7 and D8: rewriting the names `.bnet` cannot express must give valid names and stay
+/// injective even when a proposal collides with a name the model already has. `1` proposes `_1`,
+/// which the model contains, so it must take a suffix; `β` and `a{1}` must become valid names
+/// rather than a `_` prefix on an invalid body.
+#[test]
+fn test_d7_d8_bnet_renaming_is_valid_and_injective() {
+    let mut model = LogicalModel::new();
+    for identifier in ["β", "a{1}", "1", "_1", "ok"] {
+        model.add_variable(variable(identifier)).unwrap();
+    }
+    // A reference to `1` inside `ok`'s function, so the rewrite has to follow references.
+    model
+        .set_update_function(
+            &name("ok"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(1),
+                    Condition::comparison(name("1"), ComparisonOperator::GreaterOrEqual, Level::new(1)),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    // By default the conversion is refused: a name the format cannot write is an error.
+    let error = bnet::from_logical(&model, &ConversionOptions::default()).unwrap_err();
+    assert!(
+        error.entries().iter().any(|e| e.code() == "invalid-name"),
+        "refusing must report an invalid-name error, got {:?}",
+        error.entries()
+    );
+
+    // With renaming allowed, the result is valid .bnet and the mapping is reported.
+    let options = ConversionOptions::default().with_renaming(Renaming::Allow);
+    let conversion = bnet::from_logical(&model, &options).expect("renaming makes it convertible");
+    let written = conversion.value();
+
+    // Every name the format wrote parses back as a valid .bnet name.
+    let again = BnetModel::parse(&written.to_string())
+        .expect("the output is valid .bnet")
+        .into_value();
+    let written_names: Vec<String> = again.variables().map(|v| v.as_str().to_owned()).collect();
+
+    // The rewriting is injective: no two names coincide, and none collides with a kept name.
+    let mut distinct = written_names.clone();
+    distinct.sort();
+    let before = distinct.len();
+    distinct.dedup();
+    assert_eq!(before, distinct.len(), "the rewritten names must be distinct");
+    assert!(written_names.contains(&"_1".to_owned()), "`_1` is kept");
+    assert!(written_names.contains(&"ok".to_owned()), "`ok` is kept");
+
+    // `1` could not take `_1` (it is taken), so it took a suffix; it is no longer `1` or `_1`.
+    let renamed: Vec<_> = conversion
+        .report()
+        .entries()
+        .iter()
+        .filter(|e| e.code() == "renamed")
+        .collect();
+    assert_eq!(renamed.len(), 3, "β, a{{1}} and 1 are renamed");
+    let one_target = renamed
+        .iter()
+        .find(|e| e.variable().is_some_and(|v| v.as_str() == "1"))
+        .expect("a report entry for `1`");
+    assert!(
+        !one_target.message().contains("to `_1`"),
+        "`1` must not collide with the existing `_1`: {}",
+        one_target.message()
+    );
+
+    // The reference inside `ok`'s function was rewritten too: the output re-parses and `ok`
+    // still has a function.
+    assert!(again.rules().any(|r| r.target().as_str() == "ok"));
+}
+
+/// D9: a zero-arity function parameter exported to `.bnet` is an error. The old behaviour turned
+/// it into a variable; the common model holds it as an uninterpreted call, which `.bnet` has no
+/// place for.
+#[test]
+fn test_d9_zero_arity_parameter_to_bnet_is_an_error() {
+    let mut model = LogicalModel::new();
+    model.add_variable(variable("x")).unwrap();
+    model
+        .set_update_function(
+            &name("x"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(Level::new(1), Condition::call("p", Vec::new()))],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    let error = bnet::from_logical(&model, &ConversionOptions::default()).unwrap_err();
+    assert!(
+        error
+            .entries()
+            .iter()
+            .any(|e| e.code() == "call-not-expressible"),
+        "a zero-arity parameter must be an error, got {:?}",
+        error.entries()
+    );
+    // The same call has no BooleanNet counterpart either.
+    let error = booleannet::from_logical(&model, &ConversionOptions::default()).unwrap_err();
+    assert!(error
+        .entries()
+        .iter()
+        .any(|e| e.code() == "call-not-expressible"));
+}
+
+/// D10: an input that nothing references is always written, as the identity function, and survives
+/// a re-parse. This is what damaged corpus models 039 and 094 when the input disappeared.
+#[test]
+fn test_d10_unreferenced_input_survives_bnet_and_booleannet() {
+    // `a` is an input: no update function, no regulation, and no function references it.
+    let mut model = LogicalModel::new();
+    model.add_variable(variable("a")).unwrap();
+    model.add_variable(variable("b")).unwrap();
+    model
+        .set_update_function(
+            &name("b"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(Level::new(1), Condition::True)],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    // .bnet: `a` gets the identity rule and is still there after a re-parse.
+    let written = bnet::from_logical(&model, &ConversionOptions::default())
+        .expect("converts")
+        .into_value();
+    let again = BnetModel::parse(&written.to_string()).expect("valid .bnet").into_value();
+    assert!(
+        again.rules_for(&biodivine_lib_io_bnet::VariableName::from("a")).count() == 1,
+        "the unreferenced input must be written to .bnet"
+    );
+    assert!(again.variables().any(|v| v.as_str() == "a"));
+
+    // BooleanNet: `a* = a` and it survives.
+    let written = booleannet::from_logical(&model, &ConversionOptions::default())
+        .expect("converts")
+        .into_value();
+    let again = BooleannetModel::parse(&written.to_string())
+        .expect("valid BooleanNet")
+        .into_value();
+    assert!(again
+        .rules_for(&"a".parse::<biodivine_lib_io_booleannet::VariableName>().unwrap())
+        .count() == 1);
+    assert!(again.variables().any(|v| v.as_str() == "a"));
+}
+
+/// D11: a variable with neither a regulation nor a function is never silently dropped from `.aeon`;
+/// it is written with the identity function and the report says so.
+#[test]
+fn test_d11_unregulated_unfunctioned_variable_is_not_dropped() {
+    let mut model = LogicalModel::new();
+    model.add_variable(variable("lonely")).unwrap();
+
+    let conversion = aeon::from_logical(&model, &ConversionOptions::default()).expect("converts");
+    let written = conversion.value();
+    assert!(
+        written.variables().any(|v| v.as_str() == "lonely"),
+        "the variable must not disappear"
+    );
+    assert!(
+        conversion
+            .report()
+            .entries()
+            .iter()
+            .any(|e| e.code() == "input-as-identity"),
+        "the report must say the input became an identity"
+    );
+    // It re-parses.
+    AeonModel::parse(&written.to_string()).expect("valid .aeon");
+}
+
+/// D18: a name with a `+` lives in the model as written (BooleanNet keeps it), and rewriting it
+/// for a format that cannot write `+` is injective — it never collides with the `__plus__`
+/// spelling the old escaping produced.
+#[test]
+fn test_d18_plus_names_are_preserved_and_rename_injectively() {
+    // A BooleanNet model with `a+b` and the very name the old escaping would have produced.
+    let model = BooleannetModel::parse("a+b* = a__plus__b\na__plus__b* = not a+b\n")
+        .expect("valid BooleanNet")
+        .into_value();
+
+    // The common model keeps both original names.
+    let logical = booleannet::to_logical(&model).expect("converts").into_value();
+    assert!(logical.find_variable(&name("a+b")).is_some());
+    assert!(logical.find_variable(&name("a__plus__b")).is_some());
+
+    // Writing it for .aeon rewrites `a+b` injectively and keeps `a__plus__b`.
+    let options = ConversionOptions::default().with_renaming(Renaming::Allow);
+    let conversion = aeon::from_logical(&logical, &options).expect("renaming makes it convertible");
+    let written = conversion.value();
+    AeonModel::parse(&written.to_string()).expect("the output is valid .aeon");
+
+    let names: Vec<String> = written.variables().map(|v| v.as_str().to_owned()).collect();
+    assert!(names.contains(&"a__plus__b".to_owned()), "the valid name is kept");
+    assert!(!names.contains(&"a+b".to_owned()), "`a+b` was rewritten");
+    let renamed = conversion
+        .report()
+        .entries()
+        .iter()
+        .find(|e| e.code() == "renamed" && e.variable().is_some_and(|v| v.as_str() == "a+b"))
+        .expect("a report entry for `a+b`");
+    // The new name is not the `__plus__` spelling, so it cannot collide with the kept name.
+    assert!(
+        !renamed.message().contains("a__plus__b"),
+        "the rewrite must not produce the colliding spelling: {}",
+        renamed.message()
+    );
+}
+
+/// D21: the format is recognised from the content, not from the extension alone, so a wrong or
+/// missing extension does not defeat detection — and the names a BooleanNet file writes survive.
+#[test]
+fn test_d21_detection_uses_content_not_just_extension() {
+    let aeon_text = "a -> b\n$b: a & !b\n";
+    let bnet_text = "targets, factors\na, b\nb, 0\n";
+    let booleannet_text = "# a comment\nCa2+c* = Ca2+c and IL-2\nIL-2* = not Ca2+c\n";
+
+    // Content alone decides, whatever the extension says or lacks.
+    assert_eq!(
+        ModelFormat::detect(Some(Path::new("mystery.xyz")), aeon_text),
+        Some(ModelFormat::Aeon)
+    );
+    assert_eq!(
+        ModelFormat::detect(Some(Path::new("mystery.xyz")), bnet_text),
+        Some(ModelFormat::Bnet)
+    );
+    assert_eq!(
+        ModelFormat::detect(Some(Path::new("mystery.xyz")), booleannet_text),
+        Some(ModelFormat::Booleannet)
+    );
+    assert_eq!(ModelFormat::detect(None, aeon_text), Some(ModelFormat::Aeon));
+    assert_eq!(ModelFormat::detect(None, bnet_text), Some(ModelFormat::Bnet));
+    assert_eq!(
+        ModelFormat::detect(None, booleannet_text),
+        Some(ModelFormat::Booleannet)
+    );
+
+    // The extension alone is not decisive, and content wins over a conflicting extension.
+    assert_eq!(ModelFormat::from_path(Path::new("mystery.xyz")), None);
+    assert_eq!(
+        ModelFormat::detect(Some(Path::new("model.aeon")), booleannet_text),
+        Some(ModelFormat::Booleannet)
+    );
+
+    // The names a BooleanNet file writes survive: `Ca2+c` and `IL-2` are kept as written, which
+    // is what makes a sanitising mapping unnecessary.
+    let model = BooleannetModel::parse(booleannet_text).expect("valid").into_value();
+    let logical = booleannet::to_logical(&model).expect("converts").into_value();
+    assert!(logical.find_variable(&name("Ca2+c")).is_some());
+    assert!(logical.find_variable(&name("IL-2")).is_some());
+}
+
+/// A round trip through the common model keeps the regulations' sign and observable mark, and a
+/// model whose dynamics a Boolean target cannot express is refused rather than silently changed.
+#[test]
+fn regulations_round_trip_and_multi_level_is_refused() {
+    let mut model = LogicalModel::new();
+    let a = name("a");
+    let b = name("b");
+    model.add_variable(variable("a")).unwrap();
+    model.add_variable(variable("b")).unwrap();
+    model
+        .add_regulation(
+            Regulation::new(a, b)
+                .with_sign(Sign::Negative)
+                .with_essentiality(biodivine_lib_io_logical::Essentiality::Yes),
+        )
+        .unwrap();
+
+    // .aeon keeps the sign and the observable mark.
+    let written = aeon::from_logical(&model, &ConversionOptions::default())
+        .expect("converts")
+        .into_value();
+    assert_eq!(written.to_string().trim(), "a -| b");
+    let again = AeonModel::parse(&written.to_string()).expect("valid").into_value();
+    let regulation = again.regulations().next().expect("one regulation");
+    assert_eq!(regulation.sign(), biodivine_lib_io_aeon::Sign::Negative);
+    assert!(regulation.observable());
+
+    // A multi-valued variable cannot become Boolean: a dedicated error, not a silent change.
+    let mut multi = LogicalModel::new();
+    let mut x = variable("x");
+    x.set_max_level(Level::new(2)).unwrap();
+    multi.add_variable(x).unwrap();
+    let options = ConversionOptions::default();
+    for error in [
+        aeon::from_logical(&multi, &options).unwrap_err(),
+        bnet::from_logical(&multi, &options).unwrap_err(),
+        booleannet::from_logical(&multi, &options).unwrap_err(),
+    ] {
+        assert!(
+            error.entries().iter().any(|e| e.code() == "multi-level-variable"),
+            "a multi-level variable must be refused, got {:?}",
+            error.entries()
+        );
+    }
+}
