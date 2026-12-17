@@ -34,12 +34,18 @@ lives at the top level so that it can depend on the whole workspace as one unit.
 ## 2. Dependencies point one way
 
 ```text
-io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-bma
+io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-bma,
+                                        -> biodivine-lib-xml-dom
 ```
 
 - A format crate depends on `io-core` and on nothing else from this project — except that
   `io-ginsim` uses the XML DOM library (`biodivine-lib-xml-dom`), because the GINsim archive is
   XML. It never mentions `LogicalModel` or another format.
+- `io-logical` uses the XML DOM library too, behind its `sbml` feature: the RDF annotations of an
+  SBML document (the BioModels vocabulary, the `identifiers.org` URLs, the vCard people) are built
+  and read there, because `biodivine-lib-sbml` exposes the annotations of an element only as raw
+  XML. The workspace `[patch.crates-io]` resolves every copy of the library to the one local
+  checkout, as it does for `io-ginsim`.
 - `io-logical` has one Cargo feature per format: `aeon`, `bnet`, `booleannet` (on by default), and
   `tabular-qual`, `xlsx`, `ginsim`, `maboss`, `sbml`, `bma` (off by default). A downstream user
   pays for the formats they use, and the default build stays small.
