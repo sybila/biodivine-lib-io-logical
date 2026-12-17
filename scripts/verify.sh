@@ -58,6 +58,8 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bn
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features booleannet --all-targets -- -D warnings
 # The SBML converter on its own, for the same reason.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sbml --all-targets -- -D warnings
+# The XLSX form of TabularQual on its own: it pulls the TabularQual crate with its `xlsx` feature.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features xlsx --all-targets -- -D warnings
 
 # --- the format crates that are not workspace-default members of io-logical -------------------
 # TabularQual: the CSV model crate. It is a workspace member, so the gates above already lint,
@@ -68,6 +70,13 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sb
 run cargo clippy -p biodivine-lib-io-tabular-qual --all-features --all-targets -- -D warnings
 run cargo test -p biodivine-lib-io-tabular-qual
 run cargo test -p biodivine-lib-io-tabular-qual --all-features
+# The interoperation suite with the reference implementation of TabularQual. It skips with a
+# printed message when no interpreter imports `tabularqual` (portability), but a self-skipped
+# acceptance test is not a passed test, so this gate runs it with `TABULARQUAL_REQUIRE=1`: there
+# the suite fails when the reference is absent instead of skipping. The reference is
+# `tabularqual` 0.1.7 (MIT), installed by `notes/setup.sh` into `/sandbox/notes/venv`, which the
+# suite finds on its own; `TABULARQUAL_PYTHON` points it elsewhere.
+run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-tabular-qual --features xlsx --test xlsx_reference
 
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release
@@ -85,6 +94,10 @@ run cargo test -p biodivine-lib-io-logical --features sbml --release
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
     run cargo "+$MSRV" check --workspace --all-targets
     run cargo "+$MSRV" check -p biodivine-lib-io-logical --all-features --all-targets
+    # The `xlsx` feature of the TabularQual crate is off by default, so the workspace run above
+    # does not build `calamine` or `rust_xlsxwriter`; this one does (both build on 1.95.0, so no
+    # version is pinned — see the run's `decisions.md`).
+    run cargo "+$MSRV" check -p biodivine-lib-io-tabular-qual --all-features --all-targets
 else
     printf '\n!!! toolchain %s is not installed: cannot verify the declared MSRV\n' "$MSRV"
     failures=$((failures + 1))

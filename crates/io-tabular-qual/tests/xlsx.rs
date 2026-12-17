@@ -61,7 +61,8 @@ fn the_csv_and_xlsx_versions_of_every_example_give_equal_models() {
         let from_csv = common::fixture(name);
         let from_xlsx = workbook_round_trip(&from_csv);
         assert_eq!(
-            from_xlsx, from_csv,
+            from_xlsx,
+            from_csv,
             "the workbook round trip changed the model `{name}` (fixture at {})",
             path.display()
         );
@@ -139,8 +140,14 @@ fn a_workbook_the_reference_wrote_reads() {
     assert_eq!(species.len(), 5);
     // The levels are stored as the numbers 0.0 and 1.0; the canonical text is the integer.
     let a = species.find("A").expect("A");
-    assert_eq!(a.initial_level().map(|level| level.to_string()), Some("0".to_owned()));
-    assert_eq!(a.max_level().map(|level| level.to_string()), Some("1".to_owned()));
+    assert_eq!(
+        a.initial_level().map(|level| level.to_string()),
+        Some("0".to_owned())
+    );
+    assert_eq!(
+        a.max_level().map(|level| level.to_string()),
+        Some("1".to_owned())
+    );
     // The Constant column is a boolean cell; the canonical text is the vocabulary spelling.
     assert_eq!(a.constant(), Some("False"));
     // The rules, as the reference wrote them.
@@ -164,7 +171,10 @@ fn the_multivalued_workbook_of_the_reference_reads() {
     // kept as an unknown column, so it is the first unknown cell of the first row.
     // kept as an unknown column, whose cells are kept with it.
     assert_eq!(
-        transitions.entries()[0].unknown_cells().first().map(String::as_str),
+        transitions.entries()[0]
+            .unknown_cells()
+            .first()
+            .map(String::as_str),
         Some("tr_A")
     );
     // The multi-valued model: B has terms at levels 2 and 1, in descending order.
@@ -187,7 +197,10 @@ fn the_use_name_workbook_of_the_reference_reads() {
     assert_eq!(transitions.entries()[2].target(), "NFκB_complex");
     // The rule of tr_A quotes the name that is not SId-shaped.
     let printed = print_rule(transitions.entries()[0].rule());
-    assert!(printed.contains("\"NFκB_complex\""), "the rule is `{printed}`");
+    assert!(
+        printed.contains("\"NFκB_complex\""),
+        "the rule is `{printed}`"
+    );
     // The names resolve against the Species sheet.
     let species = model.species_sheet().expect("the Species sheet");
     assert!(species.resolve("NFκB_complex").is_some());

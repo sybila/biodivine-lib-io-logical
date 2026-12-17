@@ -57,6 +57,28 @@
 //! emit a name with spaces unquoted. The operator table of the format is exposed as data by
 //! [`dialect`], and the parser and the printer implement exactly it.
 //!
+//! # The XLSX workbook form (the `xlsx` feature)
+//!
+//! The specification is file-format independent (§2), and the format also travels as an XLSX
+//! workbook: one worksheet per sheet, in workbook order, the four sheets of the format named
+//! `Model`, `Species`, `Transitions` and `Interactions` (the CSV file names without their
+//! prefix), and every other worksheet kept as ignored content.
+//! `TabularQualModel::read_workbook_bytes` and `TabularQualModel::read_workbook_path` read
+//! workbooks (with `calamine`); `TabularQualModel::write_workbook` and
+//! `TabularQualModel::write_workbook_path` write them (with `rust_xlsxwriter`).
+//!
+//! A worksheet is not text, so the workbook form fixes the canonical text of a cell — a string
+//! cell is its string, a whole number its integer digits, a boolean `True` or `False` (the
+//! spelling of the controlled vocabulary), a date its ISO text or its serial number, an error
+//! cell its error text — and converts the worksheet to the CSV text of its sheet with that
+//! encoding, quoting as the CSV format requires (the `xlsx` module documents the encoding at the
+//! implementation). The result goes through the same machinery as a
+//! CSV file, so a workbook and its CSV version give equal models and the diagnostics are the
+//! ones the CSV form produces. Two normalisations are inherent to the workbook form: a row ends
+//! at its last non-empty cell (trailing empty cells are not stored by spreadsheet applications
+//! and cannot be told apart from absent cells), and an empty row holds no record, as an empty
+//! line does in the CSV form.
+//!
 //! # What this crate supports
 //!
 //! - the four sheets of the specification, their columns (including the repeated ones,
@@ -68,12 +90,11 @@
 //! - rules by species id and by species name, quoted when the name is not SId-shaped; the
 //!   threshold shorthand `A:2`; the keywords `TRUE` and `FALSE`; constant levels;
 //! - the CSV directory or file-prefix form of the format, and the text form of a whole model
-//!   that [`TabularQualModel::parse`] reads and [`core::fmt::Display`] writes.
+//!   that [`TabularQualModel::parse`] reads and [`core::fmt::Display`] writes;
+//! - the XLSX workbook form, under the `xlsx` feature (above).
 //!
 //! # What this crate does not support
 //!
-//! - the XLSX workbook form: the `xlsx` feature adds it (reading with `calamine`, writing with
-//!   `rust_xlsxwriter`);
 //! - the conversion to and from other model formats: that is the business of
 //!   `biodivine-lib-io-logical`, whose `tabular-qual` feature brings this crate in.
 //!
@@ -116,7 +137,9 @@
 //! The codes of the errors and warnings a parse can produce are listed in
 //! [`TabularQualModel`]; the rule grammar adds the codes of its own problems, which are listed
 //! there as well. Every code is stable, unique in this crate, and comes with the position of the
-//! cell or line it holds.
+//! cell or line it holds. Reading a workbook adds the codes `invalid-workbook` (the bytes are not
+//! an XLSX workbook) and `invalid-worksheet` (a worksheet cannot be read); writing one reports
+//! its problems as the `WorkbookError` type, not as diagnostics.
 //!
 //! The parser, the printer and the internal sheets are private; only the items below are public.
 
@@ -158,8 +181,6 @@ pub fn print_rule(expression: &biodivine_lib_io_core::Expression) -> String {
     rule::print_expression(expression)
 }
 pub use crate::error::{ModelError, ReadError};
-#[cfg(feature = "xlsx")]
-pub use crate::xlsx::WorkbookError;
 pub use crate::level::Level;
 pub use crate::model::{Sheet, TabularQualModel};
 pub use crate::sheets::ignored_sheet::IgnoredSheet;
@@ -168,6 +189,8 @@ pub use crate::sheets::model_sheet::{ModelField, ModelSheet};
 pub use crate::sheets::species_sheet::{Annotation, Species, SpeciesSheet};
 pub use crate::sheets::transitions_sheet::{Term, Transition, TransitionsSheet, UpdateFunction};
 pub use crate::vocabulary::{Sign, SpeciesType, UnknownVocabularyValue};
+#[cfg(feature = "xlsx")]
+pub use crate::xlsx::WorkbookError;
 
 // Re-export the shared diagnostics types so that a user of this crate does not need to depend
 // on the core crate directly to handle a failed parse.

@@ -247,3 +247,43 @@ resolves by name.
   `/sandbox/notes/decisions.md`.
 - **T1 — overlapping terms** (recorded for G4.4): the reference writes overlapping rules to SBML
   unchanged, which violates the SBML-qual specification; this workspace exports disjoint terms.
+## 10. The XLSX workbook form
+
+The specification is file-format independent (§2: "Implementations may use spreadsheet-based
+formats (e.g., XLSX), plain-text tabular formats (e.g., CSV), or other equivalent encodings"),
+and the reference implementation distributes its examples as workbooks
+(`reference/TabularQual/examples/*.xlsx`). The facts the workbook form adds, from the reference
+implementation (read-only, MIT) and the workbooks themselves:
+
+- **Sheet names.** The reference reads a workbook by its exact sheet names (`spec.py`:
+  `SHEET_MODEL = "Model"`, `SHEET_SPECIES = "Species"`, `SHEET_TRANSITIONS = "Transitions"`,
+  `SHEET_INTERACTIONS = "Interactions"`, optional); there is no file-prefix convention inside a
+  workbook. This crate matches the same four names (case-insensitively, as in the CSV file names);
+  any other worksheet is ignored content.
+- **Cell types.** A workbook cell is not text. The reference's own examples mix types: levels are
+  stored as the numbers `0.0`/`1.0` (`ToyExample.xlsx`), `Constant` as a boolean cell, ids and
+  rules as strings; the `useName` variant stores the levels as integers and `Constant` as the
+  string `False`. The reference's reader converts with `str(...)`/`int(...)`/`_to_bool`
+  (`spreadsheet_reader.py`), which accepts every mix. This crate fixes one canonical text per
+  kind of cell (the crate documentation and `src/xlsx.rs` list it) and converts the worksheet to
+  the CSV text of its sheet, so both readers see text.
+- **Empty rows and cells.** The template workbooks declare dimensions far beyond their content
+  (`ToyExample.xlsx`: `A1:Z1002` for a six-row sheet); spreadsheet applications do not store
+  empty cells, and a row ends at its last non-empty cell. The conversion therefore ends every row
+  at its last non-empty cell and drops empty rows — the two normalisations the workbook form
+  makes; everything else (order, unknown sheets/columns/rows, quoting, multi-line cells) survives.
+- **The reference's writer** (`spreadsheet_writer.py`) writes the sheets with openpyxl: the four
+  sheet names above, one header row, levels as integers, rules as text resolved to species names
+  when `use_name=False` (the default), identifiers compacted to `identifiers.org` URLs, and the
+  `Transition_ID` spelling in some examples (a header the format does not define — kept as an
+  unknown column here, as everywhere else). Its own XLSX and CSV examples of the same model have
+  drifted (the `ToyExample` pair differs in the Model sheet fields, the `Comments` column and
+  case); the workbooks copied into `test-inputs/reference_xlsx/` are read by this crate as
+  fixtures, not compared with the CSV sets.
+- **The reference's parser and the canonical spellings.** The reference stores rules as text and
+  parses them only at SBML export (`expr_parser.py`). Its parser applies `!` to the species first
+  and then refuses a trailing comparison (defect T2), so it cannot read the
+  specification-correct spelling `!X >= N` that this crate prints; the grammar document's colon
+  spelling `!X:N` (which means `X < N`) is the same condition and parses. The comparison harness
+  (`test-inputs/reference_spreadsheet.py`) rewrites `!X >= N` to `!X:N` for the reference's parser
+  and compares the resulting ASTs; the rewrite is recorded in `/sandbox/notes/decisions.md`.

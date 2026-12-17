@@ -8,11 +8,11 @@ use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Severity, Span, Text
 
 use crate::bundle;
 use crate::error::{ModelError, ReadError};
-#[cfg(feature = "xlsx")]
-use crate::xlsx::WorkbookError;
 use crate::sheets::{
     common, ignored_sheet, interactions_sheet, model_sheet, species_sheet, transitions_sheet,
 };
+#[cfg(feature = "xlsx")]
+use crate::xlsx::WorkbookError;
 
 /// A TabularQual model: the sheets it holds, in the order they were read.
 ///
@@ -89,7 +89,10 @@ use crate::sheets::{
 /// - `invalid-operator`, `invalid-comparison`, `invalid-literal`, `function-call`,
 ///   `unexpected-character`, `unexpected-token`, `unexpected-end-of-input`,
 ///   `expected-closing-parenthesis`, `invalid-quoted-name`, `nesting-too-deep` — a rule that
-///   does not follow the grammar of the format; the crate documentation describes the grammar.
+///   does not follow the grammar of the format; the crate documentation describes the grammar;
+/// - `invalid-workbook` — the bytes are not an XLSX workbook
+///   (`TabularQualModel::read_workbook_bytes`, the `xlsx` feature);
+/// - `invalid-worksheet` — a worksheet of the workbook cannot be read (same feature).
 ///
 /// Warnings, with the content kept in the model:
 ///
@@ -334,6 +337,24 @@ impl TabularQualModel {
     /// converted to the CSV text of their sheet and parsed by the same machinery as the CSV form,
     /// so a workbook and its CSV version give equal models; see the
     /// [crate documentation](crate) for the cell encoding.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xlsx")] {
+    /// use biodivine_lib_io_tabular_qual::TabularQualModel;
+    ///
+    /// let model = TabularQualModel::parse(
+    ///     "=== Species.csv\nSpecies_ID,Name\nA,Stimulus\n\n=== Transitions.csv\nTarget,Rule\nA,TRUE\n",
+    /// )
+    /// .expect("valid")
+    /// .into_value();
+    /// let mut workbook = Vec::new();
+    /// model.write_workbook(&mut workbook).expect("writes");
+    /// let again = TabularQualModel::read_workbook_bytes(&workbook)
+    ///     .expect("reads")
+    ///     .into_value();
+    /// assert_eq!(again, model);
+    /// # }
+    /// ```
     #[cfg(feature = "xlsx")]
     pub fn read_workbook_bytes(bytes: &[u8]) -> Result<Parsed<Self>, ParseError> {
         crate::xlsx::read_workbook(bytes)

@@ -147,9 +147,12 @@ fn cell_text(value: &Data) -> String {
         Data::String(text) => text.clone(),
         Data::Int(number) => number.to_string(),
         Data::Float(number) => {
-            if number.fract() == 0.0 && number.is_finite() && number.abs() < 9.0e15 {
-                // A whole number is its integer digits: the level columns hold integers.
-                (*number as i64).to_string()
+            if *number == 0.0 {
+                // `-0.0` prints as `-0`, which is not a level; zero is zero here. Any other
+                // number is its shortest decimal form: whole numbers come out as integer digits
+                // (`1`, not `1.0`), and Rust's decimal form never uses an exponent, so this is
+                // exact for every magnitude a spreadsheet stores.
+                "0".to_owned()
             } else {
                 number.to_string()
             }
@@ -197,9 +200,10 @@ pub(crate) fn write_workbook(
                 name: name.to_owned(),
             })?;
             for (column_index, cell) in record.iter().enumerate() {
-                let column = u16::try_from(column_index).map_err(|_| WorkbookError::SheetTooWide {
-                    name: name.to_owned(),
-                })?;
+                let column =
+                    u16::try_from(column_index).map_err(|_| WorkbookError::SheetTooWide {
+                        name: name.to_owned(),
+                    })?;
                 worksheet.write_string(row, column, cell)?;
             }
         }
@@ -236,7 +240,10 @@ mod tests {
         assert_eq!(cell_text(&Data::Bool(true)), "True");
         assert_eq!(cell_text(&Data::Bool(false)), "False");
         // An error cell keeps its error text.
-        assert_eq!(cell_text(&Data::Error(calamine::CellErrorType::Div0)), "#DIV/0!");
+        assert_eq!(
+            cell_text(&Data::Error(calamine::CellErrorType::Div0)),
+            "#DIV/0!"
+        );
     }
 
     /// A sheet name the workbook format cannot hold is refused; one it can hold is accepted.
