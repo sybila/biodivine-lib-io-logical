@@ -568,3 +568,69 @@ fn partially_specified_variable_is_refused_by_bnet_and_booleannet() {
     assert!(again.variables().any(|v| v.as_str() == "b"));
     assert!(again.find_update_function(&"b".parse().unwrap()).is_none());
 }
+
+/// The explicit input ↔ identity translation: `turn_inputs_into_identities` gives every input the
+/// identity function, and `turn_identities_into_inputs` turns identity functions back into inputs.
+/// A BooleanNet `x* = x` reads back as the identity function, which is this same step made
+/// explicit; a variable whose function is not the identity is left alone.
+#[test]
+fn inputs_and_identities_convert_back_and_forth() {
+    let mut model = LogicalModel::new();
+    let a = name("a");
+    let b = name("b");
+    model.add_variable(variable("a")).unwrap();
+    model.add_variable(variable("b")).unwrap();
+    // `b` follows `a`, so `b` is not an input and its function is not the identity.
+    model
+        .set_update_function(
+            &b,
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(1),
+                    Condition::comparison(
+                        a.clone(),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(1),
+                    ),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+    assert!(model.is_input(&a), "`a` is an input to start with");
+
+    model.turn_inputs_into_identities();
+    assert!(
+        !model.is_input(&a),
+        "after the rewrite `a` has the identity function, so it is no longer an input"
+    );
+    assert_eq!(
+        model.find_variable(&a).unwrap().update_function(),
+        &UpdateFunction::Specified {
+            terms: vec![Term::new(
+                Level::new(1),
+                Condition::comparison(a.clone(), ComparisonOperator::GreaterOrEqual, Level::new(1)),
+            )],
+            default_level: Level::new(0),
+        },
+        "`a` now has the identity function"
+    );
+
+    model.turn_identities_into_inputs();
+    assert!(
+        model.is_input(&a),
+        "the identity function became an input again"
+    );
+    assert!(
+        !model.is_input(&b),
+        "`b`'s function was not the identity, so it is untouched"
+    );
+    assert!(
+        model
+            .find_variable(&b)
+            .unwrap()
+            .update_function()
+            .terms()
+            .is_some()
+    );
+}
