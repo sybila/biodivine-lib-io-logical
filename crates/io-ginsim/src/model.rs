@@ -377,7 +377,18 @@ fn read_initial_states(
         match child.local_name().as_ref() {
             "initialState" => states.push(read_initial_condition(&child, warnings)),
             "input" => inputs.push(read_initial_condition(&child, warnings)),
-            _ => {}
+            _ => warnings.push(Diagnostic::new(
+                "unexpected-element",
+                Severity::Warning,
+                Span::new(0, 0),
+                Position::new(1, 1),
+                format!(
+                    "the `{}` entry holds an unexpected `<{}>` element; the entry stays as bytes \
+                     and nothing is lost",
+                    entry.name,
+                    child.local_name()
+                ),
+            )),
         }
     }
     Some(InitialConditions { states, inputs })
@@ -401,6 +412,19 @@ fn read_initial_condition(
             (local == name).then_some(value.as_str())
         })
     };
+    for child in element.child_elements() {
+        warnings.push(Diagnostic::new(
+            "unexpected-element",
+            Severity::Warning,
+            Span::new(0, 0),
+            Position::new(1, 1),
+            format!(
+                "an initial state element holds an unexpected `<{}>` element; the entry stays as \
+                 bytes and nothing is lost",
+                child.local_name()
+            ),
+        ));
+    }
     let name = find("name").map(str::to_string);
     let value = find("value").unwrap_or_default().to_string();
     let mut assignments = Vec::new();

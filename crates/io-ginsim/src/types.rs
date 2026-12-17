@@ -543,7 +543,11 @@ impl NodeLayout {
 }
 
 /// Which of the two layout representations a node uses.
+///
+/// The set is closed by the two representations the format uses today; it is open so that a
+/// later version of the format can add one without breaking a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum NodeLayoutKind {
     /// The element is empty: no position, no shape.
     Empty,
@@ -652,7 +656,10 @@ impl EdgeLayout {
 }
 
 /// Which of the two layout representations an edge uses.
+///
+/// As for nodes: closed by what the format uses today, open so a later version can add one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EdgeLayoutKind {
     /// The element is empty: no line data.
     Empty,

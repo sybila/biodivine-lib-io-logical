@@ -86,6 +86,8 @@
 //! - `invalid-annotation` — a `<link>` element holds no `xlink:href` attribute;
 //! - `invalid-auxiliary-document` — the `initialState` entry does not read; the model reads
 //!   without initial states and the entry stays as bytes;
+//! - `unexpected-element` — an element holds a child the format does not give it (a style, an
+//!   initial state); the document stays as bytes, so nothing is lost;
 //! - `malformed-initial-assignment` — a token of an initial state is not a variable name and a
 //!   level separated by `;`; the token stays in the condition as written.
 //!

@@ -183,3 +183,52 @@ fn the_read_model_holds_everything_a_writer_needs() {
     // And the ignored elements of the document are there too.
     assert!(model.graph().ignored().is_empty());
 }
+
+#[test]
+fn children_the_format_does_not_give_an_element_are_kept_or_reported() {
+    // A `<parameter>` and a `<value>` are empty in the format; anything else they hold is kept
+    // as ignored content of the node, and a style or an initial state that holds one reports it.
+    let ginml = ginml(
+        r##"  <graph id="m" class="regulatory">
+    <nodestyle name="s"><stray/></nodestyle>
+    <node id="A" maxvalue="1">
+      <parameter val="1"><strayParameter/></parameter>
+      <value val="1"><exp str="B"/><strayValue/></value>
+      <nodevisualsetting x="0" y="0" style=""/>
+    </node>
+    <node id="B" maxvalue="1"><nodevisualsetting x="0" y="0" style=""/></node>
+  </graph>"##,
+    );
+    let parsed = biodivine_lib_io_ginsim::GinsimModel::read_bytes(&archive(&[(GINML, &ginml)]))
+        .expect("the model reads with a warning");
+    assert_eq!(parsed.warnings().len(), 1);
+    assert_eq!(parsed.warnings()[0].code(), "unexpected-element");
+    let model = parsed.into_value();
+    let a = model.graph().find_variable("A").unwrap();
+    // The two stray children are kept as ignored content of the node, in document order.
+    let names: Vec<&str> = a.ignored().iter().map(|e| e.name()).collect();
+    assert_eq!(names, ["strayParameter", "strayValue"]);
+    assert_eq!(a.parameters()[0].value(), 1);
+    assert_eq!(a.terms()[0].conditions(), ["B"]);
+}
+
+#[test]
+fn an_initial_state_that_holds_an_unexpected_element_reports_it() {
+    let ginml = minimal_ginml();
+    let initial = "<initialStates><initialState name=\"s\" value=\"A;1\"><stray/></initialState></initialStates>";
+    let parsed = biodivine_lib_io_ginsim::GinsimModel::read_bytes(&archive(&[
+        (GINML, &ginml),
+        (INITIAL, initial),
+    ]))
+    .expect("the model reads with a warning");
+    assert!(
+        parsed
+            .warnings()
+            .iter()
+            .any(|w| w.code() == "unexpected-element")
+    );
+    let model = parsed.into_value();
+    // The state itself is read: the stray child does not hide the assignment.
+    let state = &model.initial_conditions().unwrap().states()[0];
+    assert_eq!(state.assignments().len(), 1);
+}

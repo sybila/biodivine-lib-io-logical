@@ -267,8 +267,8 @@ fn walk_graph(element: &Element, walk: &mut Walk) -> GinmlGraph {
         match child.local_name().as_ref() {
             "node" => variables.push(walk_variable(&child, walk)),
             "edge" => edges.push(walk_edge(&child, walk)),
-            "nodestyle" => node_styles.push(walk_style(&child)),
-            "edgestyle" => edge_styles.push(walk_style(&child)),
+            "nodestyle" => node_styles.push(walk_style(&child, walk)),
+            "edgestyle" => edge_styles.push(walk_style(&child, walk)),
             "annotation" => annotations = walk_annotations(&child, walk),
             _ => ignored.push(ignored_element(&child, walk.options)),
         }
@@ -330,8 +330,8 @@ fn walk_variable(element: &Element, walk: &mut Walk) -> Variable {
             continue;
         };
         match child.local_name().as_ref() {
-            "parameter" => parameters.push(walk_parameter(&child, walk)),
-            "value" => terms.extend(walk_value(&child, walk)),
+            "parameter" => parameters.push(walk_parameter(&child, walk, &mut ignored)),
+            "value" => terms.extend(walk_value(&child, walk, &mut ignored)),
             "annotation" => annotations = walk_annotations(&child, walk),
             "nodevisualsetting" => layout = walk_node_layout(&child),
             _ => ignored.push(ignored_element(&child, walk.options)),
@@ -353,12 +353,22 @@ fn walk_variable(element: &Element, walk: &mut Walk) -> Variable {
     }
 }
 
-/// Walks one `<parameter>` element.
-fn walk_parameter(element: &Element, walk: &mut Walk) -> ParameterEntry {
+/// Walks one `<parameter>` element. The format gives it no children; anything it holds is kept
+/// as ignored content of the node.
+fn walk_parameter(
+    element: &Element,
+    walk: &mut Walk,
+    ignored: &mut Vec<IgnoredElement>,
+) -> ParameterEntry {
     let attributes = attributes_of(element);
     let (value, warning) = read_level(&attributes, "val", 0);
     if let Some(message) = warning {
         walk.warning("invalid-level", message);
+    }
+    for child in element.children() {
+        if let Some(child) = child.as_element() {
+            ignored.push(ignored_element(&child, walk.options));
+        }
     }
     ParameterEntry {
         active_interactions: find_attr(&attributes, "idActiveInteractions").map(str::to_string),
@@ -369,7 +379,11 @@ fn walk_parameter(element: &Element, walk: &mut Walk) -> ParameterEntry {
 /// Walks one `<value>` element: one level of the expression-based update function. The format
 /// allows more than one expression per level; the model keeps them all, as the conditions of the
 /// one term the element defines.
-fn walk_value(element: &Element, walk: &mut Walk) -> Vec<ExpressionTerm> {
+fn walk_value(
+    element: &Element,
+    walk: &mut Walk,
+    ignored: &mut Vec<IgnoredElement>,
+) -> Vec<ExpressionTerm> {
     let attributes = attributes_of(element);
     let (level, warning) = read_level(&attributes, "val", 0);
     if let Some(message) = warning {
@@ -381,6 +395,9 @@ fn walk_value(element: &Element, walk: &mut Walk) -> Vec<ExpressionTerm> {
             continue;
         };
         if child.local_name() != "exp" {
+            // The format gives `<value>` only `<exp>` children; anything else is kept as
+            // ignored content of the node.
+            ignored.push(ignored_element(&child, walk.options));
             continue;
         }
         let child_attributes = attributes_of(&child);
@@ -513,13 +530,29 @@ fn read_effects(effects: &str, walk: &mut Walk) -> Vec<EdgeEffect> {
     result
 }
 
-/// Walks one `<nodestyle>` or `<edgestyle>` element.
-fn walk_style(element: &Element) -> Style {
+/// Walks one `<nodestyle>` or `<edgestyle>` element. The format gives them no children; anything
+/// else they hold is reported (the document itself is kept as bytes, so nothing is lost).
+fn walk_style(element: &Element, walk: &mut Walk) -> Style {
     let attributes = attributes_of(element);
-    Style {
+    let style = Style {
         name: find_attr(&attributes, "name").map(str::to_string),
         attributes,
+    };
+    for child in element.children() {
+        if let Some(child) = child.as_element() {
+            walk.warning(
+                "unexpected-element",
+                format!(
+                    "a `<{}>` element of `{}` holds an unexpected `<{}>` element; the style keeps \
+                     its attributes and the document keeps the element as bytes",
+                    element.local_name(),
+                    walk.entry_name,
+                    child.local_name()
+                ),
+            );
+        }
     }
+    style
 }
 
 /// Walks one `<annotation>` element: its links and its comment.
