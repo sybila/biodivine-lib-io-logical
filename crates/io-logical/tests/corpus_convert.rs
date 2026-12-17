@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use biodivine_lib_io_aeon::AeonModel;
 use biodivine_lib_io_bnet::BnetModel;
 use biodivine_lib_io_booleannet::BooleannetModel;
-use biodivine_lib_io_logical::{ConversionOptions, aeon, bnet, booleannet};
+use biodivine_lib_io_logical::{ConversionOptions, ModelFormat, aeon, bnet, booleannet};
 use common::functions_equal;
 
 /// What the run found, one entry per model.
@@ -309,4 +309,53 @@ fn corpus_round_trips_preserve_every_update_function() {
         bnet_short.iter().all(|id| matches!(*id, "039" | "094")),
         "the only .bnet models that may differ from .aeon are the two known ones, got {bnet_short:?}"
     );
+}
+
+/// The corpus files are recognised from their content alone, whatever the extension says: every
+/// `model.aeon`, `model.bnet` and `model.booleannet.txt` is detected correctly when the path has
+/// a wrong extension or none at all (defect D21: the format must not be picked from the extension
+/// alone).
+#[test]
+fn corpus_detection_from_content() {
+    let corpus = match std::env::var("BIODIVINE_CORPUS") {
+        Ok(value) => PathBuf::from(value),
+        Err(_) => {
+            eprintln!("BIODIVINE_CORPUS is not set; skipping the corpus detection test");
+            return;
+        }
+    };
+    let dirs = model_dirs(&corpus);
+    assert!(!dirs.is_empty(), "the corpus holds no models");
+
+    // A path whose extension names no format, and no path at all.
+    let wrong = Path::new("model.mystery");
+    let mut checked = 0;
+    for dir in &dirs {
+        for (file, expected) in [
+            ("model.aeon", ModelFormat::Aeon),
+            ("model.bnet", ModelFormat::Bnet),
+            ("model.booleannet.txt", ModelFormat::Booleannet),
+        ] {
+            let path = dir.join(file);
+            if !path.is_file() {
+                continue;
+            }
+            let text = read(&path);
+            assert_eq!(
+                ModelFormat::detect(Some(wrong), &text),
+                Some(expected),
+                "{}: content detection with a wrong extension",
+                path.display()
+            );
+            assert_eq!(
+                ModelFormat::detect(None, &text),
+                Some(expected),
+                "{}: content detection with no extension",
+                path.display()
+            );
+            checked += 1;
+        }
+    }
+    eprintln!("corpus detection: {checked} files recognised from content alone");
+    assert!(checked >= 3, "expected at least the three formats, checked {checked}");
 }
