@@ -7,15 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
-# The GINsim archive holds XML documents, so this crate will use `biodivine-lib-xml-dom`. The
-# dependency is not declared yet: the XML DOM crate pulls in dependencies (`parking_lot`,
-# `quick-xml`, `cancel-this` 0.6) that are not resolvable in the offline build environment, and a
-# workspace member may not carry an unresolvable dependency even behind an inactive feature. When
-# they are available, add:
-#
-#     biodivine-lib-xml-dom = { path = "../../../biodivine-lib-xml-dom" }  # release: switch to a version
-#
-# and make the workspace resolve every copy of the XML DOM library to that one path (see the
-# `[patch.crates-io]` section of the workspace manifest).
 [lints]
 workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core" }
+thiserror = "2"
+# A GINsim archive is a zip container; `zip` reads it. It builds on the minimum supported Rust
+# version (its own `rust-version` is below 1.95), so no version is pinned beyond the fetched one.
+zip = "9.9.0"
+# The XML documents inside the archive are read with the workspace's XML DOM library. The
+# workspace `[patch.crates-io]` resolves every copy of it to this one checkout (see the root
+# `Cargo.toml`).
+# release: switch to a version
+biodivine-lib-xml-dom = { path = "../../../biodivine-lib-xml-dom" }
+
