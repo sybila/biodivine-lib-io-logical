@@ -87,8 +87,7 @@ use crate::sheets::{
 /// - `invalid-operator`, `invalid-comparison`, `invalid-literal`, `function-call`,
 ///   `unexpected-character`, `unexpected-token`, `unexpected-end-of-input`,
 ///   `expected-closing-parenthesis`, `invalid-quoted-name`, `nesting-too-deep` — a rule that
-///   does not follow the grammar of the format; the crate documentation describes the grammar;
-/// - `invalid-level` — a level outside the range of the machine (a hand-built model).
+///   does not follow the grammar of the format; the crate documentation describes the grammar.
 ///
 /// Warnings, with the content kept in the model:
 ///
