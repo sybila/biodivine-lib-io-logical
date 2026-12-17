@@ -6,8 +6,19 @@
 //! chain of a hundred thousand operators, so the whole run happens on a thread with a large
 //! stack. The converters themselves are iterative and need no such thread.
 //!
+//! # Run it in release mode
+//!
+//! A few corpus models are Booleanised models of several megabytes, and comparing their update
+//! functions as BDDs is heavy: in a debug build the run takes tens of minutes, in release about
+//! two. Run it with
+//!
+//! ```text
+//! BIODIVINE_CORPUS=/path/to/corpus cargo test -p biodivine-lib-io-logical --release \
+//!     --test corpus_convert -- --nocapture
+//! ```
+//!
 //! This test needs all three Boolean format converters, so it compiles to nothing when any of
-//! their features is off.
+//! their features is off, and it self-skips when BIODIVINE_CORPUS is unset.
 
 #![cfg(all(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 
