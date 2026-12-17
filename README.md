@@ -25,8 +25,12 @@ or dropped.
 
 ## Status
 
-**All crates are placeholders.** They compile and document their format, but no format logic is
-implemented yet; the crates are filled in one format at a time.
+The crates are filled in one format at a time. Implemented: the shared foundation
+(`io-core`: diagnostics, spans, the expression layer), the semantic model and the conversions
+(`io-logical`: `.aeon`, `.bnet`, BooleanNet, SBML-qual, and the multi-valued-to-Boolean encoding),
+and the format crates `.aeon` (`io-aeon`), `.bnet` (`io-bnet`), BooleanNet (`io-booleannet`) and
+TabularQual (`io-tabular-qual`, CSV form; the `xlsx` feature is next). Still placeholders: GINsim
+(`io-ginsim`), MaBoSS (`io-maboss`) and the Python layer.
 
 ## Building
 
