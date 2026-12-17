@@ -174,7 +174,8 @@ refused by us with a diagnostic and silently misread by the reference.
 **Observation.** Python's `csv` module refuses fields above 131072 bytes by default, and
 the reference does not raise the limit, so the reference's CSV reader fails with
 `field larger than field limit (131072)` on six corpus models (079, 248, 253, 254, 255,
-261 — their rules reach 395468 characters). Our CSV form has no such limit.
+261 — their longest rules measure 395454, 1302345, 681761, 308556, 308556 and 251857
+characters; the largest is model 248's 1302345). Our CSV form has no such limit.
 
 **Deciding source.** Neither specification nor the reference's own code states the limit;
 it is an artifact of the Python standard library the reference happens to use. It is a
@@ -191,8 +192,13 @@ reference is this entry.
 models whose rules exceed that (079, 146, 159, 248, 251, 253, 254, 255, 256, 261, 263,
 285), the reference's workbook writer truncates every such rule to its first 32767
 characters — silently: openpyxl does the truncation (`openpyxl/cell/cell.py`,
-`value = value[:32767]`), and the reference defines a check for it
-(`spreadsheet_writer.py::check_xlsx_rule_overflow`) that no code path ever calls. A
+`value = value[:32767]`). The reference defines a check for the overflow
+(`spreadsheet_writer.py::check_xlsx_rule_overflow`) and calls it on one path only: the
+SBML→spreadsheet conversion (`convert_sbml_to_spreadsheet.py`) refuses to write a
+workbook when rules overflow and falls back to CSV files instead, with a warning — so
+that direction avoids truncation. The spreadsheet→workbook write path the comparison uses
+(`write_spreadsheet`, reached from the harness's `write-xlsx`) never calls the check and
+truncates silently. A
 truncated rule is cut in half; its parentheses no longer balance; the workbook cannot be
 read back at all. This crate's workbook writer refuses such a rule with an error
 (`String exceeds Excel's limit of 32,767 characters.`) instead of writing a broken file,

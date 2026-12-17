@@ -21,8 +21,9 @@ Commands:
 
     reference_spreadsheet.py check-overflow <csv-directory>
         Read the CSV set and print one `OVERFLOW` line per rule longer than Excel's cell
-        limit, using the reference's own `check_xlsx_rule_overflow` (which the reference
-        never calls: its writer truncates such cells silently, see the crate's
+        limit, using the reference's own `check_xlsx_rule_overflow` (the reference calls it
+        only on its SBML->spreadsheet path, where it falls back to CSV; its
+        spreadsheet->workbook writer truncates such cells silently, see the crate's
         `docs/tabular-qual-differences.md`).
 
     reference_spreadsheet.py write-xlsx-from-xlsx <in.xlsx> <out.xlsx>
