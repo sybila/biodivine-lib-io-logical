@@ -689,3 +689,53 @@ fn unattachable_regulations_and_metadata_are_reported() {
     );
     assert!(codes.contains(&"threshold-dropped".to_owned()), "{codes:?}");
 }
+
+/// One transition with several outputs: the specification says the referenced species share the
+/// same regulators and the same logical rule, and every output species gets the transition's
+/// terms.
+#[test]
+fn several_outputs_of_one_transition_share_the_rule() {
+    let document = document(
+        r#"
+  <listOfCompartments><compartment id="cell" constant="true"/></listOfCompartments>
+  <qual:listOfQualitativeSpecies>
+    <qual:qualitativeSpecies qual:id="a" qual:compartment="cell" qual:maxLevel="1"
+                             qual:constant="false"/>
+    <qual:qualitativeSpecies qual:id="b" qual:compartment="cell" qual:maxLevel="1"
+                             qual:constant="false"/>
+    <qual:qualitativeSpecies qual:id="c" qual:compartment="cell" qual:maxLevel="1"
+                             qual:constant="false"/>
+  </qual:listOfQualitativeSpecies>
+  <qual:listOfTransitions>
+    <qual:transition>
+      <qual:listOfInputs>
+        <qual:input qual:qualitativeSpecies="a" qual:transitionEffect="none"/>
+      </qual:listOfInputs>
+      <qual:listOfOutputs>
+        <qual:output qual:qualitativeSpecies="b" qual:transitionEffect="assignmentLevel"/>
+        <qual:output qual:qualitativeSpecies="c" qual:transitionEffect="assignmentLevel"/>
+      </qual:listOfOutputs>
+      <qual:listOfFunctionTerms>
+        <qual:defaultTerm qual:resultLevel="0"/>
+        <qual:functionTerm qual:resultLevel="1">
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply><geq/><ci>a</ci><cn type="integer">1</cn></apply>
+          </math>
+        </qual:functionTerm>
+      </qual:listOfFunctionTerms>
+    </qual:transition>
+  </qual:listOfTransitions>"#,
+    );
+    let conversion = sbml::to_logical(&document).expect("reads");
+    for name in ["b", "c"] {
+        let variable = conversion
+            .value()
+            .find_variable(&VariableName::new(name).unwrap())
+            .expect("the species");
+        let terms = variable.update_function().terms().expect("the terms");
+        assert_eq!(terms.len(), 1, "`{name}` carries the shared rule");
+        assert_eq!(terms[0].level(), Level::new(1));
+    }
+    // Both outputs regulate-referenced: the input `a` is one regulation of each.
+    assert_eq!(conversion.value().regulations().len(), 2);
+}
