@@ -26,7 +26,14 @@
 //!
 //! Report entries and errors produced here, in kebab-case:
 //!
-//! - `multi-level-variable` — a level above `1`, which a Boolean format cannot express (an error).
+//! - `multi-level-variable` — a level above `1`, which a Boolean format cannot express (an
+//!   error), unless the options allow a dynamics change, which applies the multi-valued-to-
+//!   Boolean encoding instead.
+//! - `boolean-encoding` — a multi-valued variable replaced by one Boolean variable per level,
+//!   under [`Dynamics::Allow`](crate::Dynamics::Allow); the encoding moves one level at a time
+//!   (a report entry).
+//! - `regulation-dropped` — a regulation dropped because the Boolean encoding replaced its
+//!   endpoints with Boolean bits (a report entry).
 //! - `update-function-missing` — a variable the model leaves without an update function while
 //!   something regulates it; BooleanNet needs one rule per variable (an error).
 //! - `undefined-constant` — `Random` inside a function, which has no Boolean value (an error).
@@ -384,9 +391,14 @@ pub fn to_logical(
 /// Writes a common model as a BooleanNet model.
 ///
 /// Every variable gets a rule, so an input that nothing references is still written, as the
-/// identity `x* = x` (defect D10). An initial level becomes an initial-value statement. The model
-/// must be Boolean: a level above `1` is the error `multi-level-variable`. Names the format cannot
-/// write are refused unless the options allow renaming.
+/// identity `x* = x` (defect D10). An initial level becomes an initial-value statement. A level
+/// above `1` is the error `multi-level-variable` — unless the options ask for a change of
+/// dynamics with [`Dynamics::Allow`](crate::Dynamics::Allow), which applies the
+/// multi-valued-to-Boolean encoding: every multi-valued variable becomes one Boolean variable
+/// per level, whose joint state moves the variable **one level at a time** (see
+/// [`LogicalModel::boolean_encoding`](crate::LogicalModel::boolean_encoding)); the report says
+/// so, per encoded variable. Names the format cannot write are refused unless the options allow
+/// renaming.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
@@ -410,10 +422,19 @@ pub fn from_logical(
     let mut report: Vec<ReportEntry> = Vec::new();
     let mut errors: Vec<ReportEntry> = Vec::new();
 
+    // A multi-valued model is not Boolean: under Dynamics::Allow the multi-valued-to-Boolean
+    // encoding replaces each multi-valued variable with its bits (reported, one level at a
+    // time); under the default Dynamics::Forbid every multi-valued variable is the error
+    // multi-level-variable.
+    let (boolean_model, encoding_report, encoding_errors) =
+        crate::encoding::booleanize(model, options.dynamics(), multi_level);
+    report.extend(encoding_report);
+    errors.extend(encoding_errors);
+
     // Names the format cannot express: rewrite injectively, or refuse.
     let working = match options.renaming() {
         Renaming::Refuse => {
-            for variable in model.variables() {
+            for variable in boolean_model.variables() {
                 if !is_valid_name(variable.identifier().as_str()) {
                     errors.push(ReportEntry::new(
                         "invalid-name",
@@ -426,41 +447,19 @@ pub fn from_logical(
                     ));
                 }
             }
-            model.clone()
+            boolean_model.clone()
         }
-        Renaming::Allow => match model.rename_invalid_names(is_valid_name, propose_name) {
+        Renaming::Allow => match boolean_model.rename_invalid_names(is_valid_name, propose_name) {
             Ok(rewriting) => {
                 report.extend(rewriting.report().entries().iter().cloned());
                 rewriting.model().clone()
             }
             Err(error) => {
                 errors.push(ReportEntry::new("invalid-name", None, error.to_string()));
-                model.clone()
+                boolean_model.clone()
             }
         },
     };
-
-    // A Boolean format cannot express a level above 1.
-    for variable in working.variables() {
-        if variable.max_level() > Level::new(1) {
-            errors.push(multi_level(variable.identifier()));
-            continue;
-        }
-        if let UpdateFunction::Specified {
-            terms,
-            default_level,
-        } = variable.update_function()
-        {
-            if *default_level > Level::new(1) {
-                errors.push(multi_level(variable.identifier()));
-            }
-            for term in terms {
-                if term.level() > Level::new(1) {
-                    errors.push(multi_level(variable.identifier()));
-                }
-            }
-        }
-    }
     if !errors.is_empty() {
         return Err(ConversionError::new(errors).expect("errors are not empty"));
     }

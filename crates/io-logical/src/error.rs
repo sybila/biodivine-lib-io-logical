@@ -154,10 +154,10 @@ impl std::error::Error for RenamingError {}
 /// The format converters of this crate produce these errors with the codes listed in the crate
 /// documentation — `multi-level-variable` for a level a Boolean format cannot hold,
 /// `probabilistic-model` and `repeated-target` for a probabilistic `.bnet`, and so on. A
-/// multi-level model is refused even when [`ConversionOptions::dynamics`](crate::ConversionOptions::dynamics)
-/// asks to allow a change
-/// of dynamics, because the multi-valued-to-Boolean encoding that would make it expressible is not
-/// implemented yet; that option is the hook the encoding will use when it lands.
+/// multi-level model is refused with `multi-level-variable` under the default
+/// [`ConversionOptions::dynamics`](crate::ConversionOptions::dynamics); with
+/// [`Dynamics::Allow`](crate::Dynamics::Allow) the conversion instead applies the
+/// multi-valued-to-Boolean encoding and reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversionError {
     entries: Vec<ReportEntry>,

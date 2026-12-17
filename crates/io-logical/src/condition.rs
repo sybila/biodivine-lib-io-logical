@@ -222,6 +222,46 @@ impl Condition {
 
         built.swap_remove(0)
     }
+
+    /// Replaces every comparison for which `expand` returns `Some`, rebuilding the tree over an
+    /// explicit stack, so a deep tree stays safe (crate-internal). The replacement may be any
+    /// condition; comparisons it returns are not expanded again.
+    pub(crate) fn encode_comparisons(
+        &self,
+        expand: &mut impl FnMut(&VariableName, ComparisonOperator, Level) -> Option<Condition>,
+    ) -> Condition {
+        let (nodes, child_ranges) = collect_nodes(self);
+        let mut built: Vec<Condition> = (0..nodes.len()).map(|_| Condition::True).collect();
+        for i in (0..nodes.len()).rev() {
+            let (start, count) = child_ranges[i];
+            let new_node = match nodes[i] {
+                Condition::True => Condition::True,
+                Condition::False => Condition::False,
+                Condition::Comparison {
+                    variable,
+                    operator,
+                    level,
+                } => expand(variable, *operator, *level).unwrap_or_else(|| Condition::Comparison {
+                    variable: variable.clone(),
+                    operator: *operator,
+                    level: *level,
+                }),
+                Condition::And(_) => Condition::And(take_children(&mut built, start, count)),
+                Condition::Or(_) => Condition::Or(take_children(&mut built, start, count)),
+                Condition::Not(_) => {
+                    let child = std::mem::replace(&mut built[start], Condition::True);
+                    Condition::Not(Box::new(child))
+                }
+                Condition::Call { function, .. } => Condition::Call {
+                    function: function.clone(),
+                    arguments: take_children(&mut built, start, count),
+                },
+            };
+            built[i] = new_node;
+        }
+
+        built.swap_remove(0)
+    }
 }
 
 /// Collects the nodes of a tree in breadth-first order together with, for each node, the range

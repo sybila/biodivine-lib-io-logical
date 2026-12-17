@@ -27,7 +27,13 @@
 //! Report entries and errors produced here, in kebab-case:
 //!
 //! - `multi-level-variable` — a variable, term level, default level or comparison level that a
-//!   Boolean format cannot express (an error: it would change the dynamics).
+//!   Boolean format cannot express (an error: it would change the dynamics), unless the options
+//!   allow a dynamics change, which applies the multi-valued-to-Boolean encoding instead.
+//! - `boolean-encoding` — a multi-valued variable replaced by one Boolean variable per level,
+//!   under [`Dynamics::Allow`](crate::Dynamics::Allow); the encoding moves one level at a time
+//!   (a report entry).
+//! - `regulation-dropped` — a regulation dropped because the Boolean encoding replaced its
+//!   endpoints with Boolean bits (a report entry).
 //! - `comparison-not-boolean` — a comparison whose truth is not a Boolean function of the
 //!   variable (an error).
 //! - `call-not-expressible` — an uninterpreted function call the target format has no place for
@@ -461,12 +467,17 @@ fn selects_level_one(terms: &[Term], default_level: Level) -> Condition {
 
 /// Writes a common model as an `.aeon` model.
 ///
-/// The model must be Boolean: a variable, term, default or comparison level above `1` is the
-/// error [`multi-level-variable`](crate), because a Boolean format cannot express it. Names the
-/// format cannot write are refused unless the options allow renaming, which rewrites them
-/// injectively and reports the mapping. Inputs are written the way the format intends: an input
-/// that regulates something through its regulation line, and an input nothing else mentions with
-/// the identity function (reported), since the format has no other place for it.
+/// A variable, term, default or comparison level above `1` is the error
+/// [`multi-level-variable`](crate), because a Boolean format cannot express it — unless the
+/// options ask for a change of dynamics with [`Dynamics::Allow`](crate::Dynamics::Allow), which
+/// applies the multi-valued-to-Boolean encoding: every multi-valued variable becomes one Boolean
+/// variable per level, whose joint state moves the variable **one level at a time** (see
+/// [`LogicalModel::boolean_encoding`](crate::LogicalModel::boolean_encoding)); the report says
+/// so, per encoded variable. Names the format cannot write are refused unless the options allow
+/// renaming, which rewrites them injectively and reports the mapping. Inputs are written the way
+/// the format intends: an input that regulates something through its regulation line, and an
+/// input nothing else mentions with the identity function (reported), since the format has no
+/// other place for it.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
@@ -497,10 +508,19 @@ pub fn from_logical(
     let mut report: Vec<ReportEntry> = Vec::new();
     let mut errors: Vec<ReportEntry> = Vec::new();
 
+    // A multi-valued model is not Boolean: under Dynamics::Allow the multi-valued-to-Boolean
+    // encoding replaces each multi-valued variable with its bits (reported, one level at a
+    // time); under the default Dynamics::Forbid every multi-valued variable is the error
+    // multi-level-variable.
+    let (boolean_model, encoding_report, encoding_errors) =
+        crate::encoding::booleanize(model, options.dynamics(), multi_level);
+    report.extend(encoding_report);
+    errors.extend(encoding_errors);
+
     // Names the format cannot express: rewrite injectively, or refuse.
     let working = match options.renaming() {
         Renaming::Refuse => {
-            for variable in model.variables() {
+            for variable in boolean_model.variables() {
                 if !is_valid_name(variable.identifier().as_str()) {
                     errors.push(ReportEntry::new(
                         "invalid-name",
@@ -513,41 +533,19 @@ pub fn from_logical(
                     ));
                 }
             }
-            model.clone()
+            boolean_model.clone()
         }
-        Renaming::Allow => match model.rename_invalid_names(is_valid_name, propose_name) {
+        Renaming::Allow => match boolean_model.rename_invalid_names(is_valid_name, propose_name) {
             Ok(rewriting) => {
                 report.extend(rewriting.report().entries().iter().cloned());
                 rewriting.model().clone()
             }
             Err(error) => {
                 errors.push(ReportEntry::new("invalid-name", None, error.to_string()));
-                model.clone()
+                boolean_model.clone()
             }
         },
     };
-
-    // A Boolean format cannot express a level above 1.
-    for variable in working.variables() {
-        if variable.max_level() > Level::new(1) {
-            errors.push(multi_level(variable.identifier()));
-            continue;
-        }
-        if let UpdateFunction::Specified {
-            terms,
-            default_level,
-        } = variable.update_function()
-        {
-            if *default_level > Level::new(1) {
-                errors.push(multi_level(variable.identifier()));
-            }
-            for term in terms {
-                if term.level() > Level::new(1) {
-                    errors.push(multi_level(variable.identifier()));
-                }
-            }
-        }
-    }
     if !errors.is_empty() {
         return Err(ConversionError::new(errors).expect("errors are not empty"));
     }

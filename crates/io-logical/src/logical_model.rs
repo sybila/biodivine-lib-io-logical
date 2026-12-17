@@ -86,6 +86,12 @@ impl LogicalModel {
         &mut self.variables
     }
 
+    /// Adds several variables at the end, keeping their order. Crate-internal: the Boolean
+    /// encoding builds its result this way, with names it has already checked to be unique.
+    pub(crate) fn push_variables(&mut self, variables: impl IntoIterator<Item = Variable>) {
+        self.variables.extend(variables);
+    }
+
     /// Mutable access to the regulations, keeping their order. Crate-internal: the name
     /// rewriting uses it.
     pub(crate) fn regulations_mut(&mut self) -> &mut [Regulation] {

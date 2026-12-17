@@ -74,8 +74,13 @@
 //! Shared by the three Boolean formats:
 //!
 //! - `multi-level-variable` *(error)* — a variable, term, default or comparison level above `1`,
-//!   which a Boolean format cannot express. The multi-valued-to-Boolean encoding that will lift
-//!   this is a separate piece of work; until it lands the conversion is refused.
+//!   which a Boolean format cannot express. A multi-valued model is refused with this error
+//!   unless the options allow a change of dynamics, which applies the multi-valued-to-Boolean
+//!   encoding described below.
+//! - `boolean-encoding` *(entry)* — a multi-valued variable replaced by one Boolean variable per
+//!   level under [`Dynamics::Allow`]; the encoding moves one level at a time.
+//! - `regulation-dropped` *(entry)* — a regulation dropped because the Boolean encoding replaced
+//!   its endpoints with Boolean bits.
 //! - `comparison-not-boolean` *(error)* — an operator or comparison the common condition cannot
 //!   hold without changing the meaning.
 //! - `update-function-missing` *(error)* — a variable the model leaves without an update function
@@ -129,6 +134,19 @@
 //! identity function in `.bnet` and BooleanNet (their own way of saying a level never changes) and
 //! in `.aeon` only when nothing else mentions it, which is reported.
 //!
+//! # The multi-valued-to-Boolean encoding
+//!
+//! A Boolean format holds the levels `0` and `1` and nothing else.
+//! [`LogicalModel::boolean_encoding`] turns a multi-valued model into a Boolean one: variable
+//! `x` with maximum level `m` becomes the Boolean variables `x_b1` to `x_bm`, a state's value
+//! of `x` is its highest active bit, `x >= k` becomes `x_bk | ... | x_bm`, and bit `k` updates
+//! to `(t_k & x_b(k-1)) | x_b(k+1)` — with `t_k` the condition under which the update function
+//! of `x` selects a level of at least `k`, computed over the terms masked by the negation of
+//! every earlier term. The encoding **moves one level at a time**: from a valid state it walks
+//! the variable toward the selected level one step per step, and the valid states are the unary
+//! ones (all bits below the highest active bit set). The three Boolean converters apply it when
+//! the options allow a change of dynamics, and report it per encoded variable.
+//!
 //! # Validation and term disjointness
 //!
 //! [`LogicalModel::validate`] reports the problems a model can have that its constructors do not
@@ -167,8 +185,7 @@
 //! Reading and writing file formats lives in the format modules of this crate and in the format
 //! crates of the workspace; the semantic model here knows no file format. Validation and
 //! disjointness are steps of their own, called when they are needed; the model's constructors
-//! only guard an invariant an edit can break. The multi-valued-to-Boolean encoding is not here
-//! yet; a multi-level model is refused with `multi-level-variable` until it is.
+//! only guard an invariant an edit can break.
 #![deny(missing_docs)]
 
 mod analysis;
@@ -176,6 +193,7 @@ mod annotations;
 mod condition;
 mod conversion;
 mod disjoint;
+mod encoding;
 mod error;
 mod format;
 mod logical_model;
