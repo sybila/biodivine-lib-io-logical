@@ -27,7 +27,8 @@ or dropped.
 
 The crates are filled in one format at a time. Implemented: the shared foundation
 (`io-core`: diagnostics, spans, the expression layer), the semantic model and the conversions
-(`io-logical`: `.aeon`, `.bnet`, BooleanNet, SBML-qual, and the multi-valued-to-Boolean encoding),
+(`io-logical`: `.aeon`, `.bnet`, BooleanNet, SBML-qual, TabularQual — including the RDF
+annotation mapping between the common model and SBML — and the multi-valued-to-Boolean encoding),
 and the format crates `.aeon` (`io-aeon`), `.bnet` (`io-bnet`), BooleanNet (`io-booleannet`) and
 TabularQual (`io-tabular-qual`, CSV form and, under its `xlsx` feature, the XLSX workbook form).
 Still placeholders: GINsim

@@ -98,8 +98,9 @@
 //!   common model has no place for.
 //! - `unknown-content-dropped` *(entry)* — unknown sheets, columns and fields, which the written
 //!   model does not hold.
-//! - `transition-id-dropped` *(entry)* — the `Transitions_ID` of a rule, which the common model
-//!   has no place for.
+//! - `transition-id-dropped` *(entry)* — the `Transitions_ID` and `Name` of a rule, which the
+//!   common model has no place for. The annotations and notes of a rule are not dropped: they
+//!   join the annotations of the variable the rule targets.
 //! - `model-identity-dropped` *(entry)* — the `Model_ID` and `Name` of the Model sheet.
 //! - `model-version-dropped` *(entry)* — the `Version` of the Model sheet.
 //! - `operator-expanded` *(entry)* — `^` or `!=` expanded into the Boolean structure they mean.
@@ -756,15 +757,23 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
             if failed {
                 continue;
             }
-            // The ids of the rows of this target, which the common model has no place for.
-            let ids: Vec<String> = sheet
+            // The ids and names of the rows of this target, which the common model has no
+            // place for.
+            let mut metadata: Vec<String> = Vec::new();
+            for row in sheet
                 .entries()
                 .iter()
                 .filter(|row| row.target() == function.target())
-                .filter_map(|row| row.id().map(str::to_owned))
-                .collect();
-            if !ids.is_empty() {
-                transition_ids.push((target.as_str().to_owned(), ids));
+            {
+                if let Some(id) = row.id() {
+                    metadata.push(format!("id `{id}`"));
+                }
+                if let Some(name) = row.name() {
+                    metadata.push(format!("name `{name}`"));
+                }
+            }
+            if !metadata.is_empty() {
+                transition_ids.push((target.as_str().to_owned(), metadata));
             }
             let update = UpdateFunction::Specified {
                 terms,
@@ -779,10 +788,31 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
                         function.target()
                     ),
                 ));
+                continue;
+            }
+            // The annotations and notes of the rows join the annotations of the variable they
+            // target, the way the SBML converter collects the notes of a transition into its
+            // outputs: the placement changes, nothing is lost.
+            if let Some(variable) = logical.find_variable_mut(&target) {
+                let mut annotations = variable.annotations().clone();
+                for row in sheet
+                    .entries()
+                    .iter()
+                    .filter(|row| row.target() == function.target())
+                {
+                    for pair in row.annotations() {
+                        annotations
+                            .add_qualifier(Annotation::new(pair.relation(), pair.identifier()));
+                    }
+                    for note in row.notes() {
+                        annotations.add_note(note.clone());
+                    }
+                }
+                variable.set_annotations(annotations);
             }
         }
     }
-    for (target, ids) in &transition_ids {
+    for (target, metadata) in &transition_ids {
         let Ok(name) = VariableName::new(target.clone()) else {
             continue;
         };
@@ -790,9 +820,9 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
             "transition-id-dropped",
             Some(name),
             format!(
-                "the rows of `{target}` carry the transition ids {}; the common model has no \
-                 place for them",
-                ids.join(", ")
+                "the rows of `{target}` carry the transition metadata {}; the common model has \
+                 no place for it",
+                metadata.join(", ")
             ),
         ));
     }
@@ -832,8 +862,9 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
             if endpoints.len() != 2 {
                 continue;
             }
-            let (source, _) = endpoints[0].clone();
-            let (target, interaction) = endpoints[1].clone();
+            // The endpoints were collected in the order target, source.
+            let (target, interaction) = endpoints[0].clone();
+            let (source, _) = endpoints[1].clone();
             let sign = match interaction.sign() {
                 None => Sign::Unknown,
                 Some(text) => match text.parse::<SheetSign>() {

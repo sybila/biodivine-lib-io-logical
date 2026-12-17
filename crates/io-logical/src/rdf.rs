@@ -137,6 +137,7 @@ fn strip_scheme<'a>(text: &'a str, scheme: &str) -> Option<&'a str> {
 mod xml_side {
     use super::{NS_BQBIOL, NS_BQMODEL, NS_DC, NS_DCTERMS, NS_RDF, NS_VCARD, resource_to_compact};
     use crate::annotations::Person;
+    use biodivine_lib_sbml::NS_SBML_CORE;
     use biodivine_lib_sbml::xml::{Document, XmlElement};
     use biodivine_lib_xml_dom::{Namespace, QualifiedName};
 
@@ -207,7 +208,9 @@ mod xml_side {
         date_element(document, &mut description, "created", created);
         date_element(document, &mut description, "modified", modified);
 
-        let annotation = XmlElement::new_qualified(document.clone(), "annotation", ("", ""));
+        // The annotation element lives in the core namespace of the document, the way every
+        // other element of an SBML document does.
+        let annotation = XmlElement::new_qualified(document.clone(), "annotation", NS_SBML_CORE);
         annotation.element().append_child(rdf.element().node());
         annotation
     }

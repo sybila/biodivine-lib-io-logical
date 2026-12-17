@@ -5,12 +5,14 @@
 //! # What the model is
 //!
 //! A [`LogicalModel`] is an ordered list of [`Variable`]s and an ordered list of
-//! [`Regulation`]s between them. It is multi-valued and never assumes Boolean models: every
-//! variable has levels `0..=max_level`, and its [`UpdateFunction`] is either unknown — an input
-//! when nothing regulates it, partially specified otherwise — or an ordered list of [`Term`]s
-//! and a default level, where the first term whose [`Condition`] holds wins. A condition is a
-//! Boolean expression over comparisons of variable levels, the two constants, and calls of
-//! uninterpreted functions, which only some formats have.
+//! [`Regulation`]s between them, with the [`Annotations`] of the model as a whole: its
+//! qualifier–resource pairs, notes, creators, contributors and dates. It is multi-valued and
+//! never assumes Boolean models: every variable has levels `0..=max_level`, and its
+//! [`UpdateFunction`] is either unknown — an input when nothing regulates it, partially
+//! specified otherwise — or an ordered list of [`Term`]s and a default level, where the first
+//! term whose [`Condition`] holds wins. A condition is a Boolean expression over comparisons of
+//! variable levels, the two constants, and calls of uninterpreted functions, which only some
+//! formats have. Every variable carries its own [`Annotations`].
 //!
 //! ```
 //! use biodivine_lib_io_logical::{
@@ -150,6 +152,36 @@
 //! - `annotation-namespace-normalized` *(entry)* — the annotations of a variable sit in the
 //!   `bqmodel` namespace; the common model holds the name of the qualifier, and a written
 //!   document carries them as biological (`bqbiol`) qualifiers.
+//!
+//! TabularQual only:
+//!
+//! - `unknown-species`, `invalid-rule`, `function-not-expressible`, `duplicate-variable`,
+//!   `invalid-name`, `unknown-variable` *(error)* — a rule, an interaction or a target names a
+//!   species the sheet does not declare; a rule tree outside the shapes of the format; a call of
+//!   an uninterpreted function, which the format has no syntax for; two species resolving to one
+//!   identifier; a species without an id and a name; a condition or regulation the written sheets
+//!   could not resolve.
+//! - `terms-not-ordered`, `default-level-not-expressible` *(error)* — the terms of an update
+//!   function are not ordered by descending level, which the format restores when it reads the
+//!   rows back; an update function whose default level is not `0`, which the format does not
+//!   have. Both are refused unless the dynamics options allow the rewrite, which sorts the rows
+//!   (`terms-reordered`) or appends a term at the default level with the constant condition `TRUE`
+//!   (`default-level-expressed-as-term`), in both cases reported.
+//! - `constant-species`, `compartment-dropped`, `species-type-dropped`, `comments-dropped`,
+//!   `unknown-content-dropped`, `transition-id-dropped`, `model-identity-dropped`,
+//!   `model-version-dropped` *(entry)* — content the common model has no place for. The
+//!   annotations and notes of a rule are not dropped: they join the annotations of the variable
+//!   the rule targets.
+//! - `operator-expanded` *(entry)* — `^` or `!=` expanded into the Boolean structure they mean.
+//! - `terms-made-disjoint` *(entry)* — the conditions of a variable's terms were conjoined with
+//!   the negations of the earlier terms they can hold with; the level every state selects is
+//!   unchanged.
+//! - `update-function-dropped`, `threshold-dropped`, `essentiality-dropped` *(entry)* — regulation
+//!   and update metadata the format has no column for.
+//! - `unknown-model-qualifier`, `annotation-field-ambiguous`, `invalid-sign` *(entry)* — a
+//!   model-level annotation whose qualifier has no field of the Model sheet; `isDerivedFrom`
+//!   annotations that the two `Origin_*` fields cannot keep apart; an interaction whose `Sign` is
+//!   outside the controlled vocabulary.
 //!
 //! # What a Boolean conversion does with what it cannot express
 //!

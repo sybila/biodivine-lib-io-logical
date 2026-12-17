@@ -58,6 +58,8 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bn
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features booleannet --all-targets -- -D warnings
 # The SBML converter on its own, for the same reason.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sbml --all-targets -- -D warnings
+# The TabularQual converter on its own, for the same reason.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features tabular-qual --all-targets -- -D warnings
 # The XLSX form of TabularQual on its own: it pulls the TabularQual crate with its `xlsx` feature.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features xlsx --all-targets -- -D warnings
 
@@ -89,6 +91,11 @@ run cargo test -p biodivine-lib-io-logical --no-default-features
 # comparison is available; the run repeats the other io-logical tests, which is cheap
 # compared with the corpus checks it exists for.
 run cargo test -p biodivine-lib-io-logical --features sbml --release
+# The TabularQual suites need the `tabular-qual` feature (and the annotation round trip needs
+# `sbml` as well): both are off by default, so both gates above compile `tests/tabular_qual_convert.rs`
+# to zero tests. This gate runs them together with the SBML suites; the run repeats the other
+# io-logical tests, which is cheap compared with the checks it exists for.
+run cargo test -p biodivine-lib-io-logical --features tabular-qual,sbml --release
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
