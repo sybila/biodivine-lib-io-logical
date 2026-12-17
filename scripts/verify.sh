@@ -96,6 +96,15 @@ run cargo test -p biodivine-lib-io-logical --features sbml --release
 # to zero tests. This gate runs them together with the SBML suites; the run repeats the other
 # io-logical tests, which is cheap compared with the checks it exists for.
 run cargo test -p biodivine-lib-io-logical --features tabular-qual,sbml --release
+# The comparison with the reference implementation of TabularQual (the suite above does not
+# enable the `xlsx` feature the comparison needs). Like the reference suite of the format
+# crate it skips with a printed message when no interpreter imports `tabularqual`, and
+# `TABULARQUAL_REQUIRE=1` turns that skip into a failure; the corpus suite runs when
+# `BIODIVINE_CORPUS` is set (as in `BIODIVINE_CORPUS=... make verify`) and skips with a
+# printed message when it is not. In release: the reference's reader is slow on the corpus's
+# deepest models, and the comparison walks deep condition trees, which the test runs on a
+# thread with a large stack.
+run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features tabular-qual,xlsx --release --test tabular_qual_reference
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then

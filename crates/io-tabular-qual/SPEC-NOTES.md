@@ -245,8 +245,14 @@ resolves by name.
   keeps its space. **This crate follows the specification**: unquoted `A B` is an error, and a
   quoted name keeps its interior spaces exactly (regression test `t3`); see
   `/sandbox/notes/decisions.md`.
-- **T1 — overlapping terms** (recorded for G4.4): the reference writes overlapping rules to SBML
-  unchanged, which violates the SBML-qual specification; this workspace exports disjoint terms.
+- **T1 — overlapping terms**: the reference writes overlapping rules to SBML
+  unchanged, which violates the SBML-qual specification (section 3.6.6: "There must be no
+  conflicting terms: whenever multiple function terms apply (are true), their resultLevel
+  must be the same."); this workspace exports disjoint terms. The full comparison against
+  the reference implementation — every observed difference, its deciding source, and the
+  two size limits the reference imposes on rule cells (the 131072-byte CSV field limit of
+  its reader, and Excel's 32767-character cell limit that its writer truncates silently) —
+  is `docs/tabular-qual-differences.md` of this crate.
 ## 10. The XLSX workbook form
 
 The specification is file-format independent (§2: "Implementations may use spreadsheet-based

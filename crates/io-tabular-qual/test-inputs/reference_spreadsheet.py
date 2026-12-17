@@ -19,6 +19,28 @@ Commands:
     reference_spreadsheet.py write-xlsx <csv-directory> <out.xlsx>
         Read the CSV set and write it as a workbook with the reference writer.
 
+    reference_spreadsheet.py check-overflow <csv-directory>
+        Read the CSV set and print one `OVERFLOW` line per rule longer than Excel's cell
+        limit, using the reference's own `check_xlsx_rule_overflow` (which the reference
+        never calls: its writer truncates such cells silently, see the crate's
+        `docs/tabular-qual-differences.md`).
+
+    reference_spreadsheet.py write-xlsx-from-xlsx <in.xlsx> <out.xlsx>
+        Read a workbook with the reference and write it back with the reference writer.
+
+    reference_spreadsheet.py check-truncation <csv-directory> <out.xlsx>
+        Compare the rule cells of a reference-written workbook with the rules of the CSV
+        set it was written from, reading the cells with openpyxl directly: the reference's
+        own reader refuses the truncated rules, which is the point of the check. Prints
+        one `TRUNCATED` line per CSV rule above Excel's cell limit, with the CSV length,
+        the cell length and whether the cell is the first 32767 characters of the rule.
+
+    reference_spreadsheet.py rule-lengths <path>
+        Read a workbook or a CSV set with the reference and print one `RULELEN` line per
+        transition with the length of the rule the reference holds. Used to show that the
+        reference's writer truncates rules above Excel's cell limit (see
+        `docs/tabular-qual-differences.md`).
+
 The summary is the model as the reference holds it, in the reference's own order:
 
     MODEL\t<model id>
@@ -37,6 +59,7 @@ parser refuses the rule (the reference stores rules as text and parses only at S
 Exit status: 0 on success; 1 with a message on `stderr` when the reference refuses the input.
 """
 
+import csv
 import re
 import sys
 
@@ -62,6 +85,12 @@ def canon_rule(rule, ids):
     """
     from tabularqual import expr_parser
 
+    # The reference's parser is slow on very large rules (tens of seconds per attempt on the
+    # corpus's deepest models) and the canonical form is only needed where the two files are
+    # compared as texts; above this size the raw text carries the comparison.
+    text = norm(rule)
+    if len(text) > 65536:
+        return text
     for candidate in (rule, _t2_colon_spelling(rule)):
         try:
             return repr(expr_parser.parse(candidate, ids))
@@ -133,6 +162,18 @@ def summarize(model, has_model_sheet):
     return "\n".join(lines)
 
 
+def _raise_csv_field_limit():
+    """Raise Python's csv field-size limit so the reference can read large rule cells.
+
+    The csv module refuses fields above 131072 bytes by default and the reference does not
+    raise the limit, so its reader fails on rule cells above that size (six corpus models;
+    see `docs/tabular-qual-differences.md`). The harness raises the limit so the comparison
+    proceeds past the reference's reading; the failure of the unmodified reference remains
+    a documented difference.
+    """
+    csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
+
+
 def read_xlsx(path):
     from openpyxl import load_workbook
 
@@ -145,6 +186,7 @@ def read_xlsx(path):
 
 
 def read_csv(directory):
+    _raise_csv_field_limit()
     from tabularqual.spreadsheet_reader import detect_csv_input, read_csv_to_model
 
     is_csv, files, _warnings = detect_csv_input(directory)
@@ -155,10 +197,88 @@ def read_csv(directory):
 
 
 def write_xlsx(csv_directory, output):
+    _raise_csv_field_limit()
     from tabularqual.spreadsheet_writer import write_spreadsheet
 
     model, _has_model = read_csv(csv_directory)
-    write_spreadsheet(model, output)
+    _output, warnings = write_spreadsheet(model, output)
+    for warning in warnings:
+        print("warning: {}".format(warning), file=sys.stderr)
+
+
+def check_overflow(csv_directory):
+    from tabularqual.spreadsheet_writer import check_xlsx_rule_overflow
+
+    model, _has_model = read_csv(csv_directory)
+    for transition_id, target, length in check_xlsx_rule_overflow(model):
+        print(
+            "OVERFLOW\t{}\t{}\t{}".format(
+                field(transition_id), field(target), length
+            )
+        )
+
+
+def write_xlsx_from_xlsx(input_path, output):
+    from tabularqual.spreadsheet_writer import write_spreadsheet
+
+    model, _has_model = read_xlsx(input_path)
+    _output, warnings = write_spreadsheet(model, output)
+    for warning in warnings:
+        print("warning: {}".format(warning), file=sys.stderr)
+
+
+def rule_lengths(path):
+    if str(path).lower().endswith(".xlsx"):
+        model, _has_model = read_xlsx(path)
+    else:
+        model, _has_model = read_csv(path)
+    for transition in model.transitions:
+        print("RULELEN\t{}\t{}".format(field(transition.target), len(str(transition.rule))))
+
+
+def check_truncation(csv_directory, xlsx_path):
+    from openpyxl import load_workbook
+
+    _raise_csv_field_limit()
+    from tabularqual.spreadsheet_reader import detect_csv_input
+
+    is_csv, files, _warnings = detect_csv_input(csv_directory)
+    if not is_csv:
+        raise ValueError("{} does not hold a CSV set".format(csv_directory))
+    with open(files["Transitions"], "r", newline="", encoding="utf-8-sig") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        target = header.index("Target")
+        rule = header.index("Rule")
+        csv_rules = [
+            (row[target], row[rule]) for row in reader if len(row) > max(target, rule)
+        ]
+
+    worksheet = load_workbook(filename=xlsx_path, read_only=True)["Transitions"]
+    rows = list(worksheet.iter_rows(values_only=True))
+    header = [str(cell) if cell is not None else "" for cell in rows[0]]
+    target = header.index("Target")
+    rule = header.index("Rule")
+    sheet_rules = [
+        (str(row[target]) if row[target] is not None else "", row[rule])
+        for row in rows[1:]
+        if len(row) > max(target, rule)
+    ]
+    if len(csv_rules) != len(sheet_rules):
+        print("ROWCOUNT\t{}\t{}".format(len(csv_rules), len(sheet_rules)))
+    for (csv_target, csv_rule), (_sheet_target, sheet_rule) in zip(
+        csv_rules, sheet_rules
+    ):
+        cell = str(sheet_rule) if sheet_rule is not None else ""
+        if len(csv_rule) > 32767:
+            print(
+                "TRUNCATED\t{}\t{}\t{}\t{}".format(
+                    csv_target,
+                    len(csv_rule),
+                    len(cell),
+                    cell == csv_rule[:32767],
+                )
+            )
 
 
 def main(argv):
@@ -175,6 +295,14 @@ def main(argv):
             print(summarize(model, has_model))
         elif command == "write-xlsx":
             write_xlsx(rest[0], rest[1])
+        elif command == "check-overflow":
+            check_overflow(rest[0])
+        elif command == "write-xlsx-from-xlsx":
+            write_xlsx_from_xlsx(rest[0], rest[1])
+        elif command == "rule-lengths":
+            rule_lengths(rest[0])
+        elif command == "check-truncation":
+            check_truncation(rest[0], rest[1])
         else:
             print("unknown command {}".format(command), file=sys.stderr)
             return 1

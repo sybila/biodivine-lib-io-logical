@@ -91,7 +91,12 @@
 //!   threshold shorthand `A:2`; the keywords `TRUE` and `FALSE`; constant levels;
 //! - the CSV directory or file-prefix form of the format, and the text form of a whole model
 //!   that [`TabularQualModel::parse`] reads and [`core::fmt::Display`] writes;
-//! - the XLSX workbook form, under the `xlsx` feature (above).
+//! - the XLSX workbook form, under the `xlsx` feature (above);
+//! - interoperation with the reference implementation of TabularQual (`tabularqual` 0.1.7):
+//!   the comparison suite lives in `biodivine-lib-io-logical`
+//!   (`tests/tabular_qual_reference.rs`) and runs the reference through
+//!   `test-inputs/reference_spreadsheet.py`; every difference the comparison observed, with
+//!   its deciding source, is explained in `docs/tabular-qual-differences.md`.
 //!
 //! # What this crate does not support
 //!
