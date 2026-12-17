@@ -357,3 +357,59 @@ fn is_sbml_identifier(id: &str) -> bool {
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
+
+/// The canonical example of the format's trap: in model 146 a level written after a colon
+/// (`SeparaseEsp1:1`) names an *edge*, and the two edges from `SeparaseEsp1` to `PP2ACdc55`
+/// carry the identity that makes the difference — edge 1 acts at level exactly 1
+/// (`minvalue="1" maxvalue="1"`), edge 2 at level 2 and more (`minvalue="2"`, unbounded).
+/// The reader keeps that identity as first-class data; whoever gives the model semantics builds
+/// conditions on it.
+#[test]
+fn the_canonical_edge_identity_of_model_146_is_first_class_data() {
+    let Some(corpus) = corpus_root() else {
+        return;
+    };
+    let directory = corpus.join("146");
+    let archives: Vec<std::path::PathBuf> = std::fs::read_dir(&directory)
+        .expect("the model directory reads")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext == "zginml")
+                .unwrap_or(false)
+        })
+        .collect();
+    let bytes = std::fs::read(&archives[0]).expect("the archive reads");
+    let model = GinsimModel::read_bytes(&bytes)
+        .expect("model 146 reads")
+        .into_value();
+
+    let edges: Vec<&biodivine_lib_io_ginsim::Edge> = model
+        .graph()
+        .edges()
+        .iter()
+        .filter(|edge| edge.source() == "SeparaseEsp1" && edge.target() == "PP2ACdc55")
+        .collect();
+    assert_eq!(
+        edges.len(),
+        2,
+        "the two edges from SeparaseEsp1 to PP2ACdc55"
+    );
+
+    let edge1 = edges
+        .iter()
+        .find(|e| e.id() == Some("SeparaseEsp1:PP2ACdc55:1"))
+        .expect("edge 1");
+    assert_eq!(edge1.min_value(), Some(1));
+    assert_eq!(edge1.max_value(), Some(1), "edge 1 acts at level exactly 1");
+    assert_eq!(edge1.sign(), Some(biodivine_lib_io_ginsim::Sign::Negative));
+
+    let edge2 = edges
+        .iter()
+        .find(|e| e.id() == Some("SeparaseEsp1:PP2ACdc55:2"))
+        .expect("edge 2");
+    assert_eq!(edge2.min_value(), Some(2));
+    assert_eq!(edge2.max_value(), None, "edge 2 acts at level 2 and more");
+    assert_eq!(edge2.sign(), Some(biodivine_lib_io_ginsim::Sign::Negative));
+}
