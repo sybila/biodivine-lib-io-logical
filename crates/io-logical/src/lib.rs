@@ -156,11 +156,12 @@
 //! TabularQual only:
 //!
 //! - `unknown-species`, `invalid-rule`, `function-not-expressible`, `duplicate-variable`,
-//!   `invalid-name`, `unknown-variable` *(error)* — a rule, an interaction or a target names a
-//!   species the sheet does not declare; a rule tree outside the shapes of the format; a call of
-//!   an uninterpreted function, which the format has no syntax for; two species resolving to one
-//!   identifier; a species without an id and a name; a condition or regulation the written sheets
-//!   could not resolve.
+//!   `invalid-name`, `unknown-variable`, `level-out-of-range` *(error)* — a rule, an interaction
+//!   or a target names a species the sheet does not declare; a rule tree outside the shapes of
+//!   the format; a call of an uninterpreted function, which the format has no syntax for; two
+//!   species resolving to one identifier; a species without an id and a name; a condition or
+//!   regulation the written sheets could not resolve; an `InitialLevel` or a rule level above the
+//!   `MaxLevel` of its species, which the common model does not hold.
 //! - `terms-not-ordered`, `default-level-not-expressible` *(error)* — the terms of an update
 //!   function are not ordered by descending level, which the format restores when it reads the
 //!   rows back; an update function whose default level is not `0`, which the format does not
@@ -169,7 +170,8 @@
 //!   (`default-level-expressed-as-term`), in both cases reported.
 //! - `constant-species`, `compartment-dropped`, `species-type-dropped`, `comments-dropped`,
 //!   `unknown-content-dropped`, `transition-id-dropped`, `model-identity-dropped`,
-//!   `model-version-dropped` *(entry)* — content the common model has no place for. The
+//!   `model-version-dropped`, `multiple-transitions` *(entry)* — content the common model has no
+//!   place for, and a species targeted under more than one name whose first rule group wins. The
 //!   annotations and notes of a rule are not dropped: they join the annotations of the variable
 //!   the rule targets.
 //! - `operator-expanded` *(entry)* — `^` or `!=` expanded into the Boolean structure they mean.

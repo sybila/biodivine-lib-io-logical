@@ -87,6 +87,10 @@
 //! - `invalid-name` — a species without an id and without a name (an error).
 //! - `unknown-variable` — a condition or a regulation names a variable the model does not define,
 //!   which the written sheets could not resolve (an error).
+//! - `level-out-of-range` — an `InitialLevel` above the `MaxLevel` of its species, or a rule
+//!   level above it, which the common model does not hold (an error).
+//! - `multiple-transitions` — a species is targeted by rules under more than one name; the first
+//!   group wins (a report entry; the same code as the SBML converter).
 //! - `terms-not-ordered` — the terms of an update function are not ordered by descending level,
 //!   which the format restores when it reads the rows back (an error unless the dynamics options
 //!   allow it).
@@ -649,7 +653,14 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
             if let Some(initial) = species.initial_level()
                 && let Err(error) = variable.set_initial_level(Level::new(initial.value()))
             {
-                errors.push(entry("invalid-name", Some(name.clone()), error.to_string()));
+                errors.push(entry(
+                    "level-out-of-range",
+                    Some(name.clone()),
+                    format!(
+                        "the `InitialLevel` of the species `{identifier}` is above its `MaxLevel`: \
+                         {error}"
+                    ),
+                ));
                 continue;
             }
             let mut annotations = Annotations::new();
@@ -779,12 +790,30 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
                 terms,
                 default_level: Level::new(0),
             };
-            if let Err(error) = logical.set_update_function(&target, update) {
-                errors.push(entry(
-                    "invalid-rule",
+            // Two different target strings can resolve to the same species (an id in one row,
+            // the name in another); the species holds one update function, so the first group
+            // wins and the rest is reported, the way the SBML converter reports it.
+            if logical
+                .find_variable(&target)
+                .is_some_and(|variable| !variable.update_function().is_unknown())
+            {
+                report.push(entry(
+                    "multiple-transitions",
                     Some(target.clone()),
                     format!(
-                        "the update function of `{}` cannot be held: {error}",
+                        "the rules targeted `{}` under more than one name; the first group wins \
+                         and the rest is not read",
+                        function.target()
+                    ),
+                ));
+                continue;
+            }
+            if let Err(error) = logical.set_update_function(&target, update) {
+                errors.push(entry(
+                    "level-out-of-range",
+                    Some(target.clone()),
+                    format!(
+                        "the rules of `{}` cannot be held: {error}",
                         function.target()
                     ),
                 ));
