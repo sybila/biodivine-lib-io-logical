@@ -390,6 +390,7 @@ fn take_expressions(built: &mut Vec<Expression>, count: usize) -> Vec<Expression
 /// The `.bnet` format references input variables inside functions without giving them a rule of
 /// their own, so its converter needs the full set of referenced names, not just the targets. The
 /// walk is iterative, so a deep expression is as safe as a short one.
+#[cfg(feature = "bnet")]
 pub(crate) fn collect_identifiers(expression: &Expression) -> Vec<String> {
     let mut names = Vec::new();
     let mut stack: Vec<&Expression> = vec![expression];
