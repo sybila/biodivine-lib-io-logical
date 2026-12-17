@@ -15,7 +15,9 @@
 //!
 //! A condition with a call of an uninterpreted function is never guessed at: the analyses that
 //! involve it are skipped and reported as [`not-decidable`](ValidationIssue::CODE_NOT_DECIDABLE),
-//! never silently performed or silently dropped.
+//! never silently performed or silently dropped. A single-term update function neither conflicts
+//! with anything nor is shadowed by an earlier term, so a call in it suppresses no analysis and
+//! is not reported.
 //!
 //! # How the analyses work
 //!
