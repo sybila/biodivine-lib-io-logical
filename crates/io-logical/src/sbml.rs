@@ -47,8 +47,12 @@
 //! regulation threshold or essentiality, or for the core SBML content outside the qual package;
 //! each of these is a report entry, never a silent loss. The annotations of an element are raw
 //! XML as far as `biodivine-lib-sbml` exposes them: this converter reads and writes the
-//! free-text `notes` of an element and leaves the RDF `annotation` content of a document it did
-//! not build untouched.
+//! free-text `notes` of an element, and reads and writes the RDF `annotation` content through
+//! the mapping of [`crate`]'s RDF module — a qualifier in the `bqbiol` or `bqmodel` namespace
+//! becomes a qualifier–resource pair of the annotations (a compact identifier on one side, an
+//! `identifiers.org` URL on the other), and the annotations of the model as a whole carry the
+//! creators, contributors and dates of the model's history. An annotation that holds neither RDF
+//! nor nothing is reported (`annotation-ignored`) and left alone.
 //!
 //! # Codes
 //!
@@ -97,11 +101,16 @@
 //! - `renamed` — a name rewritten injectively (a report entry).
 //! - `invalid-name` — a name that is not a valid SBML identifier, refused because renaming is
 //!   off (an error).
+//! - `annotation-ignored` — the annotations of an element are not RDF; their content is not read
+//!   and is left in the document (a report entry).
+//! - `annotation-namespace-normalized` — the annotations of a variable sit in the `bqmodel`
+//!   namespace; the common model holds the name of the qualifier, and a written document carries
+//!   them as biological (`bqbiol`) qualifiers (a report entry).
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use biodivine_lib_sbml::core::{Compartment, SBase, SId};
+use biodivine_lib_sbml::core::{Compartment, MetaId, SBase, SId};
 use biodivine_lib_sbml::math::{Math, MathConstant, MathNode, MathOperator};
 use biodivine_lib_sbml::qual::{
     AbstractTerm, DefaultTerm, FunctionTerm, QualInput, QualOutput, QualitativeSpecies,
@@ -113,12 +122,16 @@ use biodivine_lib_sbml::xml::{
 };
 use biodivine_lib_sbml::{NS_HTML, NS_QUAL, NS_SBML_CORE, Sbml, URL_MATHML, URL_PACKAGE_QUAL};
 
-use crate::annotations::Annotations;
+use crate::annotations::{Annotation, Annotations};
 use crate::condition::{ComparisonOperator, Condition};
 use crate::conversion::{Conversion, ConversionOptions, ConversionReport, Renaming, ReportEntry};
 use crate::error::ConversionError;
 use crate::logical_model::LogicalModel;
 use crate::name::{Level, VariableName};
+use crate::rdf::{
+    NS_BQBIOL, NS_BQMODEL, QualifiedResource, build_annotation, compact_to_resource,
+    model_qualifier_namespace, read_model, read_qualifiers, resources_to_compact,
+};
 use crate::regulation::{Essentiality, Regulation, Sign};
 use crate::update::{Term, UpdateFunction};
 use crate::validation::ValidationIssue;
@@ -750,6 +763,22 @@ fn read_term(term: &XmlElement) -> Result<Option<TermKind>, ReportEntry> {
 /// text when it has no paragraph. The annotations of an element are raw XML as far as
 /// `biodivine-lib-sbml` exposes them; the RDF `annotation` content is left to a later conversion
 /// step and is not read here.
+/// The `annotation` child of an element, when it has one. The child is looked up by its local
+/// name: a document writes it in the namespace that is in scope for the element (the document
+/// element of a Level 3 Version 1 document is the core namespace; a document this crate writes
+/// leaves it in none), and both are the same `annotation` element to the reader.
+fn annotation_child(element: &XmlElement) -> Option<XmlElement> {
+    element
+        .child_elements()
+        .into_iter()
+        .find(|child| child.tag_name() == "annotation")
+}
+
+/// Whether every character of `text` can appear in an XML document.
+fn valid_text(text: &str) -> bool {
+    text.chars().all(is_valid_xml_char)
+}
+
 fn read_notes(element: &XmlElement) -> Vec<String> {
     let Some(notes) = element
         .child_elements()
@@ -921,13 +950,46 @@ pub fn to_logical(document: &Sbml) -> Result<Conversion<LogicalModel>, Conversio
                     if constant {
                         constants.push(name.clone());
                     }
-                    if !notes.is_empty() {
-                        let mut annotations = Annotations::new();
-                        for note in notes {
-                            annotations.add_note(note);
-                        }
-                        variable.set_annotations(annotations);
+                    let mut annotations = Annotations::new();
+                    for note in notes {
+                        annotations.add_note(note);
                     }
+                    if let Some(annotation) = annotation_child(element) {
+                        let content = read_qualifiers(&annotation);
+                        if content.recognized {
+                            let mut normalized = false;
+                            for (qualifier, namespace, resource) in
+                                resources_to_compact(&content.qualifiers)
+                            {
+                                if namespace == NS_BQMODEL {
+                                    normalized = true;
+                                }
+                                annotations.add_qualifier(Annotation::new(qualifier, resource));
+                            }
+                            if normalized {
+                                report.push(entry(
+                                    "annotation-namespace-normalized",
+                                    Some(name.clone()),
+                                    format!(
+                                        "the annotations of `{name}` sit in the `bqmodel` namespace; \
+                                         the common model holds the name of the qualifier, and the \
+                                         written document carries them as biological (`bqbiol`) \
+                                         qualifiers"
+                                    ),
+                                ));
+                            }
+                        } else {
+                            report.push(entry(
+                                "annotation-ignored",
+                                Some(name.clone()),
+                                format!(
+                                    "the annotations of `{name}` are not RDF; their content is not \
+                                     read"
+                                ),
+                            ));
+                        }
+                    }
+                    variable.set_annotations(annotations);
                     if let Err(error) = logical.add_variable(variable) {
                         errors.push(entry(
                             "invalid-attribute",
@@ -982,6 +1044,37 @@ pub fn to_logical(document: &Sbml) -> Result<Conversion<LogicalModel>, Conversio
             "the species carry compartments; the common model has no place for them",
         ));
     }
+
+    // The annotations of the model as a whole: its notes, its RDF qualifiers, its creators and
+    // its dates.
+    let model_xml = model.xml_element();
+    let mut model_annotations = Annotations::new();
+    for note in read_notes(model_xml) {
+        model_annotations.add_note(note);
+    }
+    if let Some(annotation) = annotation_child(model_xml) {
+        let (content, creators, contributors, created, modified) = read_model(&annotation);
+        if content.recognized {
+            for (qualifier, _namespace, resource) in resources_to_compact(&content.qualifiers) {
+                model_annotations.add_qualifier(Annotation::new(qualifier, resource));
+            }
+            for creator in creators {
+                model_annotations.add_creator(creator);
+            }
+            for contributor in contributors {
+                model_annotations.add_contributor(contributor);
+            }
+            model_annotations.set_created(created);
+            model_annotations.set_modified(modified);
+        } else {
+            report.push(entry(
+                "annotation-ignored",
+                None,
+                "the annotations of the model are not RDF; their content is not read",
+            ));
+        }
+    }
+    logical.set_annotations(model_annotations);
 
     if !errors.is_empty() {
         let error = ConversionError::new(errors).expect("errors are not empty");
@@ -1315,6 +1408,48 @@ fn read_transition(
         }
     }
 
+    // The annotations of the transition join the annotations of the variables it assigns, the
+    // way its notes do.
+    if let Some(annotation) = annotation_child(element) {
+        let content = read_qualifiers(&annotation);
+        if content.recognized {
+            let pairs = resources_to_compact(&content.qualifiers);
+            let normalized = pairs
+                .iter()
+                .any(|(_qualifier, namespace, _resource)| namespace == NS_BQMODEL);
+            for species in &outputs_species {
+                let Ok(name) = VariableName::new(species.clone()) else {
+                    continue;
+                };
+                let Some(variable) = logical.find_variable_mut(&name) else {
+                    continue;
+                };
+                let mut annotations = variable.annotations().clone();
+                for (qualifier, _namespace, resource) in &pairs {
+                    annotations.add_qualifier(Annotation::new(qualifier.clone(), resource.clone()));
+                }
+                variable.set_annotations(annotations);
+            }
+            if normalized {
+                report.push(entry(
+                    "annotation-namespace-normalized",
+                    None,
+                    format!(
+                        "{what} carries annotations in the `bqmodel` namespace; the common model \
+                         holds the name of the qualifier, and the written document carries them as \
+                         biological (`bqbiol`) qualifiers"
+                    ),
+                ));
+            }
+        } else {
+            report.push(entry(
+                "annotation-ignored",
+                None,
+                format!("{what} has annotations that are not RDF; their content is not read"),
+            ));
+        }
+    }
+
     // The regulations: every input of a transition with outputs regulates its species.
     for (species, sign, threshold) in &regulations {
         for target in &outputs_species {
@@ -1642,7 +1777,9 @@ pub fn from_logical(
         .get_or_create()
         .push(compartment);
 
-    // The species, in model order.
+    // The species, in model order. The counter numbers the `metaid` of every element that
+    // carries RDF annotations, in document order.
+    let mut metaid: u32 = 0;
     for variable in working.variables() {
         let name = variable.identifier().as_str();
         let species_sid = SId::try_from(name).expect("renamed above");
@@ -1669,6 +1806,53 @@ pub fn from_logical(
                     errors.push(error);
                     continue;
                 }
+            }
+        }
+        // The annotations of the variable as RDF on the species element: one biological
+        // qualifier element per pair, the subject the `metaid` of the species.
+        let qualifiers = variable.annotations().qualifiers();
+        if !qualifiers.is_empty() {
+            let mut invalid = false;
+            let mut resources: Vec<String> = Vec::with_capacity(qualifiers.len());
+            for annotation in qualifiers {
+                if !valid_text(annotation.qualifier()) || !valid_text(annotation.resource()) {
+                    invalid = true;
+                    break;
+                }
+                resources.push(compact_to_resource(annotation.resource()));
+            }
+            if invalid {
+                errors.push(entry(
+                    "invalid-text",
+                    Some(variable.identifier().clone()),
+                    "an annotation of the variable holds a character that cannot appear in an XML \
+                     document",
+                ));
+            } else {
+                metaid += 1;
+                let metaid_text = format!("metaid_{metaid:07}");
+                let meta_id = MetaId::try_from(metaid_text.as_str())
+                    .expect("a generated metaid is a valid XML identifier");
+                species.meta_id().set_some(&meta_id);
+                let pairs: Vec<QualifiedResource<'_>> = qualifiers
+                    .iter()
+                    .zip(&resources)
+                    .map(|(annotation, resource)| QualifiedResource {
+                        namespace: NS_BQBIOL,
+                        qualifier: annotation.qualifier(),
+                        resource,
+                    })
+                    .collect();
+                let annotation_element = build_annotation(
+                    &document,
+                    &format!("#{metaid_text}"),
+                    &pairs,
+                    &[],
+                    &[],
+                    None,
+                    None,
+                );
+                species.annotation().set(annotation_element);
             }
         }
         model_element.qual_species().get_or_create().push(species);
@@ -1768,6 +1952,104 @@ pub fn from_logical(
         ));
 
         model_element.transitions().get_or_create().push(transition);
+    }
+
+    // The annotations of the model as a whole: its notes, its RDF qualifiers, its creators and
+    // its dates, on the model element. The subject of the RDF is the `metaid` of the model.
+    let model_annotations = working.annotations();
+    if !model_annotations.is_empty() {
+        let notes = model_annotations.notes();
+        if !notes.is_empty() {
+            match notes_element(&document, notes) {
+                Ok(element) => {
+                    model_element.notes().set(element);
+                }
+                Err(error) => errors.push(error),
+            }
+        }
+        let qualifiers = model_annotations.qualifiers();
+        let creators = model_annotations.creators();
+        let contributors = model_annotations.contributors();
+        let created = model_annotations.created();
+        let modified = model_annotations.modified();
+        let has_rdf = !qualifiers.is_empty()
+            || !creators.is_empty()
+            || !contributors.is_empty()
+            || created.is_some()
+            || modified.is_some();
+        if has_rdf {
+            let mut invalid = None;
+            for annotation in qualifiers {
+                if !valid_text(annotation.qualifier()) || !valid_text(annotation.resource()) {
+                    invalid = Some(
+                        "an annotation of the model holds a character that cannot appear in an \
+                         XML document",
+                    );
+                    break;
+                }
+            }
+            for person in creators.iter().chain(contributors.iter()) {
+                for part in [
+                    person.family(),
+                    person.given(),
+                    person.organization(),
+                    person.email(),
+                ] {
+                    if part.is_some_and(|part| !valid_text(part)) {
+                        invalid = Some(
+                            "a creator or a contributor of the model holds a character that \
+                             cannot appear in an XML document",
+                        );
+                        break;
+                    }
+                }
+                if invalid.is_some() {
+                    break;
+                }
+            }
+            for date in [created, modified].into_iter().flatten() {
+                if !valid_text(date) {
+                    invalid = Some(
+                        "a date of the model holds a character that cannot appear in an XML \
+                         document",
+                    );
+                    break;
+                }
+            }
+            match invalid {
+                Some(message) => errors.push(entry("invalid-text", None, message)),
+                None => {
+                    metaid += 1;
+                    let metaid_text = format!("metaid_{metaid:07}");
+                    let meta_id = MetaId::try_from(metaid_text.as_str())
+                        .expect("a generated metaid is a valid XML identifier");
+                    model_element.meta_id().set_some(&meta_id);
+                    let resources: Vec<String> = qualifiers
+                        .iter()
+                        .map(|annotation| compact_to_resource(annotation.resource()))
+                        .collect();
+                    let pairs: Vec<QualifiedResource<'_>> = qualifiers
+                        .iter()
+                        .zip(&resources)
+                        .map(|(annotation, resource)| QualifiedResource {
+                            namespace: model_qualifier_namespace(annotation.qualifier()),
+                            qualifier: annotation.qualifier(),
+                            resource,
+                        })
+                        .collect();
+                    let annotation_element = build_annotation(
+                        &document,
+                        &format!("#{metaid_text}"),
+                        &pairs,
+                        creators,
+                        contributors,
+                        created,
+                        modified,
+                    );
+                    model_element.annotation().set(annotation_element);
+                }
+            }
+        }
     }
 
     // The metadata the transition inputs cannot carry.

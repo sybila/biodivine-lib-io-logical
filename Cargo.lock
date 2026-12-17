@@ -135,6 +135,7 @@ dependencies = [
  "biodivine-lib-io-maboss",
  "biodivine-lib-io-tabular-qual",
  "biodivine-lib-sbml",
+ "biodivine-lib-xml-dom",
 ]
 
 [[package]]

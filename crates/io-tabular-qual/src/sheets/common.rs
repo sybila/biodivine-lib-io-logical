@@ -165,7 +165,7 @@ pub(crate) fn ensure_repeated_columns<C>(
     build: impl Fn(usize, u32) -> C,
     suffix_of: impl Fn(&C) -> Option<(usize, u32)>,
 ) {
-    for kind in 0..3 {
+    for (kind, &needed_count) in needed.iter().enumerate() {
         let mut highest = 0;
         let mut count = 0;
         for column in columns.iter() {
@@ -176,7 +176,7 @@ pub(crate) fn ensure_repeated_columns<C>(
                 count += 1;
             }
         }
-        while count < needed[kind] {
+        while count < needed_count {
             highest += 1;
             columns.push(build(kind, highest));
             count += 1;

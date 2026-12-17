@@ -23,7 +23,7 @@ maboss = ["dep:biodivine-lib-io-maboss"]
 # offline cargo cache when this feature was a placeholder (missing transitive crates); the build
 # environment has network access, so the missing crates are fetched from crates.io on the first
 # build (recorded in the run's `decisions.md`). The library itself never contacts the network.
-sbml = ["dep:biodivine-lib-sbml"]
+sbml = ["dep:biodivine-lib-sbml", "dep:biodivine-lib-xml-dom"]
 bma = ["dep:biodivine-lib-io-bma"]
 
 [dependencies]
@@ -42,6 +42,12 @@ biodivine-lib-io-maboss = { path = "../io-maboss", optional = true }
 biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true }
 # release: switch to a version
 biodivine-lib-sbml = { path = "../../../biodivine-lib-sbml", optional = true }
+# The RDF annotation mapping of the SBML converter builds elements and attributes in namespaces
+# that `biodivine-lib-sbml` exposes only as raw XML (its own API has no typed annotation
+# accessor); the names of those elements and attributes come from the XML DOM library, which the
+# workspace `[patch.crates-io]` resolves to the one local copy.
+# release: switch to a version
+biodivine-lib-xml-dom = { path = "../../../biodivine-lib-xml-dom", optional = true }
 
 [dev-dependencies]
 # Used only by the test utility that compares two models' update functions as BDDs, so it is a

@@ -170,7 +170,8 @@ impl ConversionError {
         feature = "aeon",
         feature = "bnet",
         feature = "booleannet",
-        feature = "sbml"
+        feature = "sbml",
+        feature = "tabular-qual"
     ))]
     pub(crate) fn new(entries: Vec<ReportEntry>) -> Option<Self> {
         if entries.is_empty() {

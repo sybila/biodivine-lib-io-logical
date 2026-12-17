@@ -145,6 +145,11 @@
 //! - `threshold-dropped`, `essentiality-dropped`, `regulation-dropped`,
 //!   `update-function-dropped` *(entry)* — regulation and update metadata the written document
 //!   cannot carry.
+//! - `annotation-ignored` *(entry)* — the annotations of an element are not RDF; their content
+//!   is not read and is left in the document.
+//! - `annotation-namespace-normalized` *(entry)* — the annotations of a variable sit in the
+//!   `bqmodel` namespace; the common model holds the name of the qualifier, and a written
+//!   document carries them as biological (`bqbiol`) qualifiers.
 //!
 //! # What a Boolean conversion does with what it cannot express
 //!
@@ -235,6 +240,10 @@ mod variable;
 // of them does.
 #[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 mod expression_walk;
+
+// The RDF annotation mapping is used by the SBML and the TabularQual converters.
+#[cfg(any(feature = "sbml", feature = "tabular-qual"))]
+mod rdf;
 
 pub use crate::annotations::{Annotation, Annotations, Person};
 pub use crate::condition::{ComparisonOperator, Condition};
