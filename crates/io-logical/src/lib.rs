@@ -87,6 +87,7 @@ mod annotations;
 mod condition;
 mod conversion;
 mod error;
+mod format;
 mod logical_model;
 mod name;
 mod regulation;
@@ -115,6 +116,7 @@ pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
 };
 pub use crate::error::{ConversionError, LevelContext, ModelError, RenamingError};
+pub use crate::format::ModelFormat;
 pub use crate::logical_model::LogicalModel;
 pub use crate::name::{Level, Position, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
