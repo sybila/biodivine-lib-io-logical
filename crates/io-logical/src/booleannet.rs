@@ -34,6 +34,8 @@
 //!   (an error).
 //! - `initial-value-random-dropped` — a `Random` initial value, which has no level (a report
 //!   entry).
+//! - `regulation-not-expressible` — a regulation, which the format has no syntax for (a report
+//!   entry).
 //! - `rank-dropped` — a rule's rank label, which the common model does not hold (a report entry).
 //! - `comments-dropped` — a comment (a report entry).
 //! - `initial-level-dropped`, `position-dropped`, `display-name-dropped`,
@@ -459,6 +461,16 @@ pub fn from_logical(
     }
     if !errors.is_empty() {
         return Err(ConversionError::new(errors).expect("errors are not empty"));
+    }
+
+    // BooleanNet has no regulation syntax, so every regulation is dropped; each is reported,
+    // because the common model holds them and nothing may be lost silently.
+    for regulation in working.regulations() {
+        report.push(ReportEntry::new(
+            "regulation-not-expressible",
+            Some(regulation.target().clone()),
+            "the BooleanNet format has no regulations; the regulation is dropped",
+        ));
     }
 
     // Inputs become identity functions, so that every variable gets a rule and an input nothing

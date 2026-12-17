@@ -9,10 +9,10 @@
 //!
 //! [`to_logical`] reads a parsed `AeonModel` into the common model: each variable becomes a
 //! Boolean variable, each regulation keeps its sign and its observable mark (translated to
-//! *essentiality*: observable is [`Essentiality::Yes`], non-observable
-//! [`Essentiality::Unknown`]), and each update function becomes the
-//! single term "level 1 when the expression holds, level 0 otherwise". The format's comments and
-//! `#!` annotations have no place in the common model, so they are dropped and reported.
+//! *essentiality*: observable is [`Essentiality::Yes`], non-observable [`Essentiality::No`]), and
+//! each update function becomes the single term "level 1 when the expression holds, level 0
+//! otherwise". The format's comments and `#!` annotations have no place in the common model, so
+//! they are dropped and reported.
 //!
 //! [`from_logical`] writes a common model back as an `AeonModel`. It is the reverse: a Boolean
 //! update function becomes an expression, an essential regulation becomes an observable one. A
@@ -34,6 +34,8 @@
 //!   (an error).
 //! - `sign-not-expressible` — a regulation sign the format cannot write (a report entry).
 //! - `threshold-dropped` — a regulation threshold the format has no place for (a report entry).
+//! - `essentiality-not-expressible` — an unknown essentiality, which the format's two-state
+//!   observable mark cannot carry (a report entry).
 //! - `comments-dropped`, `annotations-dropped` — model comments and `#!` annotations, which the
 //!   common model does not hold (report entries).
 //! - `initial-level-dropped`, `position-dropped`, `display-name-dropped`,
@@ -373,9 +375,12 @@ pub fn to_logical(model: &aeon::AeonModel) -> Result<Conversion<LogicalModel>, C
             aeon::Sign::Unknown => Sign::Unknown,
         };
         let essentiality = if regulation.observable() {
+            // An observable regulation is one the source must influence the target: essential.
+            // A non-observable one need not: not essential. The format's two marks are the two
+            // definite essentialities; `Unknown` is what a model that does not say carries.
             Essentiality::Yes
         } else {
-            Essentiality::Unknown
+            Essentiality::No
         };
         let regulation = Regulation::new(source, target)
             .with_sign(sign)
@@ -585,6 +590,17 @@ pub fn from_logical(
                 "threshold-dropped",
                 Some(regulation.target().clone()),
                 "the .aeon format has no regulation threshold; it is dropped",
+            ));
+        }
+        // The format's observable mark is a two-state translation of essentiality: `Yes` is
+        // observable, `No` and `Unknown` are not. `Unknown` is the one value the format cannot
+        // carry, so it is reported; `No` is the faithful counterpart of a non-observable mark.
+        if regulation.essentiality() == Essentiality::Unknown {
+            report.push(ReportEntry::new(
+                "essentiality-not-expressible",
+                Some(regulation.target().clone()),
+                "the .aeon format marks a regulation observable or not, with no third value; an \
+                 unknown essentiality is written as non-observable",
             ));
         }
         let observable = matches!(regulation.essentiality(), Essentiality::Yes);

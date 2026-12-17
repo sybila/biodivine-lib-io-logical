@@ -66,21 +66,75 @@
 //!
 //! # Report and error codes
 //!
-//! Every code this crate produces, in kebab-case:
+//! Every code the converters of this crate produce, in kebab-case. A code marked *(error)* makes
+//! the conversion fail with a [`ConversionError`]; one marked *(entry)* is a [`ReportEntry`] of a
+//! conversion that succeeded. The per-format modules list the same codes in their own
+//! documentation.
 //!
-//! - `renamed` — a report entry of [`LogicalModel::rename_invalid_names`]: a name was rewritten;
-//!   the entry names the variable and the new name.
-//! - `dynamics-changed` — an entry of [`ConversionError`], produced by the format converters of
-//!   this crate when a conversion would change the dynamics of the model and the options do not
-//!   ask for it.
+//! Shared by the three Boolean formats:
+//!
+//! - `multi-level-variable` *(error)* — a variable, term, default or comparison level above `1`,
+//!   which a Boolean format cannot express. The multi-valued-to-Boolean encoding that will lift
+//!   this is a separate piece of work; until it lands the conversion is refused.
+//! - `comparison-not-boolean` *(error)* — an operator or comparison the common condition cannot
+//!   hold without changing the meaning.
+//! - `call-not-expressible` *(error)* — a call of an uninterpreted function, which the target has
+//!   no place for.
+//! - `operator-expanded` *(entry)* — an operator or defined function with no direct counterpart
+//!   (`^`, `=>`, `<=>`, `all`, `any`) expanded into the Boolean structure it means.
+//! - `invalid-name` *(error)* — a name the target cannot express, refused because renaming is off.
+//! - `renamed` *(entry)* — a name rewritten injectively by
+//!   [`LogicalModel::rename_invalid_names`].
+//! - `comments-dropped` *(entry)* — a comment, which the common model does not hold.
+//! - `initial-level-dropped`, `position-dropped`, `display-name-dropped`,
+//!   `variable-annotations-dropped` *(entry)* — variable metadata the target cannot write.
+//!
+//! `.aeon` only:
+//!
+//! - `sign-not-expressible` *(entry)* — a dual sign, which `.aeon` cannot write.
+//! - `threshold-dropped` *(entry)* — a regulation threshold, which `.aeon` has no place for.
+//! - `essentiality-not-expressible` *(entry)* — an unknown essentiality; `.aeon` marks a
+//!   regulation observable or not, with no third value.
+//! - `input-as-identity` *(entry)* — an input nothing else mentions, written with the identity
+//!   function because `.aeon` has no other place for it.
+//!
+//! `.bnet` only:
+//!
+//! - `probabilistic-model` *(error)* — a rule carries a probability, which the common model
+//!   cannot hold.
+//! - `repeated-target` *(error)* — a target has more than one rule.
+//! - `function-not-expressible` *(error)* — `maj`, `sumgt` or `sumlt`, which count.
+//! - `regulation-not-expressible` *(entry)* — a regulation, which `.bnet` has no syntax for.
+//!
+//! BooleanNet only:
+//!
+//! - `undefined-constant` *(error)* — `Random` inside a function, which has no Boolean value.
+//! - `initial-value-random-dropped` *(entry)* — a `Random` initial value, which has no level.
+//! - `rank-dropped` *(entry)* — a rule's rank label, which the common model does not hold.
+//! - `regulation-not-expressible` *(entry)* — a regulation, which BooleanNet has no syntax for.
+//!
+//! # What a Boolean conversion does with what it cannot express
+//!
+//! A Boolean format holds the levels `0` and `1` and nothing else, so the converters are explicit
+//! about every feature of the common model that does not fit. A level above `1` — on a variable,
+//! a term, a default or a comparison — is the error `multi-level-variable`: writing it would
+//! change which level a state selects, and nothing may do that silently. An initial level becomes
+//! an initial-value statement where the format has one (BooleanNet) and is otherwise the report
+//! entry `initial-level-dropped`. A regulation threshold, a dual sign, an unknown essentiality,
+//! comments, positions, display names and per-variable annotations have no counterpart in these
+//! formats and are report entries, named above. A regulation as a whole has no syntax in `.bnet`
+//! or BooleanNet and is the report entry `regulation-not-expressible`. An input is written as the
+//! identity function in `.bnet` and BooleanNet (their own way of saying a level never changes) and
+//! in `.aeon` only when nothing else mentions it, which is reported.
 //!
 //! # What this crate does not do
 //!
 //! Reading and writing file formats lives in the format modules of this crate and in the format
 //! crates of the workspace; the semantic model here knows no file format. Validation of a model
 //! — levels in range, names that no variable defines, conflicting terms — is a step of its own
-//! and is not performed by the model's constructors, which only guard the invariants an edit
-//! can break.
+//! and is not performed by the model's constructors, which only guard an invariant an edit can
+//! break. The multi-valued-to-Boolean encoding is not here yet; a multi-level model is refused
+//! with `multi-level-variable` until it is.
 #![deny(missing_docs)]
 
 mod annotations;

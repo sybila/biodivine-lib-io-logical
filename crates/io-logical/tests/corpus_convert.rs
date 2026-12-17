@@ -357,5 +357,8 @@ fn corpus_detection_from_content() {
         }
     }
     eprintln!("corpus detection: {checked} files recognised from content alone");
-    assert!(checked >= 3, "expected at least the three formats, checked {checked}");
+    assert!(
+        checked >= 3,
+        "expected at least the three formats, checked {checked}"
+    );
 }

@@ -147,14 +147,17 @@ impl fmt::Display for RenamingError {
 impl std::error::Error for RenamingError {}
 
 /// The failure of a conversion. A conversion fails — rather than succeeding with a report — when
-/// it would change the *dynamics* of the model and the options do not ask for it; the entries
-/// then say what would be lost or rewritten. An error is never empty and carries all problems
+/// it would change the *dynamics* of the model, or when the target cannot hold the model at all;
+/// the entries then say what is wrong and where. An error is never empty and carries all problems
 /// found, not just the first.
 ///
-/// The crate itself produces no conversion errors yet; the format converters of this crate do,
-/// with the entry code `dynamics-changed` when they refuse a conversion that would change
-/// dynamics and [`ConversionOptions::dynamics`](crate::ConversionOptions::dynamics) is
-/// [`Dynamics::Forbid`](crate::Dynamics::Forbid), the default.
+/// The format converters of this crate produce these errors with the codes listed in the crate
+/// documentation — `multi-level-variable` for a level a Boolean format cannot hold,
+/// `probabilistic-model` and `repeated-target` for a probabilistic `.bnet`, and so on. A
+/// multi-level model is refused even when [`ConversionOptions::dynamics`](crate::ConversionOptions::dynamics)
+/// asks to allow a change
+/// of dynamics, because the multi-valued-to-Boolean encoding that would make it expressible is not
+/// implemented yet; that option is the hook the encoding will use when it lands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversionError {
     entries: Vec<ReportEntry>,

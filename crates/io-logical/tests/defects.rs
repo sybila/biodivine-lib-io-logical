@@ -42,7 +42,11 @@ fn test_d7_d8_bnet_renaming_is_valid_and_injective() {
             UpdateFunction::Specified {
                 terms: vec![Term::new(
                     Level::new(1),
-                    Condition::comparison(name("1"), ComparisonOperator::GreaterOrEqual, Level::new(1)),
+                    Condition::comparison(
+                        name("1"),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(1),
+                    ),
                 )],
                 default_level: Level::new(0),
             },
@@ -73,7 +77,11 @@ fn test_d7_d8_bnet_renaming_is_valid_and_injective() {
     distinct.sort();
     let before = distinct.len();
     distinct.dedup();
-    assert_eq!(before, distinct.len(), "the rewritten names must be distinct");
+    assert_eq!(
+        before,
+        distinct.len(),
+        "the rewritten names must be distinct"
+    );
     assert!(written_names.contains(&"_1".to_owned()), "`_1` is kept");
     assert!(written_names.contains(&"ok".to_owned()), "`ok` is kept");
 
@@ -128,10 +136,12 @@ fn test_d9_zero_arity_parameter_to_bnet_is_an_error() {
     );
     // The same call has no BooleanNet counterpart either.
     let error = booleannet::from_logical(&model, &ConversionOptions::default()).unwrap_err();
-    assert!(error
-        .entries()
-        .iter()
-        .any(|e| e.code() == "call-not-expressible"));
+    assert!(
+        error
+            .entries()
+            .iter()
+            .any(|e| e.code() == "call-not-expressible")
+    );
 }
 
 /// D10: an input that nothing references is always written, as the identity function, and survives
@@ -156,9 +166,14 @@ fn test_d10_unreferenced_input_survives_bnet_and_booleannet() {
     let written = bnet::from_logical(&model, &ConversionOptions::default())
         .expect("converts")
         .into_value();
-    let again = BnetModel::parse(&written.to_string()).expect("valid .bnet").into_value();
+    let again = BnetModel::parse(&written.to_string())
+        .expect("valid .bnet")
+        .into_value();
     assert!(
-        again.rules_for(&biodivine_lib_io_bnet::VariableName::from("a")).count() == 1,
+        again
+            .rules_for(&biodivine_lib_io_bnet::VariableName::from("a"))
+            .count()
+            == 1,
         "the unreferenced input must be written to .bnet"
     );
     assert!(again.variables().any(|v| v.as_str() == "a"));
@@ -170,9 +185,15 @@ fn test_d10_unreferenced_input_survives_bnet_and_booleannet() {
     let again = BooleannetModel::parse(&written.to_string())
         .expect("valid BooleanNet")
         .into_value();
-    assert!(again
-        .rules_for(&"a".parse::<biodivine_lib_io_booleannet::VariableName>().unwrap())
-        .count() == 1);
+    assert!(
+        again
+            .rules_for(
+                &"a".parse::<biodivine_lib_io_booleannet::VariableName>()
+                    .unwrap()
+            )
+            .count()
+            == 1
+    );
     assert!(again.variables().any(|v| v.as_str() == "a"));
 }
 
@@ -212,7 +233,9 @@ fn test_d18_plus_names_are_preserved_and_rename_injectively() {
         .into_value();
 
     // The common model keeps both original names.
-    let logical = booleannet::to_logical(&model).expect("converts").into_value();
+    let logical = booleannet::to_logical(&model)
+        .expect("converts")
+        .into_value();
     assert!(logical.find_variable(&name("a+b")).is_some());
     assert!(logical.find_variable(&name("a__plus__b")).is_some());
 
@@ -223,7 +246,10 @@ fn test_d18_plus_names_are_preserved_and_rename_injectively() {
     AeonModel::parse(&written.to_string()).expect("the output is valid .aeon");
 
     let names: Vec<String> = written.variables().map(|v| v.as_str().to_owned()).collect();
-    assert!(names.contains(&"a__plus__b".to_owned()), "the valid name is kept");
+    assert!(
+        names.contains(&"a__plus__b".to_owned()),
+        "the valid name is kept"
+    );
     assert!(!names.contains(&"a+b".to_owned()), "`a+b` was rewritten");
     let renamed = conversion
         .report()
@@ -260,8 +286,14 @@ fn test_d21_detection_uses_content_not_just_extension() {
         ModelFormat::detect(Some(Path::new("mystery.xyz")), booleannet_text),
         Some(ModelFormat::Booleannet)
     );
-    assert_eq!(ModelFormat::detect(None, aeon_text), Some(ModelFormat::Aeon));
-    assert_eq!(ModelFormat::detect(None, bnet_text), Some(ModelFormat::Bnet));
+    assert_eq!(
+        ModelFormat::detect(None, aeon_text),
+        Some(ModelFormat::Aeon)
+    );
+    assert_eq!(
+        ModelFormat::detect(None, bnet_text),
+        Some(ModelFormat::Bnet)
+    );
     assert_eq!(
         ModelFormat::detect(None, booleannet_text),
         Some(ModelFormat::Booleannet)
@@ -276,8 +308,12 @@ fn test_d21_detection_uses_content_not_just_extension() {
 
     // The names a BooleanNet file writes survive: `Ca2+c` and `IL-2` are kept as written, which
     // is what makes a sanitising mapping unnecessary.
-    let model = BooleannetModel::parse(booleannet_text).expect("valid").into_value();
-    let logical = booleannet::to_logical(&model).expect("converts").into_value();
+    let model = BooleannetModel::parse(booleannet_text)
+        .expect("valid")
+        .into_value();
+    let logical = booleannet::to_logical(&model)
+        .expect("converts")
+        .into_value();
     assert!(logical.find_variable(&name("Ca2+c")).is_some());
     assert!(logical.find_variable(&name("IL-2")).is_some());
 }
@@ -304,7 +340,9 @@ fn regulations_round_trip_and_multi_level_is_refused() {
         .expect("converts")
         .into_value();
     assert_eq!(written.to_string().trim(), "a -| b");
-    let again = AeonModel::parse(&written.to_string()).expect("valid").into_value();
+    let again = AeonModel::parse(&written.to_string())
+        .expect("valid")
+        .into_value();
     let regulation = again.regulations().next().expect("one regulation");
     assert_eq!(regulation.sign(), biodivine_lib_io_aeon::Sign::Negative);
     assert!(regulation.observable());
@@ -321,7 +359,10 @@ fn regulations_round_trip_and_multi_level_is_refused() {
         booleannet::from_logical(&multi, &options).unwrap_err(),
     ] {
         assert!(
-            error.entries().iter().any(|e| e.code() == "multi-level-variable"),
+            error
+                .entries()
+                .iter()
+                .any(|e| e.code() == "multi-level-variable"),
             "a multi-level variable must be refused, got {:?}",
             error.entries()
         );

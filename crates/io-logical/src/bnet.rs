@@ -37,6 +37,8 @@
 //!   error).
 //! - `operator-expanded` — `=>` or a defined function expanded into the Boolean structure it
 //!   means (a report entry).
+//! - `regulation-not-expressible` — a regulation, which the format has no syntax for (a report
+//!   entry).
 //! - `comments-dropped` — a comment, which the common model does not hold (a report entry).
 //! - `initial-level-dropped`, `position-dropped`, `display-name-dropped`,
 //!   `variable-annotations-dropped` — variable metadata the format cannot write (report entries).
@@ -500,6 +502,16 @@ pub fn from_logical(
     }
     if !errors.is_empty() {
         return Err(ConversionError::new(errors).expect("errors are not empty"));
+    }
+
+    // The .bnet format has no regulation syntax, so every regulation is dropped; each is
+    // reported, because the common model holds them and nothing may be lost silently.
+    for regulation in working.regulations() {
+        report.push(ReportEntry::new(
+            "regulation-not-expressible",
+            Some(regulation.target().clone()),
+            "the .bnet format has no regulations; the regulation is dropped",
+        ));
     }
 
     // Inputs become identity functions, so that every variable gets a rule and an input nothing
