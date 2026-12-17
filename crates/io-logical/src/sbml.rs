@@ -4,8 +4,8 @@
 //! display name, a maximum level, an optional initial level and an optional `constant` mark — and
 //! a list of transitions. A transition reads the levels of its inputs and assigns a level to each
 //! of its outputs: one default term with a `resultLevel`, and any number of function terms whose
-//! MathML formula selects when the term applies. The reading follows the [SBML Level 3 Version 1
-//! package specification for Qualitative Models, version 1 release 1].
+//! MathML formula selects when the term applies. The reading follows the SBML Level 3 Version 1
+//! package specification for Qualitative Models, version 1 release 1.
 //!
 //! # What the conversion does
 //!

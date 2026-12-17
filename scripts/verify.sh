@@ -56,6 +56,8 @@ run cargo clippy -p biodivine-lib-io-logical --all-features --all-targets -- -D 
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features aeon --all-targets -- -D warnings
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bnet --all-targets -- -D warnings
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features booleannet --all-targets -- -D warnings
+# The SBML converter on its own, for the same reason.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sbml --all-targets -- -D warnings
 
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release

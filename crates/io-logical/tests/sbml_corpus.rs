@@ -169,7 +169,6 @@ fn corpus_sbml_models_equal_their_aeon_versions() {
             }
             // The depth-limited set must match the documented list exactly: a model that is
             // silently skipped or fails without a documented reason is a failure.
-            let mut depth_limited = depth_limited;
             depth_limited.sort();
             let mut expected: Vec<String> = DEPTH_LIMITED_MODELS
                 .iter()
