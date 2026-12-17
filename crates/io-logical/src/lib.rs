@@ -108,7 +108,8 @@ pub use crate::condition::{ComparisonOperator, Condition};
 pub mod aeon;
 #[cfg(feature = "bnet")]
 pub mod bnet;
-// (the booleannet module is added as its file lands.)
+#[cfg(feature = "booleannet")]
+pub mod booleannet;
 
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
