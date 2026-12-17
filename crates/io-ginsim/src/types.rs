@@ -62,7 +62,7 @@ impl std::fmt::Display for Sign {
 /// definitions the document declares; `annotations` are the annotations of the graph itself.
 /// `attributes` holds every attribute of the element as written, and `ignored` the child elements
 /// the model does not interpret.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GinmlGraph {
     pub(crate) id: String,
     pub(crate) class: Option<String>,
@@ -143,7 +143,7 @@ impl GinmlGraph {
 /// edges whose presence selects a level), `terms` are the expression rules (each a level and the
 /// expressions that select it). `annotations`, `layout` and `attributes` are as on the node
 /// element; `ignored` holds the child elements the model does not interpret.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Variable {
     pub(crate) id: String,
     pub(crate) name: Option<String>,
@@ -224,7 +224,7 @@ impl Variable {
 /// incoming edge references whose presence selects the level — and `value` is the `val` attribute
 /// (the level the entry selects; the format default is 0). An entry without
 /// `idActiveInteractions` selects its level on its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ParameterEntry {
     pub(crate) active_interactions: Option<String>,
     pub(crate) value: u32,
@@ -250,7 +250,7 @@ impl ParameterEntry {
 /// `conditions` are the `str` attributes of its `<exp>` children, in document order — the format
 /// allows more than one expression per level, and keeps them all. The text of an expression is
 /// kept as written; reading its structure is the business of whoever gives the model semantics.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExpressionTerm {
     pub(crate) level: u32,
     pub(crate) conditions: Vec<String>,
@@ -278,7 +278,7 @@ impl ExpressionTerm {
 /// regulations whose sign depends on the level of the source. A level written after a colon in
 /// an expression (`A:1`) names an edge of this shape: its identity is the data the model keeps,
 /// because the edge, not a threshold, is what the expression refers to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Edge {
     pub(crate) id: Option<String>,
     pub(crate) source: String,
@@ -375,7 +375,7 @@ impl EdgeEffect {
 /// `links` are the `xlink:href` values of the `<link>` elements of the annotation's link list,
 /// in document order; `comment` is the text of the `<comment>` element, as written. The
 /// attributes and the ignored children of the `<annotation>` element are kept as well.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Annotations {
     pub(crate) links: Vec<String>,
     pub(crate) comment: Option<String>,
@@ -420,7 +420,7 @@ impl Annotations {
 /// per-level `properties`; edge styles hold color, pattern, line width and per-sign
 /// `properties`), so the style keeps every attribute as written and gives typed accessors for
 /// the ones the format names.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Style {
     pub(crate) name: Option<String>,
     pub(crate) attributes: Vec<(String, String)>,
@@ -497,7 +497,7 @@ impl Style {
 /// position and the style name as attributes) and the **shaped** shape of GINsim 2 (a `<rect>`,
 /// `<ellipse>` or `<point>` child carrying the geometry as attributes). The attributes of either
 /// shape are kept as written, including the ones the model does not name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NodeLayout {
     pub(crate) kind: NodeLayoutKind,
     pub(crate) attributes: Vec<(String, String)>,
@@ -563,7 +563,7 @@ pub enum NodeLayoutKind {
 
 /// The geometry of a shaped node layout: the attributes of its `<rect>`, `<ellipse>` or `<point>`
 /// child, read by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeShapeGeometry<'a> {
     attributes: &'a [(String, String)],
 }
@@ -611,7 +611,7 @@ impl NodeShapeGeometry<'_> {
 /// GINsim 3 (`points`, `anchor`, `curve` and `style` as attributes of
 /// `<edgevisualsetting>`) and the shaped shape of GINsim 2 (a `<polyline>` child carrying the
 /// points and the line style). Both keep their attributes as written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EdgeLayout {
     pub(crate) kind: EdgeLayoutKind,
     pub(crate) attributes: Vec<(String, String)>,

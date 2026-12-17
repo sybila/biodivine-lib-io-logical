@@ -12,7 +12,7 @@ use crate::options::ReadOptions;
 /// The model keeps every entry of the archive it was read from — the document it reads and
 /// every other entry as bytes — so that nothing in the archive is lost between reading and
 /// writing it back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ArchiveEntry {
     pub(crate) name: String,
     pub(crate) bytes: Vec<u8>,

@@ -81,7 +81,7 @@ const INITIAL_STATE_ENTRY: &str = "GINsim-data/initialState";
 /// assert_eq!(a.terms()[0].conditions(), ["B & !C"]);
 /// assert_eq!(model.graph().edges()[0].sign(), Some(biodivine_lib_io_ginsim::Sign::Positive));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GinsimModel {
     pub(crate) entries: Vec<ArchiveEntry>,
     pub(crate) graph: GinmlGraph,
