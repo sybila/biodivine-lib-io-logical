@@ -8,11 +8,15 @@ license.workspace = true
 authors.workspace = true
 
 # The `xlsx` feature adds reading and writing of the XLSX workbook variant of the format, on top
-# of the CSV one. The crates it will need (`calamine` for reading, `rust_xlsxwriter` for writing)
-# are not resolvable in the offline build environment yet, so the feature is declared but
-# dependency-free until they are; see the workspace notes.
+# of the CSV one. The crates it needs (`calamine` for reading, `rust_xlsxwriter` for writing) come
+# with the feature implementation; until then the feature is declared and dependency-free.
 [features]
 xlsx = []
 
 [lints]
 workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core" }
+csv = "1.4.0"
+thiserror = "2.0.21"
