@@ -57,9 +57,9 @@ pub(crate) const NS_BQBIOL: &str = "http://biomodels.net/biology-qualifiers/";
 pub(crate) const NS_BQMODEL: &str = "http://biomodels.net/model-qualifiers/";
 /// `http://purl.org/dc/terms/`
 #[cfg(feature = "sbml")]
-#[cfg(feature = "sbml")]
 pub(crate) const NS_DCTERMS: &str = "http://purl.org/dc/terms/";
 /// `http://purl.org/dc/elements/1.1/` — the older spelling the reader also accepts.
+#[cfg(feature = "sbml")]
 pub(crate) const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 /// `http://www.w3.org/2001/vcard-rdf/3.0#`
 #[cfg(feature = "sbml")]
@@ -88,6 +88,7 @@ pub(crate) fn model_qualifier_namespace(qualifier: &str) -> &'static str {
 
 /// The resource URL of a compact identifier: an `identifiers.org` URL for a compact identifier,
 /// and the value itself for anything that is already a URL or a URN.
+#[cfg(feature = "sbml")]
 pub(crate) fn compact_to_resource(identifier: &str) -> String {
     let trimmed = identifier.trim();
     if trimmed.is_empty() {

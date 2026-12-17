@@ -258,6 +258,8 @@ pub mod bnet;
 pub mod booleannet;
 #[cfg(feature = "sbml")]
 pub mod sbml;
+#[cfg(feature = "tabular-qual")]
+pub mod tabular_qual;
 
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
