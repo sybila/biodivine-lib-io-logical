@@ -144,8 +144,9 @@
 //! of `x` selects a level of at least `k`, computed over the terms masked by the negation of
 //! every earlier term. The encoding **moves one level at a time**: from a valid state it walks
 //! the variable toward the selected level one step per step, and the valid states are the unary
-//! ones (all bits below the highest active bit set). The three Boolean converters apply it when
-//! the options allow a change of dynamics, and report it per encoded variable.
+//! ones (all bits below the highest active bit set): `(0,1,0)` reads as "2-like" and updates to
+//! `(1,1,0)`, not to another level. The three Boolean converters apply it when the options allow
+//! a change of dynamics, and report it per encoded variable.
 //!
 //! # Validation and term disjointness
 //!
