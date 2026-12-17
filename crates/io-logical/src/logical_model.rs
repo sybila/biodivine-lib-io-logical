@@ -220,7 +220,7 @@ impl LogicalModel {
     /// formats have no way to write "no update function" and instead write the identity function
     /// `x` (selecting level 1 exactly when the variable is already at level 1, and level 0
     /// otherwise), which leaves the level unchanged too. This method makes that rewrite explicit:
-    /// after it, every input has the [`identity`](Self::identity_update_function) update function
+    /// after it, every input has the identity update function
     /// instead of [`UpdateFunction::Unknown`], and so is no longer an input by the model's own
     /// definition — the two representations are interchangeable, and this is the one that turns
     /// into text in the Boolean formats.

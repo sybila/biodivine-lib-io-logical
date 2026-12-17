@@ -1,4 +1,4 @@
-//! Conversion between the BooleanNet text format and the common [`LogicalModel`](crate::LogicalModel).
+//! Conversion between the BooleanNet text format and the common [`LogicalModel`].
 //!
 //! A BooleanNet file holds update rules `name* = expression` with the keyword operators `not`,
 //! `and` and `or`, the reserved names `True`, `False` and `Random`, optional rank labels (`5: A*
@@ -7,18 +7,18 @@
 //!
 //! # What the conversion does
 //!
-//! [`to_logical`] reads a parsed [`BooleannetModel`] into the common model. Every target becomes
+//! [`to_logical`] reads a parsed `BooleannetModel` into the common model. Every target becomes
 //! a Boolean variable with its rule's function; the format writes an input as the identity `x* =
-//! x`, which reads back as the identity function (the explicit [`turn_identities_into_inputs`]
+//! x`, which reads back as the identity function (the explicit [`turn_identities_into_inputs`](crate::LogicalModel::turn_identities_into_inputs)
 //! turns such functions into inputs). `True` and `False` inside a function are the constants; an
 //! initial value `True`/`False` becomes the variable's initial level. Ranks order the update and
 //! have no place in the common model, so they are dropped and reported, and so is a `Random`
 //! initial value, which has no level.
 //!
-//! [`from_logical`] writes a common model back as a [`BooleannetModel`]. Every variable gets a
+//! [`from_logical`] writes a common model back as a `BooleannetModel`. Every variable gets a
 //! rule, so an input that nothing references is still written, as the identity `x* = x` (defect
 //! D10). An initial level becomes an initial-value statement. Names the format cannot write are
-//! refused by default and rewritten injectively under [`Renaming::Allow`](crate::Renaming::Allow);
+//! refused by default and rewritten injectively under [`Renaming::Allow`];
 //! a name with a `+` is valid here and kept as written, which is what keeps the original name
 //! alive for the formats that cannot write it (defect D18).
 //!

@@ -1,4 +1,4 @@
-//! Conversion between the `.aeon` format and the common [`LogicalModel`](crate::LogicalModel).
+//! Conversion between the `.aeon` format and the common [`LogicalModel`].
 //!
 //! The `.aeon` format writes regulations (`source -sign target`, with an optional `?` marking the
 //! regulation non-observable) and update functions (`$target: expression`, a Boolean expression
@@ -7,20 +7,20 @@
 //!
 //! # What the conversion does
 //!
-//! [`to_logical`] reads a parsed [`AeonModel`] into the common model: each variable becomes a
+//! [`to_logical`] reads a parsed `AeonModel` into the common model: each variable becomes a
 //! Boolean variable, each regulation keeps its sign and its observable mark (translated to
-//! *essentiality*: observable is [`Essentiality::Yes`](crate::Essentiality::Yes), non-observable
-//! [`Essentiality::Unknown`](crate::Essentiality::Unknown)), and each update function becomes the
+//! *essentiality*: observable is [`Essentiality::Yes`], non-observable
+//! [`Essentiality::Unknown`]), and each update function becomes the
 //! single term "level 1 when the expression holds, level 0 otherwise". The format's comments and
 //! `#!` annotations have no place in the common model, so they are dropped and reported.
 //!
-//! [`from_logical`] writes a common model back as an [`AeonModel`]. It is the reverse: a Boolean
+//! [`from_logical`] writes a common model back as an `AeonModel`. It is the reverse: a Boolean
 //! update function becomes an expression, an essential regulation becomes an observable one. A
 //! variable that is an *input* and that nothing else mentions has no place in a `.aeon` file
 //! (variables are regulation endpoints and function targets), so it is written with the identity
 //! function and reported; an input that regulates something is written through the regulation
 //! line alone, as the format intends. Names the format cannot express are refused by default and
-//! rewritten injectively under [`Renaming::Allow`](crate::Renaming::Allow).
+//! rewritten injectively under [`Renaming::Allow`].
 //!
 //! # Codes
 //!

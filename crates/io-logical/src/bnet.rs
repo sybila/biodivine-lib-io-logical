@@ -1,4 +1,4 @@
-//! Conversion between the `.bnet` truth-table format and the common [`LogicalModel`](crate::LogicalModel).
+//! Conversion between the `.bnet` truth-table format and the common [`LogicalModel`].
 //!
 //! A `.bnet` file is a header (`targets, factors`) and one line per target: `target, function`,
 //! optionally `, probability` for a probabilistic network. The function is a Boolean expression
@@ -7,19 +7,19 @@
 //!
 //! # What the conversion does
 //!
-//! [`to_logical`] reads a parsed [`BnetModel`] into the common model. A probabilistic network —
+//! [`to_logical`] reads a parsed `BnetModel` into the common model. A probabilistic network —
 //! one rule with a probability, or a target with more than one rule — has no counterpart in the
 //! common model, which holds a single Boolean function per variable, so it is the error
 //! `probabilistic-model` (or `repeated-target`). Otherwise every target becomes a Boolean variable
 //! with the rule's function, and a name that a function references but no rule targets is an input
 //! (its level never changes on its own).
 //!
-//! [`from_logical`] writes a common model back as a [`BnetModel`]. Every variable gets a rule, so
+//! [`from_logical`] writes a common model back as a `BnetModel`. Every variable gets a rule, so
 //! an input that nothing references is still written, as the identity function `x, x` — the
 //! format's way of saying a variable never changes (defect D10: dropping such an input damaged
 //! real models). Probabilities are never written, because the common model holds none. Names the
 //! format cannot write are refused by default and rewritten injectively under
-//! [`Renaming::Allow`](crate::Renaming::Allow), which is what keeps the rewriting of `β`, `a{1}`
+//! [`Renaming::Allow`], which is what keeps the rewriting of `β`, `a{1}`
 //! and a name that collides with `_1` valid and collision-free (defects D7 and D8).
 //!
 //! # Codes
