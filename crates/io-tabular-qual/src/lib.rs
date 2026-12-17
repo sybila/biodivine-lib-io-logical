@@ -128,6 +128,9 @@ mod rule;
 mod sheets;
 mod vocabulary;
 
+#[cfg(feature = "xlsx")]
+mod xlsx;
+
 mod bundle;
 mod csvutil;
 
@@ -155,6 +158,8 @@ pub fn print_rule(expression: &biodivine_lib_io_core::Expression) -> String {
     rule::print_expression(expression)
 }
 pub use crate::error::{ModelError, ReadError};
+#[cfg(feature = "xlsx")]
+pub use crate::xlsx::WorkbookError;
 pub use crate::level::Level;
 pub use crate::model::{Sheet, TabularQualModel};
 pub use crate::sheets::ignored_sheet::IgnoredSheet;

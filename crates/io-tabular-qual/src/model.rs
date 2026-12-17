@@ -8,6 +8,8 @@ use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Severity, Span, Text
 
 use crate::bundle;
 use crate::error::{ModelError, ReadError};
+#[cfg(feature = "xlsx")]
+use crate::xlsx::WorkbookError;
 use crate::sheets::{
     common, ignored_sheet, interactions_sheet, model_sheet, species_sheet, transitions_sheet,
 };
@@ -324,6 +326,49 @@ impl TabularQualModel {
         Ok(())
     }
 
+    /// Reads a model from an XLSX workbook (the `xlsx` feature).
+    ///
+    /// Every worksheet of the workbook is one sheet: the four sheets of the format are named
+    /// `Model`, `Species`, `Transitions` and `Interactions` (exactly, as in the CSV file names
+    /// without their prefix), and every other worksheet is kept as ignored content. The cells are
+    /// converted to the CSV text of their sheet and parsed by the same machinery as the CSV form,
+    /// so a workbook and its CSV version give equal models; see the
+    /// [crate documentation](crate) for the cell encoding.
+    #[cfg(feature = "xlsx")]
+    pub fn read_workbook_bytes(bytes: &[u8]) -> Result<Parsed<Self>, ParseError> {
+        crate::xlsx::read_workbook(bytes)
+    }
+
+    /// Reads a model from the XLSX workbook at `path` (the `xlsx` feature).
+    ///
+    /// This function touches the file system, as its name says.
+    #[cfg(feature = "xlsx")]
+    pub fn read_workbook_path(path: impl AsRef<Path>) -> Result<Parsed<Self>, ReadError> {
+        let bytes = std::fs::read(path.as_ref())?;
+        Ok(Self::read_workbook_bytes(&bytes)?)
+    }
+
+    /// Writes the model as an XLSX workbook into `writer` (the `xlsx` feature).
+    ///
+    /// Every sheet of the model becomes one worksheet, in the order of the model, with the cells
+    /// of its CSV text. The workbook reads back with [`TabularQualModel::read_workbook_bytes`];
+    /// trailing empty cells of a row are not distinguishable from absent cells in a workbook, so
+    /// they are the one content the round trip normalises away (the crate documentation says
+    /// which cell encodings are canonical).
+    #[cfg(feature = "xlsx")]
+    pub fn write_workbook(&self, writer: impl std::io::Write + Send) -> Result<(), WorkbookError> {
+        crate::xlsx::write_workbook(self, writer)
+    }
+
+    /// Writes the model as the XLSX workbook at `path` (the `xlsx` feature).
+    ///
+    /// This function touches the file system, as its name says; it does not create directories.
+    #[cfg(feature = "xlsx")]
+    pub fn write_workbook_path(&self, path: impl AsRef<Path>) -> Result<(), WorkbookError> {
+        let file = std::fs::File::create(path.as_ref())?;
+        self.write_workbook(std::io::BufWriter::new(file))
+    }
+
     /// The sheets, in the order they were read.
     pub fn sheets(&self) -> &[Sheet] {
         &self.sheets
@@ -504,13 +549,13 @@ impl FromStr for TabularQualModel {
 }
 
 /// One part of the input: the text of one sheet, and where its positions point.
-struct Part {
-    file_name: String,
+pub(crate) struct Part {
+    pub(crate) file_name: String,
     /// The text of the sheet, with a byte-order mark removed.
-    text: TextInput,
+    pub(crate) text: TextInput,
     /// The byte offset of the sheet text within the source the positions refer to: the whole
     /// text form of the model for a parse of that form, unused for parts read on their own.
-    base: usize,
+    pub(crate) base: usize,
 }
 
 /// Which sheet a part is.
@@ -533,7 +578,7 @@ impl SheetName {
 /// `position_source` is the text the positions of the diagnostics refer to: the whole text form
 /// for a parse of that form. Without it — parts read on their own — every position points into
 /// its own file.
-fn build(
+pub(crate) fn build(
     parts: Vec<Part>,
     position_source: Option<&TextInput>,
 ) -> Result<Parsed<TabularQualModel>, ParseError> {
