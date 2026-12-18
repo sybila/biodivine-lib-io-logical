@@ -673,6 +673,30 @@ node x {
 }
 
 #[test]
+fn a_missing_rate_falls_back_on_a_declared_logic_even_when_it_cannot_be_prepared() {
+    // The engine's fallback is per rate and reaches the `logic` attribute itself: a node with
+    // `rate_down` and a `logic` the derivation cannot prepare fails — the reference engine
+    // evaluates the attribute for the missing rate, and throws. It does not silently read the
+    // rate 0.
+    let model = bnd(
+        "\
+node x {
+    rate_down = 0;
+    logic = $nowhere;
+}
+",
+    );
+    let error = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect_err("the fallback reads the logic");
+    assert!(
+        matches!(&error, DerivationError::MissingParameter { parameter, attribute, .. }
+            if parameter == "nowhere" && attribute == "logic"),
+        "the error names the parameter and the attribute: {error}"
+    );
+}
+
+#[test]
 fn the_derived_functions_print_and_parse_back() {
     // The derived functions hold the operators of the format; printing them with the dialect
     // and reading the printing back gives the same tree.

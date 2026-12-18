@@ -742,10 +742,14 @@ fn prepare_node(
                 literal(on_true),
                 literal(on_false),
             ))),
-            None if source == DynamicsSource::Rates => Ok(Some(literal("0"))),
-            None if source == DynamicsSource::Logic => Err(logic_error.clone().unwrap_or_else(|| {
+            // The file declares a logic the derivation cannot prepare: the engine evaluates
+            // the attribute for the fallback rate, and throws — so the derivation fails, and
+            // names the problem. (A logic no rate reaches never comes here: the rates are
+            // written, and the fallback stands in only for a rate the file does not write.)
+            None if logic_declared => Err(logic_error.clone().unwrap_or_else(|| {
                 unreachable!("a declared logic was prepared above")
             })),
+            None if source == DynamicsSource::Rates => Ok(Some(literal("0"))),
             None => Ok(None),
         }
     };
