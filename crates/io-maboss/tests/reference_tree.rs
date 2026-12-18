@@ -19,7 +19,7 @@
 //! - the files that are not valid UTF-8: two copies of `p53_Mdm2.bnd` hold a Latin-1 byte
 //!   (0xC9) inside a `//` comment; the reference implementation reads files as bytes and does
 //!   not mind, and the text API of this crate requires UTF-8;
-//! - the files named `*-error.bnd`: four files the reference repository keeps as error
+//! - the files named `*-error.bnd`: five files the reference repository keeps as error
 //!   fixtures — its own test suite asserts that MaBoSS refuses them (`logic;` without a value,
 //!   a parenthesis that is never closed); this test asserts that the parser here refuses them
 //!   too;
