@@ -599,6 +599,81 @@ fn test_chain_model_moves_one_level_at_a_time_in_every_state() {
     check_exhaustive(&chain_model());
 }
 
+/// A Boolean variable whose condition names a multi-valued variable: the encoding reads the
+/// condition through the bits of that variable, because the encoded model holds the bits and
+/// not the variable — a condition left naming the multi-valued variable would name a variable
+/// the encoded model does not hold, and read it as level 0.
+#[test]
+fn a_boolean_variable_naming_a_multi_valued_one_is_read_through_the_bits() {
+    let mut model = LogicalModel::new();
+    model.add_variable(Variable::new(name("a"))).unwrap();
+    let mut x = Variable::new(name("x"));
+    x.set_max_level(Level::new(3)).unwrap();
+    model.add_variable(x).unwrap();
+    model
+        .set_update_function(
+            &name("x"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(2),
+                    comparison("a", ComparisonOperator::GreaterOrEqual, 1),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+    model.add_variable(Variable::new(name("b"))).unwrap();
+    model
+        .set_update_function(
+            &name("b"),
+            UpdateFunction::Specified {
+                terms: vec![Term::new(
+                    Level::new(1),
+                    comparison("x", ComparisonOperator::GreaterOrEqual, 2),
+                )],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    let encoded = model.boolean_encoding();
+    // Every condition of the encoded model names a variable the model holds.
+    for variable in encoded.variables() {
+        if let UpdateFunction::Specified { terms, .. } = variable.update_function() {
+            for term in terms {
+                assert_names_defined(term.condition(), &encoded);
+            }
+        }
+    }
+    // The bits of `x` are there, and `b` follows `x` at level 2 and more.
+    assert!(encoded.find_variable(&name("x_b1")).is_some());
+    assert!(encoded.find_variable(&name("x_b2")).is_some());
+    assert!(encoded.find_variable(&name("x_b3")).is_some());
+    check_exhaustive(&model);
+}
+
+/// Asserts that every comparison of a condition names a variable the model holds.
+fn assert_names_defined(condition: &Condition, model: &LogicalModel) {
+    match condition {
+        Condition::Comparison { variable, .. } => assert!(
+            model.find_variable(variable).is_some(),
+            "the condition names `{variable}`, which the model does not hold"
+        ),
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            for condition in conditions {
+                assert_names_defined(condition, model);
+            }
+        }
+        Condition::Not(inner) => assert_names_defined(inner, model),
+        Condition::Call { arguments, .. } => {
+            for argument in arguments {
+                assert_names_defined(argument, model);
+            }
+        }
+        Condition::True | Condition::False => {}
+    }
+}
+
 #[test]
 fn test_cro_model_with_overlapping_terms_moves_one_level_at_a_time() {
     check_exhaustive(&cro_model());
