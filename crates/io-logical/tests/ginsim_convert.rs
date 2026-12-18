@@ -846,3 +846,58 @@ fn evaluate_condition(condition: &Condition, state: &BTreeMap<String, u32>) -> b
         Condition::Call { .. } => panic!("a call has no meaning here"),
     }
 }
+
+/// An initial state that assigns a level above the maximum level of its node is a report entry,
+/// and the variable keeps no initial level.
+#[test]
+fn an_initial_level_above_the_maximum_is_reported() {
+    let model = read_ok(&archive(&[
+        (
+            GINML,
+            &format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <gxl>\n\
+                 {}\n\
+                 </gxl>\n",
+                r#"  <graph id="m" class="regulatory" nodeorder="A B">
+    <node id="A" maxvalue="1"/>
+    <node id="B" maxvalue="2"/>
+  </graph>"#
+            ),
+        ),
+        (
+            INITIAL,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<initialStates>
+  <initialState value="A;1 B;5"/>
+</initialStates>
+"#,
+        ),
+    ]));
+    let conversion = ginsim::to_logical(&model).expect("the fixture converts");
+    let logical = conversion.value().clone();
+    assert!(
+        conversion
+            .report()
+            .entries()
+            .iter()
+            .any(|entry| entry.code() == "initial-level-out-of-range"
+                && entry.variable().is_some_and(|name| name.as_str() == "B")),
+        "the report: {:?}",
+        conversion.report().entries()
+    );
+    assert_eq!(
+        logical
+            .find_variable(&VariableName::new("B").unwrap())
+            .unwrap()
+            .initial_level(),
+        None
+    );
+    assert_eq!(
+        logical
+            .find_variable(&VariableName::new("A").unwrap())
+            .unwrap()
+            .initial_level(),
+        Some(Level::new(1))
+    );
+}

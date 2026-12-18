@@ -419,26 +419,26 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
             ));
             continue;
         }
-        if let Some(level) = initial_levels.remove(node.id())
-            && level <= node.max_level()
-        {
-            if let Err(error) = variable.set_initial_level(Level::new(level)) {
-                errors.push(entry(
+        if let Some(level) = initial_levels.remove(node.id()) {
+            if level <= node.max_level() {
+                if let Err(error) = variable.set_initial_level(Level::new(level)) {
+                    errors.push(entry(
+                        "initial-level-out-of-range",
+                        Some(name.clone()),
+                        format!("the initial state of `{}`: {error}", node.id()),
+                    ));
+                }
+            } else {
+                report.push(entry(
                     "initial-level-out-of-range",
                     Some(name.clone()),
-                    format!("the initial state of `{}`: {error}", node.id()),
+                    format!(
+                        "the initial state assigns level {level} to `{}`, whose maximum level is {};",
+                        node.id(),
+                        node.max_level()
+                    ),
                 ));
             }
-        } else if let Some(level) = initial_levels.get(node.id()) {
-            report.push(entry(
-                "initial-level-out-of-range",
-                Some(name.clone()),
-                format!(
-                    "the initial state assigns level {level} to `{}`, whose maximum level is {};",
-                    node.id(),
-                    node.max_level()
-                ),
-            ));
         }
 
         // The annotations of the node.
