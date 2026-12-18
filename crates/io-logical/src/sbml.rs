@@ -16,9 +16,10 @@
 //! term becomes the default level. Whenever two terms can hold together while selecting different
 //! levels, the conversion reports a `conflicting-terms` entry (section 3.6.6 of the
 //! specification requires such terms to give equal levels; the model stays deterministic either
-//! way). A species that no transition outputs, or that a transition without function terms
-//! outputs, becomes a variable with an **unknown** update function — an input when nothing
-//! regulates it, which is how the format writes inputs.
+//! way). A species that no transition outputs becomes a variable with an **unknown** update
+//! function — an input when nothing regulates it, which is how the format writes inputs. A
+//! transition whose list of function terms holds no function term selects its default level in
+//! every state, and the variable keeps that constant function.
 //!
 //! A `<ci>` of a formula resolves as the specification's identifier rules state: the identifier
 //! of a qualitative species represents its level; the identifier of a [`QualInput`] represents

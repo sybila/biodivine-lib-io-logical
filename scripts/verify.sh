@@ -62,10 +62,14 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features sb
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features tabular-qual --all-targets -- -D warnings
 # The XLSX form of TabularQual on its own: it pulls the TabularQual crate with its `xlsx` feature.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features xlsx --all-targets -- -D warnings
-# The GINsim feature on its own, for the same reason. The crate has no ginsim module until its
-# converter lands, so the gate keeps the feature from silently becoming a surface that compiles
-# to nothing; the test gate below is the one that runs the crate's own suites.
+# The GINsim feature on its own, for the same reason: the converter module of the feature must
+# lint without the default features, and the gate keeps the feature from silently becoming a
+# surface that compiles to nothing.
 run cargo clippy -p biodivine-lib-io-logical --no-default-features --features ginsim --all-targets -- -D warnings
+# The GINsim feature together with the SBML feature: the GINsim corpus comparison reads GINsim's
+# own SBML exports, so the two features are tested together, and the single-feature lint above
+# must not be the only one the converter passes.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features ginsim,sbml --all-targets -- -D warnings
 
 # --- the format crates that are not workspace-default members of io-logical -------------------
 # TabularQual: the CSV model crate. It is a workspace member, so the gates above already lint,
@@ -120,6 +124,16 @@ run cargo test -p biodivine-lib-io-logical --features tabular-qual,sbml --releas
 # thread with a large stack. `--nocapture` so the per-set counts the run reports
 # (models compared, asserted paths, problems) are in the log.
 run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features tabular-qual,xlsx --release --test tabular_qual_reference -- --nocapture
+# The GINsim suites: the fixture tests of the converter, and — with `GINSIM_REQUIRE=1`, which
+# turns the self-skip into a failure — the corpus tests of `tests/ginsim_corpus.rs` (the 86-model
+# round trip, the comparison with GINsim's own SBML exports of the 49 models that hold one, and
+# the Boolean-encoding comparison against the booleanised exports of the 50 that hold one). The
+# features are off by default, so the two gates above compile the suites to zero tests. In
+# release: the corpus comparison evaluates the functions of up to a million states per variable
+# and builds BDDs over the booleanised models. `--nocapture` so the counts the corpus walk
+# reports (models converted, ids renamed, bits compared, exclusions) are in the log.
+run cargo test -p biodivine-lib-io-logical --features ginsim,sbml --release
+run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features ginsim,sbml --release --test ginsim_corpus -- --nocapture
 
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then

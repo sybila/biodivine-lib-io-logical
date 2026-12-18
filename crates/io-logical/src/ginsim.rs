@@ -82,6 +82,10 @@
 //! travel the same way: the `link` qualifiers become the links of the graph annotation and the
 //! notes its comment; creators, contributors, dates and further notes are report entries.
 //!
+//! The comparison of the converters with GINsim's own SBML exports — the 49 models with a
+//! multivalued export, the 50 with a booleanised one, and the examinations behind every
+//! difference — is written in `docs/ginsim-export-comparison.md` of this crate.
+//!
 //! # Codes
 //!
 //! Report entries and errors produced here, in kebab-case:
@@ -260,7 +264,7 @@ fn entry(code: &str, variable: Option<VariableName>, message: impl Into<String>)
 /// Reads a GINsim model into the common model.
 ///
 /// The rules the conversion follows, and everything it reports, are in the [module
-/// documentation](ginsim).
+/// documentation](self).
 pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, ConversionError> {
     let mut report: Vec<ReportEntry> = Vec::new();
     let mut errors: Vec<ReportEntry> = Vec::new();
@@ -855,7 +859,7 @@ enum Piece {
 /// Writes a common model as a GINsim model.
 ///
 /// The rules the conversion follows, and everything it reports, are in the [module
-/// documentation](ginsim). The written model reads back through the format crate, and its
+/// documentation](self). The written model reads back through the format crate, and its
 /// update functions select the same levels as the ones they were written from — the corpus test
 /// of this crate asserts both over the GINsim models of the corpus.
 pub fn from_logical(
