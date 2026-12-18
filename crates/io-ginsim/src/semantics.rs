@@ -567,7 +567,8 @@ impl std::fmt::Debug for Condition {
                         pending.extend(pieces.into_iter().rev());
                     }
                     Condition::Not(inner) => {
-                        pending.push(DebugPiece::Text(Cow::Borrowed(")")));
+                        // `!` needs no parentheses of its own: the operands that need them
+                        // carry theirs.
                         pending.push(DebugPiece::Node(inner));
                         pending.push(DebugPiece::Text(Cow::Borrowed("!")));
                     }
@@ -1366,4 +1367,87 @@ fn error(code: &'static str, span: Span, text: &str, message: String) -> Diagnos
         span.position(text)
     };
     Diagnostic::new(code, Severity::Error, span, position, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variable(name: &str) -> Condition {
+        Condition::Comparison {
+            variable: name.to_string(),
+            operator: ComparisonOperator::GreaterOrEqual,
+            level: 1,
+        }
+    }
+
+    #[test]
+    fn a_comparison_of_a_missing_variable_is_false() {
+        assert!(!variable("a").evaluate(&BTreeMap::new()));
+        let mut state = BTreeMap::new();
+        state.insert("a".to_string(), 1);
+        assert!(variable("a").evaluate(&state));
+        state.insert("a".to_string(), 0);
+        assert!(!variable("a").evaluate(&state));
+    }
+
+    #[test]
+    fn the_boolean_structure_follows_the_constants() {
+        assert!(Condition::and(vec![]).evaluate(&BTreeMap::new()));
+        assert!(!Condition::or(vec![]).evaluate(&BTreeMap::new()));
+        let mut state = BTreeMap::new();
+        state.insert("a".to_string(), 2);
+        state.insert("b".to_string(), 0);
+        // !("a" >= 1 & "b" >= 1)
+        let condition =
+            Condition::Not(Box::new(Condition::and(vec![variable("a"), variable("b")])));
+        assert!(condition.evaluate(&state));
+        // ("a" >= 1 | "b" >= 1)
+        let condition = Condition::or(vec![variable("a"), variable("b")]);
+        assert!(condition.evaluate(&state));
+    }
+
+    #[test]
+    fn the_debug_form_is_compact_and_structural() {
+        let condition = Condition::Not(Box::new(Condition::and(vec![
+            variable("a"),
+            Condition::Comparison {
+                variable: "b".to_string(),
+                operator: ComparisonOperator::Equal,
+                level: 0,
+            },
+        ])));
+        assert_eq!(format!("{condition:?}"), "!(\"a\" >= 1 & \"b\" == 0)");
+        assert_eq!(format!("{:?}", Condition::True), "true");
+        assert_eq!(format!("{:?}", Condition::or(vec![])), "false");
+    }
+
+    #[test]
+    fn a_deep_chain_is_cloned_compared_and_dropped_without_recursion() {
+        // A chain of a hundred thousand conjunctions: the derived operations would overflow the
+        // stack; the iterative ones do not.
+        let mut condition = variable("a");
+        for _ in 0..100_000 {
+            condition = Condition::and(vec![condition, variable("b")]);
+        }
+        let cloned = condition.clone();
+        assert_eq!(cloned, condition);
+        let mut state = BTreeMap::new();
+        state.insert("a".to_string(), 1);
+        state.insert("b".to_string(), 1);
+        assert!(condition.evaluate(&state));
+        drop(condition);
+    }
+
+    #[test]
+    fn references_split_into_source_and_level() {
+        assert_eq!(split_reference("A"), Ok(("A", None)));
+        assert_eq!(split_reference("Net1:3"), Ok(("Net1", Some(3))));
+        assert_eq!(split_reference("Bub2-Bfa1:2"), Ok(("Bub2-Bfa1", Some(2))));
+        assert!(split_reference("A:").is_err());
+        assert!(split_reference("A:x").is_err());
+        assert!(split_reference("A:99999999999999999999").is_err());
+        // A name without a colon keeps its colons out of the level: the split takes the last one.
+        assert_eq!(split_reference("A:1:2"), Ok(("A:1", Some(2))));
+    }
 }
