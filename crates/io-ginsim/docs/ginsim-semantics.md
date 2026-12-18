@@ -101,14 +101,25 @@ The evidence, all from the corpus and all confirmed against the exports:
 ### 3.2 A reference without a colon: `X`
 
 `X` holds when the level of `X` is at least the **lowest level at which `X` regulates the
-variable being defined**: the smallest `minvalue` among the edges from `X` to it (the format
-default of a missing `minvalue` is 1), and 1 when `X` has no edge to it.
+variable being defined**: the smallest effective `minvalue` among the edges from `X` to it, and 1
+when `X` has no edge to it. The effective `minvalue` of an edge is its explicit `minvalue`, or —
+when it carries no `minvalue` but carries `effects` — the lowest level its effects name; an edge
+with neither carries the format default of 1.
 
 - **Model 146, bare `Clb2` in the rule of `Sic1`.** `Clb2` (max level 3) regulates `Sic1` only
   through `Clb2:Sic1:1` (`minvalue="2" maxvalue="2"`) and `Clb2:Sic1:2` (`minvalue="3"`). The
   export reads the bare `Clb2` as `Clb2 >= 2`, not `Clb2 >= 1`: a level 1 of `Clb2` does not
   regulate `Sic1` at all, and the export treats the bare reference as inactive there. The same
   model's bare `Clb5` (edges from `minvalue="2"`) reads as `Clb5 >= 2`.
+- **Model 167, bare `Bap` in the rule of `Bin`.** The single edge `Bap:Bin` carries no `minvalue`
+  and effects at levels 2 and 3 (`effects="2:positive 3:positive"`). Both exports of the model —
+  the multivalued SBML of `source.biomodels.sbml` and the booleanised `source.booleanized.sbml` —
+  read the bare `Bap` as `Bap >= 2`, the lowest effect level, and not as `Bap >= 1`. Every other
+  model of the corpus holds effects edges whose effects start at level 1, where the two readings
+  coincide; model 167 is the one that tells them apart, and its exports are the evidence. (The
+  activation of an edge in a parameter entry keeps the explicit range, `minvalue` to `maxvalue`,
+  with the default of 1: no corpus model holds a parameter table over an edge whose effects start
+  above level 1, so the exports decide the reference alone.)
 
 A reference to a variable the graph does not define is the diagnostic `unknown-variable`; a colon
 reference that matches more than one edge is `ambiguous-edge-reference`. Both fail the reading of

@@ -911,15 +911,36 @@ fn split_reference(name: &str) -> Result<(&str, Option<u32>), &'static str> {
     }
 }
 
-/// The lowest level at which `source` regulates `target`: the smallest `minvalue` among the edges
-/// from `source` to `target` (the format default of a missing `minvalue` is 1), and 1 when
-/// `source` has no edge to `target`.
+/// The lowest level at which `source` regulates `target`: the smallest effective `minvalue`
+/// among the edges from `source` to `target`, and 1 when `source` has no edge to `target`.
 fn regulation_threshold(source: &Variable, target: &Variable, graph: &GinmlGraph) -> u32 {
     graph
         .edges()
         .iter()
         .filter(|edge| edge.source() == source.id() && edge.target() == target.id())
-        .filter_map(|edge| edge.min_value())
+        .map(effective_min_value)
+        .min()
+        .unwrap_or(1)
+}
+
+/// The level at which an edge begins to act: its explicit `minvalue`, or — when it carries no
+/// `minvalue` but carries `effects` — the lowest level its effects name. GINsim's own exports
+/// read a bare reference this way: the `Bap` edge of corpus model 167 carries effects at levels
+/// 2 and 3 and no `minvalue`, and both exports of that model read the bare reference `Bap` in
+/// the rule of `Bin` as `Bap >= 2`. An edge with neither carries the format default of 1.
+///
+/// This is the threshold of a *reference*; the activation of an edge (in a parameter entry) is
+/// its explicit range, `minvalue` to `maxvalue`, with the format default of 1 for a missing
+/// `minvalue` — the two coincide in every model of the corpus but one (no corpus model holds a
+/// parameter table over an edge whose effects start above level 1), and the exports decide the
+/// reference alone.
+fn effective_min_value(edge: &Edge) -> u32 {
+    if let Some(min) = edge.min_value() {
+        return min;
+    }
+    edge.effects()
+        .iter()
+        .map(|effect| effect.level())
         .min()
         .unwrap_or(1)
 }

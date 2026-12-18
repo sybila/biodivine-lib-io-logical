@@ -817,3 +817,79 @@ fn nesting_deeper_than_the_limit_is_a_diagnostic() {
         error.diagnostics()
     );
 }
+
+/// A bare reference to an edge whose `effects` start above level 1 and that carries no
+/// `minvalue`: GINsim's exports read the reference at the lowest effect level (corpus model
+/// 167's `Bin`, whose `Bap` edge has effects at levels 2 and 3 and whose two exports read the
+/// bare `Bap` in the rule of `Bin` as `Bap >= 2`).
+#[test]
+fn a_bare_reference_reads_the_effect_levels_of_an_edge_without_minvalue() {
+    let model = model_of(
+        r#"  <graph id="m" class="regulatory" nodeorder="Bap Bin">
+    <node id="Bap" maxvalue="3"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="Bin" maxvalue="2">
+      <value val="1"><exp str="Bap"/></value>
+      <nodevisualsetting x="10" y="20" style=""/>
+    </node>
+    <edge id="Bin:Bap" from="Bin" to="Bap" effects="1:positive 2:positive">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+    <edge id="Bap:Bin" from="Bap" to="Bin" effects="2:positive 3:positive">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+  </graph>"#,
+    );
+    let function = model.update_function("Bin").expect("a rule");
+    for bap in 0..=3u32 {
+        let expected = if bap >= 2 { 1 } else { 0 };
+        assert_eq!(
+            function.select(&state(&[("Bap", bap)])),
+            expected,
+            "at Bap = {bap}"
+        );
+    }
+    // An edge whose effects start at level 1 reads as the format default: the two coincide.
+    let model = model_of(
+        r#"  <graph id="m" class="regulatory" nodeorder="Bap Bin">
+    <node id="Bap" maxvalue="2"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="Bin" maxvalue="1">
+      <value val="1"><exp str="Bap"/></value>
+      <nodevisualsetting x="10" y="20" style=""/>
+    </node>
+    <edge id="Bap:Bin" from="Bap" to="Bin" effects="1:positive 2:positive">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+  </graph>"#,
+    );
+    let function = model.update_function("Bin").expect("a rule");
+    for bap in 0..=2u32 {
+        let expected = if bap >= 1 { 1 } else { 0 };
+        assert_eq!(
+            function.select(&state(&[("Bap", bap)])),
+            expected,
+            "at Bap = {bap}"
+        );
+    }
+    // An edge with neither effects nor minvalue keeps the format default of 1.
+    let model = model_of(
+        r#"  <graph id="m" class="regulatory" nodeorder="Bap Bin">
+    <node id="Bap" maxvalue="2"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="Bin" maxvalue="1">
+      <value val="1"><exp str="Bap"/></value>
+      <nodevisualsetting x="10" y="20" style=""/>
+    </node>
+    <edge id="Bap:Bin" from="Bap" to="Bin" sign="positive">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+  </graph>"#,
+    );
+    let function = model.update_function("Bin").expect("a rule");
+    for bap in 0..=2u32 {
+        let expected = if bap >= 1 { 1 } else { 0 };
+        assert_eq!(
+            function.select(&state(&[("Bap", bap)])),
+            expected,
+            "at Bap = {bap}"
+        );
+    }
+}
