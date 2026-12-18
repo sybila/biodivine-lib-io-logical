@@ -222,8 +222,10 @@ impl Variable {
     /// The builder cannot produce an invalid value: every method sets one part of the variable,
     /// and [`build`](VariableBuilder::build) assembles the element with the attributes the
     /// format gives it (`id` and `maxvalue` always, the others when set). A variable built this
-    /// way carries no rule, no annotations, no layout and no ignored content; add those by
-    /// editing the graph, or read them from a document that has them.
+    /// way carries the expression terms and the annotation links and comment the builder
+    /// received, and no layout and no ignored content; the parameter-based encoding of the
+    /// update function, the layout and the ignored content come from reading a document that
+    /// has them.
     pub fn builder(id: impl Into<String>) -> VariableBuilder {
         VariableBuilder {
             id: id.into(),
@@ -231,6 +233,8 @@ impl Variable {
             max_level: 1,
             base_value: None,
             is_input: false,
+            terms: Vec::new(),
+            annotations: Annotations::default(),
         }
     }
 }
@@ -243,6 +247,8 @@ pub struct VariableBuilder {
     max_level: u32,
     base_value: Option<u32>,
     is_input: bool,
+    terms: Vec<ExpressionTerm>,
+    annotations: Annotations,
 }
 
 impl VariableBuilder {
@@ -269,13 +275,45 @@ impl VariableBuilder {
         self.with_input(true)
     }
 
+    /// Adds one `<value>` element: the level the expressions select, and the expressions
+    /// themselves — the expression-based encoding of the update function. Several calls add
+    /// several terms, in call order; the reader keeps the document order of the `<value>`
+    /// elements, which is the order this builds.
+    ///
+    /// `conditions` may not be empty (see [`ExpressionTerm::new`]); the text of an expression is
+    /// written as given and read back unchanged, but the crate's semantics functions parse it
+    /// when the model is given meaning.
+    pub fn with_expression_term(
+        mut self,
+        level: u32,
+        conditions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.terms
+            .push(ExpressionTerm::new(level, conditions.into_iter().map(Into::into).collect()));
+        self
+    }
+
+    /// Adds one annotation link: a `xlink:href` of a `<link>` element of the variable's
+    /// annotation. Several calls add several links, in call order.
+    pub fn with_annotation_link(mut self, href: impl Into<String>) -> Self {
+        self.annotations.links.push(href.into());
+        self
+    }
+
+    /// Sets the comment of the variable's annotation: the text of its `<comment>` element. A
+    /// second call replaces the first.
+    pub fn with_annotation_comment(mut self, comment: impl Into<String>) -> Self {
+        self.annotations.comment = Some(comment.into());
+        self
+    }
+
     fn with_input(mut self, is_input: bool) -> Self {
         self.is_input = is_input;
         self
     }
 
-    /// Assembles the variable. It has no rule, no annotations, no layout and no ignored content,
-    /// and its attributes are the ones the format gives it, in the order the reader produces.
+    /// Assembles the variable. It carries no layout and no ignored content, and its attributes
+    /// are the ones the format gives it, in the order the reader produces.
     pub fn build(self) -> Variable {
         let mut attributes: Vec<(String, String)> = vec![
             ("id".to_string(), self.id.clone()),
@@ -298,8 +336,8 @@ impl VariableBuilder {
             base_value: self.base_value,
             is_input: self.is_input,
             parameters: Vec::new(),
-            terms: Vec::new(),
-            annotations: Annotations::default(),
+            terms: self.terms,
+            annotations: self.annotations,
             layout: NodeLayout {
                 kind: NodeLayoutKind::Empty,
                 attributes: Vec::new(),
@@ -349,6 +387,17 @@ pub struct ExpressionTerm {
 }
 
 impl ExpressionTerm {
+    /// A term that selects `level` when any of `conditions` holds: `conditions` are the `str`
+    /// attributes of the element's `<exp>` children, in the order the format keeps them.
+    ///
+    /// The list may not be empty: a `<value>` element without an expression reads back without
+    /// the term (the format's reader keeps no such element), so a term the model should survive
+    /// writing holds at least one expression. The text of an expression is kept as written;
+    /// reading its structure is the business of whoever gives the model semantics.
+    pub fn new(level: u32, conditions: Vec<String>) -> Self {
+        Self { level, conditions }
+    }
+
     /// The level the term selects (`val` attribute; the format default is 0).
     pub fn level(&self) -> u32 {
         self.level
@@ -440,6 +489,103 @@ impl Edge {
     /// The child elements of `<edge>` the model does not interpret, in document order.
     pub fn ignored(&self) -> &[IgnoredElement] {
         &self.ignored
+    }
+
+    /// Starts building a new edge from `source` to `target`: the two ids the format requires.
+    ///
+    /// The builder cannot produce an invalid value: [`build`](EdgeBuilder::build) assembles the
+    /// element with the attributes the format gives it, in the order the reader produces. An
+    /// edge built this way carries no annotations, no layout and no ignored content, and its
+    /// `effects` attribute is empty; those come from reading a document that has them. Adding it
+    /// to a model is [`GinsimModel::add_edge`](crate::GinsimModel::add_edge), which checks the
+    /// endpoints against the graph.
+    pub fn builder(source: impl Into<String>, target: impl Into<String>) -> EdgeBuilder {
+        EdgeBuilder {
+            id: None,
+            source: source.into(),
+            target: target.into(),
+            min_value: None,
+            max_value: None,
+            sign: None,
+        }
+    }
+}
+
+/// Builds an [`Edge`], one part at a time; see [`Edge::builder`].
+#[derive(Debug, Clone)]
+pub struct EdgeBuilder {
+    id: Option<String>,
+    source: String,
+    target: String,
+    min_value: Option<u32>,
+    max_value: Option<u32>,
+    sign: Option<Sign>,
+}
+
+impl EdgeBuilder {
+    /// Sets the `id` of the edge. The format allows an edge without one; the references of a
+    /// parameter table that name edges by id find only the ones that carry one.
+    pub fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// Sets the `minvalue` attribute: the lowest level of the source at which the edge acts.
+    /// Without it the format default (1) applies, and a reference `X:k` in an expression does
+    /// not name this edge — only an *explicit* `minvalue` does.
+    pub fn with_min_value(mut self, level: u32) -> Self {
+        self.min_value = Some(level);
+        self
+    }
+
+    /// Sets the `maxvalue` attribute: the highest level of the source at which the edge acts;
+    /// without it the edge acts at every level above `minvalue`.
+    pub fn with_max_value(mut self, level: u32) -> Self {
+        self.max_value = Some(level);
+        self
+    }
+
+    /// Sets the `sign` attribute of the edge.
+    pub fn with_sign(mut self, sign: Sign) -> Self {
+        self.sign = Some(sign);
+        self
+    }
+
+    /// Assembles the edge. Its attributes are the ones set, in the order the reader produces
+    /// them (sorted by name, which is the order every attribute of a GINsim document has).
+    pub fn build(self) -> Edge {
+        let mut attributes: Vec<(String, String)> = Vec::new();
+        if let Some(id) = &self.id {
+            attributes.push(("id".to_string(), id.clone()));
+        }
+        attributes.push(("from".to_string(), self.source.clone()));
+        attributes.push(("to".to_string(), self.target.clone()));
+        if let Some(min) = self.min_value {
+            attributes.push(("minvalue".to_string(), min.to_string()));
+        }
+        if let Some(max) = self.max_value {
+            attributes.push(("maxvalue".to_string(), max.to_string()));
+        }
+        if let Some(sign) = self.sign {
+            attributes.push(("sign".to_string(), sign.as_str().to_string()));
+        }
+        attributes.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Edge {
+            id: self.id,
+            source: self.source,
+            target: self.target,
+            min_value: self.min_value,
+            max_value: self.max_value,
+            sign: self.sign,
+            effects: Vec::new(),
+            annotations: Annotations::default(),
+            layout: EdgeLayout {
+                kind: EdgeLayoutKind::Empty,
+                attributes: Vec::new(),
+            },
+            attributes,
+            ignored: Vec::new(),
+        }
     }
 }
 

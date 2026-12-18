@@ -491,3 +491,210 @@ fn written_entry(archive_bytes: &[u8], name: &str) -> Vec<u8> {
     std::io::Read::read_to_end(&mut file, &mut bytes).expect("the entry reads");
     bytes
 }
+
+/// A model built entirely through the editing surface — variables with expression terms and
+/// annotations, edges, initial conditions and the graph annotation — writes a document that
+/// reads back as the same model, and the semantics of the written model resolves its references.
+#[test]
+fn a_constructed_model_with_rules_and_regulations_round_trips() {
+    let mut model = GinsimModel::new();
+    model
+        .add_variable(
+            biodivine_lib_io_ginsim::Variable::builder("A")
+                .with_max_level(2)
+                .with_annotation_link("pubmed:12345")
+                .with_annotation_link("http://example.org/model")
+                .with_annotation_comment("the target of B")
+                .with_expression_term(1, ["B:1"])
+                .with_expression_term(2, ["B:1 | C"])
+                .build(),
+        )
+        .expect("A is new");
+    model
+        .add_variable(
+            biodivine_lib_io_ginsim::Variable::builder("B")
+                .with_expression_term(1, ["C"])
+                .build(),
+        )
+        .expect("B is new");
+    model
+        .add_variable(
+            biodivine_lib_io_ginsim::Variable::builder("C")
+                .as_input()
+                .build(),
+        )
+        .expect("C is new");
+    model
+        .add_edge(
+            biodivine_lib_io_ginsim::Edge::builder("B", "A")
+                .with_id("B:A")
+                .with_min_value(1)
+                .with_sign(biodivine_lib_io_ginsim::Sign::Positive)
+                .build(),
+        )
+        .expect("B and A exist");
+    model
+        .add_edge(
+            biodivine_lib_io_ginsim::Edge::builder("C", "A")
+                .with_id("C:A")
+                .with_sign(biodivine_lib_io_ginsim::Sign::Negative)
+                .build(),
+        )
+        .expect("C and A exist");
+    model
+        .add_edge(
+            biodivine_lib_io_ginsim::Edge::builder("C", "B")
+                .with_id("C:B")
+                .with_min_value(1)
+                .with_max_value(1)
+                .with_sign(biodivine_lib_io_ginsim::Sign::Positive)
+                .build(),
+        )
+        .expect("C and B exist");
+    model.set_graph_annotations(
+        vec!["pubmed:999".to_string()],
+        Some("the whole model"),
+    );
+    model.set_initial_conditions(Some(biodivine_lib_io_ginsim::InitialConditions::new(
+        vec![biodivine_lib_io_ginsim::InitialCondition::new(
+            Some("start"),
+            vec![
+                ("A".to_string(), 1),
+                ("B".to_string(), 0),
+                ("C".to_string(), 1),
+            ],
+        )],
+        vec![biodivine_lib_io_ginsim::InitialCondition::new(
+            None,
+            vec![("C".to_string(), 1)],
+        )],
+    )));
+
+    let written = model.write_bytes();
+    assert_eq!(written, model.write_bytes(), "the writing is deterministic");
+    let reread = read_ok(&written);
+    assert_eq!(reread, model, "the constructed model round trips");
+
+    // The written document holds the parts the editing surface set.
+    let ginml = std::str::from_utf8(
+        reread
+            .find_entry(GINML)
+            .expect("the written archive holds the model document")
+            .bytes(),
+    )
+    .expect("the written document is UTF-8");
+    assert!(ginml.contains(r#"<exp str="B:1 | C"/>"#), "{ginml}");
+    assert!(ginml.contains("xlink:href=\"pubmed:12345\""), "{ginml}");
+    assert!(ginml.contains("<comment>the target of B</comment>"), "{ginml}");
+    assert!(ginml.contains(r#"minvalue="1""#), "{ginml}");
+    let initial = std::str::from_utf8(
+        reread
+            .find_entry(INITIAL)
+            .expect("the written archive holds the initial states")
+            .bytes(),
+    )
+    .expect("the initial states are UTF-8");
+    assert!(initial.contains(r#"name="start" value="A;1 B;0 C;1""#), "{initial}");
+    assert!(initial.contains(r#"<input value="C;1"/>"#), "{initial}");
+
+    // The semantics of the written model resolves its references: `B:1` names the edge whose
+    // explicit minvalue is 1, and `C` is the level reference at the edge default.
+    let function = reread.update_function("A").expect("A has a rule");
+    assert_eq!(function.default_level(), 0);
+    assert_eq!(function.terms().len(), 2);
+    let states: &[(u32, u32, u32)] = &[
+        (0, 0, 0),
+        (0, 0, 1),
+        (0, 1, 0),
+        (0, 1, 1),
+        (1, 0, 0),
+        (1, 0, 1),
+        (1, 1, 0),
+        (1, 1, 1),
+        (2, 0, 0),
+        (2, 0, 1),
+        (2, 1, 0),
+        (2, 1, 1),
+    ];
+    for (a, b, c) in states {
+        let state = std::collections::BTreeMap::from([
+            ("A".to_string(), *a),
+            ("B".to_string(), *b),
+            ("C".to_string(), *c),
+        ]);
+        // Level 2 when B:1 (B >= 1) or C (C >= 1); level 1 when B:1; otherwise 0.
+        let b1 = *b >= 1;
+        let c1 = *c >= 1;
+        let expected = if b1 || c1 { 2 } else { 0 };
+        assert_eq!(
+            function.select(&state),
+            expected,
+            "at A = {a}, B = {b}, C = {c}"
+        );
+    }
+    // The graph annotation and the initial conditions read back.
+    assert_eq!(
+        reread.graph().annotations().links(),
+        ["pubmed:999".to_string()]
+    );
+    assert_eq!(
+        reread.graph().annotations().comment(),
+        Some("the whole model")
+    );
+    let conditions = reread.initial_conditions().expect("the initial conditions");
+    assert_eq!(conditions.states().len(), 1);
+    assert_eq!(conditions.states()[0].name(), Some("start"));
+    assert_eq!(conditions.inputs().len(), 1);
+}
+
+/// An edge whose endpoint the graph does not hold is refused.
+#[test]
+fn add_edge_refuses_unknown_endpoints() {
+    let mut model = GinsimModel::new();
+    model
+        .add_variable(
+            biodivine_lib_io_ginsim::Variable::builder("A").build(),
+        )
+        .expect("A is new");
+    let edge = biodivine_lib_io_ginsim::Edge::builder("A", "Ghost").build();
+    match model.add_edge(edge) {
+        Err(EditError::UnknownVariable { id }) => assert_eq!(id, "Ghost"),
+        other => panic!("an edge to a missing variable must be refused, got {other:?}"),
+    }
+    let edge = biodivine_lib_io_ginsim::Edge::builder("Ghost", "A").build();
+    match model.add_edge(edge) {
+        Err(EditError::UnknownVariable { id }) => assert_eq!(id, "Ghost"),
+        other => panic!("an edge from a missing variable must be refused, got {other:?}"),
+    }
+    assert!(model.graph().edges().is_empty());
+}
+
+/// Replacing the initial conditions of a read model regenerates the entry in place; removing
+/// them removes the entry.
+#[test]
+fn set_initial_conditions_replaces_and_removes_the_entry() {
+    let model = minimal_model();
+    let mut edited = model.clone();
+    edited.set_initial_conditions(Some(
+        biodivine_lib_io_ginsim::InitialConditions::new(
+            vec![biodivine_lib_io_ginsim::InitialCondition::new(
+                None,
+                vec![("A".to_string(), 1), ("B".to_string(), 0)],
+            )],
+            Vec::new(),
+        ),
+    ));
+    let reread = read_ok(&edited.write_bytes());
+    assert_eq!(reread, edited);
+    let conditions = reread.initial_conditions().expect("the conditions read");
+    assert_eq!(conditions.states().len(), 1);
+    assert_eq!(conditions.states()[0].value(), "A;1 B;0");
+
+    let mut removed = edited;
+    removed.set_initial_conditions(None);
+    assert!(removed.initial_conditions().is_none());
+    assert!(removed.find_entry(INITIAL).is_none());
+    let reread = read_ok(&removed.write_bytes());
+    assert_eq!(reread, removed);
+    assert!(reread.initial_conditions().is_none());
+}

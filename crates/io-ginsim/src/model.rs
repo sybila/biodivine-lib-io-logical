@@ -13,7 +13,7 @@ use crate::error::{EditError, ReadError};
 use crate::initial::{InitialCondition, InitialConditions, LevelAssignment};
 use crate::options::ReadOptions;
 use crate::semantics::UpdateFunction;
-use crate::types::{GinmlGraph, Variable};
+use crate::types::{Edge, GinmlGraph, Variable};
 
 /// The entry that holds the model document in the archives GINsim writes.
 const GINML_ENTRY: &str = "GINsim-data/regulatoryGraph.ginml";
@@ -384,6 +384,64 @@ impl GinsimModel {
         }
         found.attributes.sort_by(|(a, _), (b, _)| a.cmp(b));
         Ok(())
+    }
+
+    /// Adds an edge to the graph, built with [`Edge::builder`](crate::Edge::builder).
+    ///
+    /// Fails with [`EditError::UnknownVariable`] when the edge's source or target is not a
+    /// variable of the graph: an edge between variables the graph does not hold is not a model
+    /// the format can read back. The edges keep the order they were added in.
+    pub fn add_edge(&mut self, edge: Edge) -> Result<(), EditError> {
+        for endpoint in [&edge.source, &edge.target] {
+            if !self
+                .graph
+                .variables
+                .iter()
+                .any(|variable| variable.id == *endpoint)
+            {
+                return Err(EditError::UnknownVariable {
+                    id: endpoint.clone(),
+                });
+            }
+        }
+        self.graph.edges.push(edge);
+        Ok(())
+    }
+
+    /// Sets the initial conditions of the model: the named states and the inputs of the
+    /// `initialState` entry. [`None`] removes the entry and the conditions.
+    ///
+    /// The entry is regenerated from the conditions, so writing the model writes the conditions
+    /// and reading the result back gives equal conditions. An entry the model already holds
+    /// keeps its place in the archive; otherwise the entry is appended at the end.
+    pub fn set_initial_conditions(&mut self, conditions: Option<InitialConditions>) {
+        match &conditions {
+            Some(conditions) => {
+                let bytes = crate::write::render_initial_states(conditions).into_bytes();
+                match self
+                    .entries
+                    .iter_mut()
+                    .find(|entry| entry.name == INITIAL_STATE_ENTRY)
+                {
+                    Some(entry) => entry.bytes = bytes,
+                    None => self.entries.push(ArchiveEntry {
+                        name: INITIAL_STATE_ENTRY.to_string(),
+                        bytes,
+                    }),
+                }
+            }
+            None => self.entries.retain(|entry| entry.name != INITIAL_STATE_ENTRY),
+        }
+        self.initial_conditions = conditions;
+    }
+
+    /// Sets the annotation of the graph itself: its links (the `xlink:href` values of the
+    /// `<link>` elements of its link list) and its comment (the text of its `<comment>`
+    /// element). The other content of the annotation — its attributes and its ignored children —
+    /// is kept as it was.
+    pub fn set_graph_annotations(&mut self, links: Vec<String>, comment: Option<&str>) {
+        self.graph.annotations.links = links;
+        self.graph.annotations.comment = comment.map(str::to_string);
     }
 
     /// Writes the model as the bytes of a `.zginml` archive.

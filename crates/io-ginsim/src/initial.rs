@@ -15,6 +15,12 @@ pub struct InitialConditions {
 }
 
 impl InitialConditions {
+    /// The initial states and inputs of an entry that holds `states` and `inputs`, in the order
+    /// given. The written entry keeps that order, and reading it back gives an equal value.
+    pub fn new(states: Vec<InitialCondition>, inputs: Vec<InitialCondition>) -> Self {
+        InitialConditions { states, inputs }
+    }
+
     /// The initial states, in document order.
     pub fn states(&self) -> &[InitialCondition] {
         &self.states
@@ -41,6 +47,31 @@ pub struct InitialCondition {
 }
 
 impl InitialCondition {
+    /// A condition that assigns `assignments` — `(variable, level)` pairs — and that the entry
+    /// names `name` when it names one. The `value` the written entry holds is the pairs joined
+    /// as `variable;level` tokens separated by spaces, in the order given, and reading it back
+    /// gives an equal condition.
+    ///
+    /// A variable id may not contain whitespace or a semicolon: the token shape of the format
+    /// could not hold it, and the written entry would not read back as this condition. The
+    /// ids of a GINsim document never contain them.
+    pub fn new(name: Option<&str>, assignments: Vec<(String, u32)>) -> Self {
+        let value = assignments
+            .iter()
+            .map(|(variable, level)| format!("{variable};{level}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        InitialCondition {
+            name: name.map(str::to_string),
+            value,
+            assignments: assignments
+                .into_iter()
+                .map(|(variable, level)| LevelAssignment { variable, level })
+                .collect(),
+            malformed: Vec::new(),
+        }
+    }
+
     /// The name the entry gives the state, or [`None`] when it carries none.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()

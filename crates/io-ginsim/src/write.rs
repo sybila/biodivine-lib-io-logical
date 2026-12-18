@@ -28,6 +28,7 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use crate::dtd::DocumentType;
 use crate::ignored::{IgnoredChild, IgnoredElement};
+use crate::initial::InitialConditions;
 use crate::types::*;
 
 /// The namespace the GINML format binds the `xlink` prefix to.
@@ -101,6 +102,34 @@ pub(crate) fn render_document(
         render_ignored(&mut out, ignored);
     }
     out.push_str("\n</gxl>\n");
+    out
+}
+
+/// Writes the `initialState` entry of a model: the `<initialStates>` element with the states
+/// and then the inputs, each one the `name` and `value` attributes the format holds. The entry
+/// reads back as the conditions it was rendered from (see [`InitialConditions`]).
+pub(crate) fn render_initial_states(conditions: &InitialConditions) -> String {
+    let mut out = String::new();
+    out.push_str(XML_DECLARATION);
+    out.push_str("<initialStates>\n");
+    for (state, element) in conditions
+        .states
+        .iter()
+        .map(|state| (state, "initialState"))
+        .chain(conditions.inputs.iter().map(|state| (state, "input")))
+    {
+        out.push_str("  <");
+        out.push_str(element);
+        if let Some(name) = &state.name {
+            out.push_str(" name=\"");
+            escape_attribute(&mut out, name);
+            out.push('"');
+        }
+        out.push_str(" value=\"");
+        escape_attribute(&mut out, &state.value);
+        out.push_str("\"/>\n");
+    }
+    out.push_str("</initialStates>\n");
     out
 }
 
