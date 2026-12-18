@@ -40,8 +40,9 @@
 //! # What this crate supports
 //!
 //! - reading a model — [`MaBoSSModel::read_parts`] from the parts the caller holds, the
-//!   multi-file form of the format, and [`MaBoSSModel::from_str`] (or [`BndModel::parse`]) for
-//!   the single-`.bnd` case; writing it back — [`MaBoSSModel::write_parts`], [`Display`];
+//!   multi-file form of the format, and [`std::str::FromStr`] for [`MaBoSSModel`] (or
+//!   [`BndModel::parse`]) for the single-`.bnd` case; writing it back —
+//!   [`MaBoSSModel::write_parts`] and [`std::fmt::Display`] of the two file types;
 //! - the whole content of both files: every declaration, every attribute, the comments, the
 //!   initial states including the groups, the schedules and the run settings;
 //! - round trips: for every model `m`, `parse(m.to_string())` equals `m` — only whitespace,
@@ -88,8 +89,8 @@
 //! - `multiple-bnd-parts` — the parts hold more than one `.bnd` file;
 //! - `unexpected-part` — a part of a reading is named neither `.bnd` nor `.cfg`.
 //!
-//! A parse never succeeds with warnings; [`Parsed`] is the return type because every format crate
-//! has it, and the warnings list of a successful reading is empty.
+//! A parse never succeeds with warnings; [`biodivine_lib_io_core::Parsed`] is the return type
+//! because every format crate has it, and the warnings list of a successful reading is empty.
 //!
 //! # Example
 //!

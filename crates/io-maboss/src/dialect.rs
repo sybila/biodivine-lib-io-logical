@@ -117,8 +117,8 @@ static CACHED: OnceLock<Dialect> = OnceLock::new();
 
 /// The expression dialect of the format: the operators of the table above, C-style identifiers,
 /// real numeric literals, calls of any name with any number of arguments (the format lets a
-/// user function be called, and the set of functions is not part of the file), and the nesting
-/// limit of [`NESTING_LIMIT`].
+/// user function be called, and the set of functions is not part of the file), and a nesting
+/// limit of one million grouping constructs.
 ///
 /// The dialect describes the operators the printer needs and the shape of the tokens; the
 /// lexical rules of the two files — the `$` of a parameter, the `@` of an alias, the strings of

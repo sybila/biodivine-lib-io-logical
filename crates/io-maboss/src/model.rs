@@ -48,9 +48,8 @@ impl ConfigPart {
 ///
 /// The `.bnd` file is the model; the configurations are optional and several may come with one
 /// network. Reading and writing work on the parts the caller holds — the multi-file form of the
-/// format — with [`MaBoSSModel::read_parts`] and [`MaBoSSModel::write_parts`]; the file system
-/// is touched only by [`MaBoSSModel::read_path`] and [`MaBoSSModel::write_path`], whose names say
-/// so.
+/// format — with [`MaBoSSModel::read_parts`] and [`MaBoSSModel::write_parts`]; nothing here
+/// touches the file system, and [`std::str::FromStr`] reads the single-`.bnd` case.
 ///
 /// # Example
 ///
