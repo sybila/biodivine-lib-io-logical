@@ -222,6 +222,7 @@ fn run(corpus: PathBuf) -> Vec<ModelResult> {
         };
 
         mark!("enumerate");
+        let _ = &phase;
         let phases: Vec<String> = timings
             .iter()
             .map(|(name, d)| format!("{name}={:.1}s", d.as_secs_f64()))
@@ -565,6 +566,12 @@ fn propose_node_name(name: &str) -> String {
     {
         let rest: String = proposed.chars().skip(1).collect();
         proposed = format!("_{rest}");
+    }
+    // A name that sanitises to a keyword of the grammar is still no identifier; an underscore
+    // makes it one, and the rewriting machinery refines a collision with its `_2`, `_3`, …
+    // suffixes.
+    if !is_valid_node_name(&proposed) {
+        proposed.push('_');
     }
     proposed
 }

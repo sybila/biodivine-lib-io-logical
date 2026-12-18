@@ -1628,16 +1628,18 @@ impl crate::expression_walk::ConditionBuilder for MabossBuilder {
     }
 }
 
-/// Folds the parts of an `And` or an `Or` into one expression, left to right. The parts are
-/// moved, not cloned: a right-associative chain is a binary tree a hundred thousand deep, and
-/// cloning the accumulated expression at every step would be quadratic in its length.
+/// Folds the parts of an `And` or an `Or` into one expression, to the right: the MaBoSS grammar
+/// groups `&` and `|` to the right, so a right-nested chain prints without parentheses and
+/// reads back as the same tree. The parts are moved, not cloned: a chain a hundred thousand
+/// deep would be quadratic in its length if the accumulated expression were cloned at every
+/// step.
 fn fold(parts: Vec<Expression>, operator: &str) -> Expression {
     let mut parts = parts.into_iter();
-    let Some(mut result) = parts.next() else {
+    let Some(mut result) = parts.next_back() else {
         return Expression::literal(if operator == "&" { "1" } else { "0" }, Span::new(0, 0));
     };
-    for part in parts {
-        result = Expression::infix(result, operator, part);
+    while let Some(part) = parts.next_back() {
+        result = Expression::infix(part, operator, result);
     }
     result
 }
@@ -1683,6 +1685,12 @@ fn propose_node_name(name: &str) -> String {
     {
         let rest: String = proposed.chars().skip(1).collect();
         proposed = format!("_{rest}");
+    }
+    // A name that sanitises to a keyword of the grammar is still no identifier; an underscore
+    // makes it one, and the rewriting machinery refines a collision with its `_2`, `_3`, …
+    // suffixes.
+    if !is_valid_node_name(&proposed) {
+        proposed.push('_');
     }
     proposed
 }
