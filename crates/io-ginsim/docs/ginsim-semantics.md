@@ -119,8 +119,9 @@ The evidence is functional — every level that holds several expressions equals
 condition only under the disjunctive reading — and structural: the crate builds the condition of
 such a level as an `Or` with one child per expression, and the corpus test asserts both.
 
-The largest case is model 146's `Sic1`, whose single level holds six expressions; its export is
-one function term that equals the disjunction of all six over every state.
+The largest levels hold six expressions (five levels of the corpus do: two in model 146 — `Sic1`
+among them — two in model 159 and one in model 082). `Sic1`'s export is one function term that
+equals the disjunction of all six over every state.
 
 ## 5. Terms, their order, and the default level
 
