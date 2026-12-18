@@ -43,8 +43,8 @@
 //!   constants;
 //! - `unresolvable-interaction` — an interaction of a parameter entry matches neither an edge id
 //!   nor a pair of variables the graph holds;
-//! - `no-update-rule` — the variable carries neither expression rules nor parameter entries, so
-//!   it has no update function to read.
+//! - `no-update-rule` — the variable carries neither expression rules, parameter entries nor a
+//!   base value, so it has no update function to read.
 //!
 //! # Example
 //!
@@ -977,8 +977,8 @@ pub(crate) fn expression_update_function(
     Ok(Some(build_function(terms, diagnostics)?))
 }
 
-/// The update function of `variable` from its parameter entries, or [`None`] when it carries no
-/// parameter entry.
+/// The update function of `variable` from its parameter entries and its base value, or [`None`]
+/// when it carries neither.
 pub(crate) fn parameter_update_function(
     graph: &GinmlGraph,
     id: &str,
@@ -987,7 +987,9 @@ pub(crate) fn parameter_update_function(
         Some(variable) => variable,
         None => return Err(unknown_variable_error(id)),
     };
-    if variable.parameters().is_empty() {
+    // A base value is an implicit parameter entry, so a variable that carries one has a
+    // parameter-based function even with no `<parameter>` element (see `update_function`).
+    if variable.parameters().is_empty() && variable.base_value().is_none() {
         return Ok(None);
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
@@ -1027,14 +1029,20 @@ pub(crate) fn update_function(graph: &GinmlGraph, id: &str) -> Result<UpdateFunc
         Some(variable) => variable,
         None => return Err(unknown_variable_error(id)),
     };
-    if variable.terms().is_empty() && variable.parameters().is_empty() {
+    // A base value is an implicit parameter entry (section 6.3 of the crate's semantics
+    // document): a variable that carries one has a parameter-based function even when it holds
+    // no `<parameter>` element. GINsim's own SBML exports confirm it — the export of corpus
+    // model 158's `N` (a base value of 1 and no entries) is exactly the implicit entry: level 1
+    // when no incoming edge acts, 0 otherwise.
+    let has_parameters = !variable.parameters().is_empty() || variable.base_value().is_some();
+    if variable.terms().is_empty() && !has_parameters {
         return Err(ParseError::single(error(
             "no-update-rule",
             Span::new(0, 0),
             "",
             format!(
-                "the variable `{id}` carries neither expression rules nor parameter entries, so \
-                 it has no update function to read"
+                "the variable `{id}` carries neither expression rules, parameter entries nor a \
+                 base value, so it has no update function to read"
             ),
         )));
     }
@@ -1047,7 +1055,7 @@ pub(crate) fn update_function(graph: &GinmlGraph, id: &str) -> Result<UpdateFunc
             terms.push((term.level(), Condition::or(conditions)));
         }
     }
-    if !variable.parameters().is_empty() {
+    if has_parameters {
         terms.extend(parameter_function(variable, graph, &mut diagnostics));
     }
     build_function(terms, diagnostics)

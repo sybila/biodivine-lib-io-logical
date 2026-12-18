@@ -499,8 +499,9 @@ impl GinsimModel {
         crate::semantics::expression_update_function(&self.graph, variable)
     }
 
-    /// The update function of the variable with this id from its parameter entries alone, or
-    /// [`None`] when it carries no parameter entry.
+    /// The update function of the variable with this id from its parameter entries alone — the
+    /// entries and the implicit entry of its base value — or [`None`] when it carries no
+    /// parameter entry and no base value.
     ///
     /// Fails as [`update_function`](Self::update_function) does, for the entries alone.
     pub fn parameter_update_function(

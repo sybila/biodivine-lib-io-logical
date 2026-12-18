@@ -438,6 +438,52 @@ fn the_base_value_is_an_implicit_entry() {
     }
 }
 
+/// A base value is a function even when the node carries no entry at all: the implicit entry is
+/// the whole function (corpus model 158's `N`, whose export gives level 1 exactly when neither
+/// incoming edge acts — section 6.3 of the semantics document).
+#[test]
+fn a_base_value_alone_is_a_function() {
+    let model = model_of(
+        r#"  <graph id="m" class="regulatory" nodeorder="CI Cro N">
+    <node id="CI" maxvalue="2"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="Cro" maxvalue="3"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="N" maxvalue="1" basevalue="1"><nodevisualsetting x="10" y="20" style=""/></node>
+    <edge id="CI_N_0" from="CI" to="N" minvalue="1" sign="negative">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+    <edge id="Cro_N_0" from="Cro" to="N" minvalue="2" sign="negative">
+      <edgevisualsetting points="0,0" style=""/>
+    </edge>
+  </graph>"#,
+    );
+    // The parameter function exists and is the implicit entry; the merged function is it too.
+    let parameter = model
+        .parameter_update_function("N")
+        .expect("reads")
+        .expect("the base value is a parameter-based function");
+    let merged = model.update_function("N").expect("a rule");
+    assert_eq!(merged, parameter);
+    // Level 1 exactly when neither edge acts: CI at 0 and Cro at 1 or less (model 158's export).
+    for ci in 0..=2 {
+        for cro in 0..=3 {
+            let expected = if ci == 0 && cro <= 1 { 1 } else { 0 };
+            assert_eq!(
+                merged.select(&state(&[("CI", ci), ("Cro", cro)])),
+                expected,
+                "at CI = {ci}, Cro = {cro}"
+            );
+        }
+    }
+    // A variable with neither a rule nor a base value still fails.
+    let without_base = model_of(
+        r#"  <graph id="m" class="regulatory" nodeorder="A">
+    <node id="A" maxvalue="1"><nodevisualsetting x="0" y="0" style=""/></node>
+  </graph>"#,
+    );
+    assert!(without_base.parameter_update_function("A").unwrap().is_none());
+    assert!(without_base.update_function("A").is_err());
+}
+
 /// An interaction `source:target:level` with no edge of that id is a level reference on the
 /// source (corpus model 152's `mCa` and `cTR`).
 #[test]

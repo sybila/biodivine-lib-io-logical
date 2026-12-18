@@ -126,8 +126,8 @@
 //!   constants;
 //! - `unresolvable-interaction` — an interaction of a parameter entry matches neither an edge id
 //!   nor a pair of variables the graph holds;
-//! - `no-update-rule` — the variable carries neither expression rules nor parameter entries, so
-//!   it has no update function to read.
+//! - `no-update-rule` — the variable carries neither expression rules, parameter entries nor a
+//!   base value, so it has no update function to read.
 //!
 //! # Example
 //!

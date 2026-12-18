@@ -127,8 +127,11 @@ fn run(corpus: &Path) {
                 }
             }
 
-            if expression.is_empty() && parameters.is_empty() {
-                // A variable without a rule has no update function to read.
+            let has_base_value = variable.base_value().is_some();
+            if expression.is_empty() && parameters.is_empty() && !has_base_value {
+                // A variable without a rule has no update function to read. A base value is a
+                // rule: the implicit entry of the semantics document, which the exports confirm
+                // (section 6.3), so such a variable is compared below like any other.
                 let error = model
                     .update_function(&id)
                     .expect_err("a variable without a rule fails");
@@ -168,9 +171,9 @@ fn run(corpus: &Path) {
             );
             assert_eq!(
                 parameter_function.is_some(),
-                !parameters.is_empty(),
+                !parameters.is_empty() || has_base_value,
                 "model {model_id}, variable {id}: the parameter function is there exactly when \
-                 the variable has parameter entries"
+                 the variable has parameter entries or a base value"
             );
 
             // The disjunction of the levels that hold several expressions: the condition of such

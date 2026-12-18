@@ -29,8 +29,11 @@ Sixty-three corpus models hold expression rules, forty-nine hold parameter entri
 hold both (the counts overlap: a model counts in both groups when some node of it holds both).
 Fifty of the 86 models are multi-valued (some node has `maxvalue` above 1).
 
-A variable may also carry **neither**: 390 corpus variables do, 330 of them inputs (`input="true"`).
-Such a variable has no update function to read; the crate reports `no-update-rule` for it.
+A variable may also carry **neither**: 375 corpus variables do, 330 of them inputs (`input="true"`).
+Such a variable has no update function to read; the crate reports `no-update-rule` for it. A
+variable whose only rule content is a `basevalue` attribute does carry a function — the implicit
+entry of section 6.3 — and 15 corpus variables hold nothing but a base value; their exports equal
+that entry (section 6.3).
 
 ## 2. Reading an expression
 
@@ -198,6 +201,14 @@ including the models whose tables are auto-generated combinations of hundreds of
   least one acting edge — yet the export selects level 1 there: the base value supplies it. And
   `Smo_1` (`basevalue="2"`) selects level 2 where nothing acts, while the states where an edge
   acts but no entry is (`Ptc_1 = 1`, `Hh_1 = 0`) select level 0, as the default says.
+- The implicit entry is the node's function even when the node carries **no** explicit entry at
+  all: 15 corpus variables hold nothing but a base value — model 158's `N`, 189's `TrpE`, 192's
+  `Ci1` to `Ci6`, 197's `CiR_1` to `CiR_4`, 096's `EGF` and 097's `Ap` and `Ap2` — and every
+  export of them equals the implicit entry. Model 158's `N` (`basevalue="1"`, incoming edges
+  `CI`→`N` at level 1 and `Cro`→`N` at level 2) is exported as level 1 exactly when `CI = 0` and
+  `Cro <= 1`, the state in which neither edge acts; model 192's `Ci1` is exported as level 1
+  exactly when its single incoming edge is inactive. The crate reads these as the function of
+  their implicit entry, not as `no-update-rule`.
 - The level of the variable is the **maximum `val` among the active entries** (equivalently: the
   first term in descending order that holds); the default is 0 when no entry is active. An entry
   with `val="0"` (model 162's `Brk`) can never raise the level above 0.
@@ -270,7 +281,7 @@ should treat an input as an input and never read its function; the crate's funct
 rule the file holds, and an empty expression fails to parse (the shared parser reports it), which
 is the honest outcome for a rule that says nothing.
 
-A variable with neither encoding fails with `no-update-rule` (390 corpus variables, 330 of them
+A variable with neither encoding fails with `no-update-rule` (375 corpus variables, 330 of them
 inputs).
 
 ## 9. Translating the conditions into another model
