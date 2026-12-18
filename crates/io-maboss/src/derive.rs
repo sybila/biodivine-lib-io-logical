@@ -166,7 +166,11 @@ impl ParameterValues {
     /// writes it as the division that produces it, and a rate reading it fails its zero tests.
     pub fn insert(&mut self, name: impl Into<String>, value: f64) {
         let name = name.into();
-        match self.entries.iter_mut().find(|(existing, _)| *existing == name) {
+        match self
+            .entries
+            .iter_mut()
+            .find(|(existing, _)| *existing == name)
+        {
             Some((_, slot)) => *slot = value,
             None => self.entries.push((name, value)),
         }
@@ -183,7 +187,9 @@ impl ParameterValues {
 
     /// The parameters and their values, in the order they were inserted.
     pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> + '_ {
-        self.entries.iter().map(|(name, value)| (name.as_str(), *value))
+        self.entries
+            .iter()
+            .map(|(name, value)| (name.as_str(), *value))
     }
 }
 
@@ -340,7 +346,9 @@ pub enum LogicComparison {
 #[non_exhaustive]
 pub enum DerivationError {
     /// An expression of a rate references a parameter the values do not hold.
-    #[error("the {attribute} of node `{node}` references the parameter `${parameter}`, which the values do not hold")]
+    #[error(
+        "the {attribute} of node `{node}` references the parameter `${parameter}`, which the values do not hold"
+    )]
     MissingParameter {
         /// The node whose attribute holds the expression.
         node: String,
@@ -350,7 +358,9 @@ pub enum DerivationError {
         parameter: String,
     },
     /// An expression of a rate references an attribute the node does not hold.
-    #[error("the {attribute} of node `{node}` references the alias `@{alias}`, which the node does not define")]
+    #[error(
+        "the {attribute} of node `{node}` references the alias `@{alias}`, which the node does not define"
+    )]
     UnknownAlias {
         /// The node whose attribute holds the expression.
         node: String,
@@ -375,7 +385,9 @@ pub enum DerivationError {
     },
     /// A rate calls a function whose meaning is not in the file: the user links the functions
     /// into the simulation at run time.
-    #[error("the {attribute} of node `{node}` calls the function `{function}`, whose meaning the derivation does not know")]
+    #[error(
+        "the {attribute} of node `{node}` calls the function `{function}`, whose meaning the derivation does not know"
+    )]
     UnknownFunction {
         /// The node whose attribute holds the expression.
         node: String,
@@ -386,7 +398,9 @@ pub enum DerivationError {
     },
     /// An expression of a rate references a node the network does not declare. The reference
     /// implementation refuses it too (`Network::compile`: `node … used but not defined`).
-    #[error("the {attribute} of node `{node}` references the node `{name}`, which the network does not declare")]
+    #[error(
+        "the {attribute} of node `{node}` references the node `{name}`, which the network does not declare"
+    )]
     UnknownNode {
         /// The node whose attribute holds the expression.
         node: String,
@@ -415,7 +429,9 @@ pub enum DerivationError {
     },
     /// Expanding the aliases of a rate multiplies faster than the file is long: the expansion
     /// exceeds the limit of the derivation.
-    #[error("expanding the aliases of the {attribute} of node `{node}` produces more than {limit} expressions")]
+    #[error(
+        "expanding the aliases of the {attribute} of node `{node}` produces more than {limit} expressions"
+    )]
     AliasExpansionTooLarge {
         /// The node whose attribute holds the expression.
         node: String,
@@ -570,9 +586,7 @@ impl BndModel {
             });
         }
 
-        Ok(Derivation {
-            nodes: derivations,
-        })
+        Ok(Derivation { nodes: derivations })
     }
 }
 
@@ -746,9 +760,9 @@ fn prepare_node(
             // the attribute for the fallback rate, and throws — so the derivation fails, and
             // names the problem. (A logic no rate reaches never comes here: the rates are
             // written, and the fallback stands in only for a rate the file does not write.)
-            None if logic_declared => Err(logic_error.clone().unwrap_or_else(|| {
-                unreachable!("a declared logic was prepared above")
-            })),
+            None if logic_declared => Err(logic_error
+                .clone()
+                .unwrap_or_else(|| unreachable!("a declared logic was prepared above"))),
             None if source == DynamicsSource::Rates => Ok(Some(literal("0"))),
             None => Ok(None),
         }
@@ -783,8 +797,7 @@ fn prepare_node(
     } else {
         let x = Expression::identifier(node.name, Span::new(0, 0));
         let up = Expression::infix(rate_up.clone().expect("built above"), ">", literal("0"));
-        let down =
-            Expression::infix(rate_down.clone().expect("built above"), ">", literal("0"));
+        let down = Expression::infix(rate_down.clone().expect("built above"), ">", literal("0"));
         Some(Expression::infix(
             Expression::infix(Expression::prefix("!", x.clone()), "&", up),
             "|",
@@ -869,7 +882,7 @@ fn prepare(
                                     node: node.to_owned(),
                                     attribute: attribute.to_owned(),
                                     parameter: parameter.to_owned(),
-                                })
+                                });
                             }
                         }
                     } else if let Some(alias) = name.strip_prefix('@') {
@@ -904,7 +917,8 @@ fn prepare(
                     // (`engine/src/BuiltinFunctions.cc`): `log(value[, base])` and
                     // `exp(value[, base])`. Every other call is a function the user links into
                     // the simulation at run time; its meaning is not in the file.
-                    if matches!(name.as_str(), "log" | "exp") && (1..=2).contains(&arguments.len()) {
+                    if matches!(name.as_str(), "log" | "exp") && (1..=2).contains(&arguments.len())
+                    {
                         work.push(Work::BuildCall {
                             name,
                             count: arguments.len(),
@@ -947,8 +961,10 @@ fn prepare(
             },
             Work::OpenAlias(name) => {
                 if let Some(position) = active.iter().position(|open| *open == name) {
-                    let mut cycle: Vec<String> =
-                        active[position..].iter().map(|name| (*name).to_owned()).collect();
+                    let mut cycle: Vec<String> = active[position..]
+                        .iter()
+                        .map(|name| (*name).to_owned())
+                        .collect();
                     cycle.push(name.to_owned());
                     return Err(DerivationError::AliasCycle {
                         node: node.to_owned(),
@@ -988,11 +1004,7 @@ fn prepare(
                     return Err(too_large(node, attribute));
                 }
             }
-            Work::BuildCall {
-                name,
-                count,
-                span,
-            } => {
+            Work::BuildCall { name, count, span } => {
                 let mut arguments = Vec::with_capacity(count);
                 for _ in 0..count {
                     arguments.push(out.pop().expect("an argument is on the stack"));

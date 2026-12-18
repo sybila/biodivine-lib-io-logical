@@ -52,8 +52,14 @@ fn a_parameter_without_a_value_is_an_error_naming_it() {
         }
     );
     let message = error.to_string();
-    assert!(message.contains("$missing"), "the message names it: {message}");
-    assert!(message.contains('x'), "the message names the node: {message}");
+    assert!(
+        message.contains("$missing"),
+        "the message names it: {message}"
+    );
+    assert!(
+        message.contains('x'),
+        "the message names the node: {message}"
+    );
 }
 
 #[test]
@@ -62,12 +68,10 @@ fn a_model_without_a_configuration_names_the_parameters_it_meets() {
     // file order, and within a node the logic, then rate_up, then rate_down. Giving the first
     // parameter a value surfaces the next — every parameter the rates reference is named in
     // turn.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node a { rate_up = $alpha; rate_down = 0; }
 node b { rate_up = 0; rate_down = $beta; }
-",
-    );
+");
     let error = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect_err("no parameter has a value");
@@ -136,7 +140,9 @@ fn a_rate_that_is_not_decidable_from_zero_tests_is_an_error_naming_it() {
         .derive_functions(&values(&[("z", 2.0)]), &DerivationOptions::new())
         .expect_err("the rate divides by zero when x is false");
     match &error {
-        DerivationError::RateNotDecidable { attribute, state, .. } => {
+        DerivationError::RateNotDecidable {
+            attribute, state, ..
+        } => {
             assert_eq!(attribute, "rate_down");
             assert_eq!(state, &vec![false], "the state where x is false");
         }
@@ -167,10 +173,17 @@ fn aliases_that_reference_each_other_in_a_cycle_are_an_error_naming_the_cycle() 
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect_err("the aliases cycle");
     match &error {
-        DerivationError::AliasCycle { node, attribute, cycle } => {
+        DerivationError::AliasCycle {
+            node,
+            attribute,
+            cycle,
+        } => {
             assert_eq!(node, "x");
             assert_eq!(attribute, "rate_up");
-            assert_eq!(cycle, &vec!["a".to_owned(), "rate_up".to_owned(), "a".to_owned()]);
+            assert_eq!(
+                cycle,
+                &vec!["a".to_owned(), "rate_up".to_owned(), "a".to_owned()]
+            );
         }
         other => panic!("the aliases cycle: {other}"),
     }
@@ -180,7 +193,10 @@ fn aliases_that_reference_each_other_in_a_cycle_are_an_error_naming_the_cycle() 
     let error = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect_err("the rate is its own alias");
-    assert!(matches!(error, DerivationError::AliasCycle { .. }), "{error}");
+    assert!(
+        matches!(error, DerivationError::AliasCycle { .. }),
+        "{error}"
+    );
 }
 
 #[test]
@@ -220,11 +236,9 @@ fn the_two_builtin_functions_are_evaluated_as_the_reference_evaluates_them() {
     // `log` and `exp` are the two functions the reference implementation builds in
     // (`engine/src/BuiltinFunctions.cc`): their values are numbers, and the derivation reads
     // them. `log(8, 2)` is 3, `exp(0)` is 1: both rates fire, and the node becomes true.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x { rate_up = log(8, 2); rate_down = 0; }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -233,7 +247,11 @@ node x { rate_up = log(8, 2); rate_down = 0; }
         assert_eq!(leaf, "x");
         Some(0.0)
     };
-    assert_eq!(eval_core(x.function(), &resolve), 1.0, "log(8, 2) > 0 fires the rate");
+    assert_eq!(
+        eval_core(x.function(), &resolve),
+        1.0,
+        "log(8, 2) > 0 fires the rate"
+    );
 
     let model = bnd("node x { rate_up = exp(0); rate_down = 0; }\n");
     let derivation = model
@@ -244,7 +262,11 @@ node x { rate_up = log(8, 2); rate_down = 0; }
         assert_eq!(leaf, "x");
         Some(0.0)
     };
-    assert_eq!(eval_core(x.function(), &resolve), 1.0, "exp(0) > 0 fires the rate");
+    assert_eq!(
+        eval_core(x.function(), &resolve),
+        1.0,
+        "exp(0) > 0 fires the rate"
+    );
 
     // The domain errors are the ones of the machine, and they make the rate undecidable: the
     // error names it.
@@ -308,13 +330,16 @@ fn a_configuration_parameter_that_does_not_denote_a_number_is_an_error_naming_it
     let config = biodivine_lib_io_maboss::RunConfigModel::parse("$a = $b;\n$b = 1;\n")
         .expect("the configuration parses")
         .into_value();
-    let error = ParameterValues::from_config(&config)
-        .expect_err("`$b` has no value when `$a` is read");
+    let error =
+        ParameterValues::from_config(&config).expect_err("`$b` has no value when `$a` is read");
     assert!(
         matches!(&error, DerivationError::UnresolvableParameter { parameter, .. } if parameter == "a"),
         "the error names the parameter: {error}"
     );
-    assert!(error.to_string().contains("$b"), "the message names it: {error}");
+    assert!(
+        error.to_string().contains("$b"),
+        "the message names it: {error}"
+    );
 
     // A call is not a number either.
     let config = biodivine_lib_io_maboss::RunConfigModel::parse("$a = f(1);\n")
@@ -335,19 +360,26 @@ fn a_configuration_parameter_that_does_not_denote_a_number_is_an_error_naming_it
 fn the_loss_of_the_rates_is_report_data() {
     // A conversion to a Boolean model loses the rates of every node that writes one; the
     // source of the dynamics is that report entry.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x { rate_up = $k; rate_down = 0; }
 node y { logic = x; }
 node z { }
-",
-    );
+");
     let derivation = model
         .derive_functions(&values(&[("k", 1.0)]), &DerivationOptions::new())
         .expect("the derivation");
-    assert_eq!(derivation.find("x").expect("x").source(), DynamicsSource::Rates);
-    assert_eq!(derivation.find("y").expect("y").source(), DynamicsSource::Logic);
-    assert_eq!(derivation.find("z").expect("z").source(), DynamicsSource::Neither);
+    assert_eq!(
+        derivation.find("x").expect("x").source(),
+        DynamicsSource::Rates
+    );
+    assert_eq!(
+        derivation.find("y").expect("y").source(),
+        DynamicsSource::Logic
+    );
+    assert_eq!(
+        derivation.find("z").expect("z").source(),
+        DynamicsSource::Neither
+    );
 }
 
 #[test]
@@ -355,16 +387,14 @@ fn a_logic_attribute_that_disagrees_is_report_data_and_the_rates_win() {
     // The rates say: false becomes true when `$k > 0`, and a true node stays true (`rate_down`
     // is 0). The logic says: the node follows `p` alone. In the state `x = 1, p = 0` the two
     // differ; the derived function follows the rates.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node p { rate_up = 0; rate_down = 0; }
 node x {
     logic = p;
     rate_up = $k ? 1.0 : 0.0;
     rate_down = 0.0;
 }
-",
-    );
+");
     let derivation = model
         .derive_functions(&values(&[("k", 1.0)]), &DerivationOptions::new())
         .expect("the derivation");
@@ -417,16 +447,14 @@ fn a_logic_attribute_that_agrees_is_reported_as_agreeing() {
     // gives next(x) = (!x & L) | (x & 1) — hmm, that is not L alone; make them agree exactly:
     // `rate_up = @logic ? 1 : 0`, `rate_down = @logic ? 0 : 1` gives next(x) = (!x & L) |
     // (x & L) = L.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node p { rate_up = 0; rate_down = 0; }
 node x {
     logic = p;
     rate_up = @logic ? 1.0 : 0.0;
     rate_down = @logic ? 0.0 : 1.0;
 }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -461,13 +489,11 @@ fn a_node_without_rates_or_logic_is_an_input_and_its_function_is_the_identity() 
 fn a_node_with_rates_but_no_logic_needs_no_logic() {
     // Five models of the reference repository have rates but no `logic` (the `Four_cycle` and
     // `ToyMod4FP` toy models, `example.bnd`); the derivation must not fail for want of one.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node T { rate_up = 0.0; rate_down = ((NOT A) AND (NOT B)) ? 1 : 0; }
 node A { rate_up = (T AND (NOT B)) ? 2 : 0; rate_down = B ? 1 : 0; }
 node B { rate_up = A ? 2 : 0; rate_down = A ? 0 : 1; }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -537,15 +563,13 @@ fn a_negative_rate_does_not_enable_its_transition() {
 fn the_last_assignment_of_an_attribute_wins() {
     // The reference engine keeps the last assignment of an expression attribute; a string
     // assignment never replaces an expression.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x {
     rate_up = 1;
     rate_up = 0;
     rate_down = 0;
 }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -560,15 +584,13 @@ node x {
     }
 
     // A string assignment after an expression leaves the expression in place.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x {
     rate_up = 1;
     rate_up = \"a description\";
     rate_down = 0;
 }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -583,15 +605,13 @@ node x {
 #[test]
 fn only_the_nodes_are_derived() {
     // The `targets , factors` header, the single expressions and the comments are not nodes.
-    let model = bnd(
-        "\
+    let model = bnd("\
 targets , factors
 // a comment
 SINGLE_EXPRESSION x & y ;
 node x { rate_up = y; rate_down = 0; }
 node y { rate_up = 0; rate_down = 0; }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -603,15 +623,13 @@ node y { rate_up = 0; rate_down = 0; }
 fn the_state_space_limit_leaves_the_comparison_undecided() {
     // Five nodes: 32 states. With a limit of 16 the zero tests and the comparison do not run;
     // the function is still derived.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node a { rate_up = 0; rate_down = 0; }
 node b { rate_up = 0; rate_down = 0; }
 node c { rate_up = 0; rate_down = 0; }
 node d { rate_up = 0; rate_down = 0; }
 node e { logic = a; rate_up = @logic ? 1.0 : 0.0; rate_down = 0.0; }
-",
-    );
+");
     let small = DerivationOptions::new().with_state_space_limit(16);
     let derivation = model
         .derive_functions(&ParameterValues::new(), &small)
@@ -635,15 +653,13 @@ node e { logic = a; rate_up = @logic ? 1.0 : 0.0; rate_down = 0.0; }
 fn a_problem_with_the_logic_alone_leaves_the_comparison_undecided() {
     // The logic references a parameter no rate reaches: the dynamics do not depend on it, so
     // the derivation runs and the comparison is not decided.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x {
     logic = $nowhere;
     rate_up = 1;
     rate_down = 0;
 }
-",
-    );
+");
     let derivation = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect("the derivation");
@@ -653,15 +669,13 @@ node x {
 
     // But when a rate reads the logic with `@logic`, the problem fails the derivation: the
     // reference engine evaluates the attribute then, and throws.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x {
     logic = $nowhere;
     rate_up = @logic ? 1.0 : 0.0;
     rate_down = 0;
 }
-",
-    );
+");
     let error = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect_err("the rate reaches the logic");
@@ -678,14 +692,12 @@ fn a_missing_rate_falls_back_on_a_declared_logic_even_when_it_cannot_be_prepared
     // `rate_down` and a `logic` the derivation cannot prepare fails — the reference engine
     // evaluates the attribute for the missing rate, and throws. It does not silently read the
     // rate 0.
-    let model = bnd(
-        "\
+    let model = bnd("\
 node x {
     rate_down = 0;
     logic = $nowhere;
 }
-",
-    );
+");
     let error = model
         .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
         .expect_err("the fallback reads the logic");
@@ -702,16 +714,14 @@ fn the_derived_functions_print_and_parse_back() {
     // and reading the printing back gives the same tree.
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/test-inputs");
     let bnd_text = std::fs::read_to_string(format!("{root}/p53_Mdm2.bnd")).expect("reads");
-    let cfg_text =
-        std::fs::read_to_string(format!("{root}/p53_Mdm2_runcfg.cfg")).expect("reads");
+    let cfg_text = std::fs::read_to_string(format!("{root}/p53_Mdm2_runcfg.cfg")).expect("reads");
     let model = biodivine_lib_io_maboss::MaBoSSModel::read_parts([
         ("p53_Mdm2.bnd".to_owned(), bnd_text),
         ("p53_Mdm2_runcfg.cfg".to_owned(), cfg_text),
     ])
     .expect("the parts parse")
     .into_value();
-    let values =
-        ParameterValues::from_config(model.configs()[0].config()).expect("the values");
+    let values = ParameterValues::from_config(model.configs()[0].config()).expect("the values");
     let derivation = model
         .network()
         .derive_functions(&values, &DerivationOptions::new())
@@ -732,12 +742,15 @@ fn check_print_round_trip(node: &DerivedNode) {
         .elements()
         .iter()
         .find_map(|element| match element {
-            biodivine_lib_io_maboss::Element::SingleExpression(single) => {
-                Some(single.expression())
-            }
+            biodivine_lib_io_maboss::Element::SingleExpression(single) => Some(single.expression()),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("the printing of `{}` holds one expression:\n{written}", node.name()));
+        .unwrap_or_else(|| {
+            panic!(
+                "the printing of `{}` holds one expression:\n{written}",
+                node.name()
+            )
+        });
     assert_eq!(
         parsed,
         node.function(),

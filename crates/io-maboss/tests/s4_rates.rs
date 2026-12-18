@@ -74,7 +74,10 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
     );
 
     let nodes = node_names(&derivation);
-    let position = nodes.iter().position(|name| name == "p53").expect("the node");
+    let position = nodes
+        .iter()
+        .position(|name| name == "p53")
+        .expect("the node");
 
     // The disagreement, state by state: with `p53`, `p53_h` and `Mdm2N` true, the logic says
     // the node falls and the rates say it stays. The derived function follows the rates.
@@ -100,7 +103,10 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
     };
     let declared = eval_core(logic, &resolve_logic);
     assert_eq!(declared, 0.0, "the logic says the node falls in this state");
-    assert_ne!(derived, declared, "converting the logic would give a different model");
+    assert_ne!(
+        derived, declared,
+        "converting the logic would give a different model"
+    );
 
     // The derived function equals the rate formula in every state: a node that is false
     // becomes true when its upward rate can fire, and a node that is true stays true while its
@@ -141,7 +147,11 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
         };
         let up = eval_core(rates_up, &resolve);
         let down = eval_core(rates_down, &resolve);
-        let expected = if bits[position] { down <= 0.0 } else { up > 0.0 };
+        let expected = if bits[position] {
+            down <= 0.0
+        } else {
+            up > 0.0
+        };
         let resolve_fn = |leaf: &str| -> Option<f64> {
             nodes
                 .iter()
@@ -194,11 +204,7 @@ fn test_s4_a_node_without_a_logic_attribute_is_not_an_error() {
 }
 
 /// The expression the file writes for the attribute `name` of the node `node`.
-fn expression<'a>(
-    model: &'a MaBoSSModel,
-    node: &str,
-    name: &str,
-) -> &'a Expression {
+fn expression<'a>(model: &'a MaBoSSModel, node: &str, name: &str) -> &'a Expression {
     model
         .network()
         .find_node(node)

@@ -162,7 +162,12 @@ impl Tree {
                 format!("({} {} {})", left.to_bnd(), symbol, right.to_bnd())
             }
             Tree::Cond(condition, on_true, on_false) => {
-                format!("({} ? {} : {})", condition.to_bnd(), on_true.to_bnd(), on_false.to_bnd())
+                format!(
+                    "({} ? {} : {})",
+                    condition.to_bnd(),
+                    on_true.to_bnd(),
+                    on_false.to_bnd()
+                )
             }
         }
     }
@@ -181,7 +186,11 @@ impl Tree {
         resolve: &dyn Fn(&str) -> Option<&'t Tree>,
     ) -> f64 {
         match self {
-            Tree::Node(name) => flag(*state.get(name).unwrap_or_else(|| panic!("the state holds {name}"))),
+            Tree::Node(name) => flag(
+                *state
+                    .get(name)
+                    .unwrap_or_else(|| panic!("the state holds {name}")),
+            ),
             Tree::Param(name) => *params
                 .get(name)
                 .unwrap_or_else(|| panic!("the values hold {name}")),
@@ -191,25 +200,48 @@ impl Tree {
             }
             Tree::Num(value) => *value,
             Tree::Not(inner) => flag(inner.eval(state, params, resolve) == 0.0),
-            Tree::And(left, right) => {
-                flag(left.eval(state, params, resolve) != 0.0 && right.eval(state, params, resolve) != 0.0)
+            Tree::And(left, right) => flag(
+                left.eval(state, params, resolve) != 0.0
+                    && right.eval(state, params, resolve) != 0.0,
+            ),
+            Tree::Or(left, right) => flag(
+                left.eval(state, params, resolve) != 0.0
+                    || right.eval(state, params, resolve) != 0.0,
+            ),
+            Tree::Xor(left, right) => flag(
+                (left.eval(state, params, resolve) != 0.0)
+                    ^ (right.eval(state, params, resolve) != 0.0),
+            ),
+            Tree::Add(left, right) => {
+                left.eval(state, params, resolve) + right.eval(state, params, resolve)
             }
-            Tree::Or(left, right) => {
-                flag(left.eval(state, params, resolve) != 0.0 || right.eval(state, params, resolve) != 0.0)
+            Tree::Sub(left, right) => {
+                left.eval(state, params, resolve) - right.eval(state, params, resolve)
             }
-            Tree::Xor(left, right) => {
-                flag((left.eval(state, params, resolve) != 0.0) ^ (right.eval(state, params, resolve) != 0.0))
+            Tree::Mul(left, right) => {
+                left.eval(state, params, resolve) * right.eval(state, params, resolve)
             }
-            Tree::Add(left, right) => left.eval(state, params, resolve) + right.eval(state, params, resolve),
-            Tree::Sub(left, right) => left.eval(state, params, resolve) - right.eval(state, params, resolve),
-            Tree::Mul(left, right) => left.eval(state, params, resolve) * right.eval(state, params, resolve),
-            Tree::Div(left, right) => left.eval(state, params, resolve) / right.eval(state, params, resolve),
-            Tree::Lt(left, right) => flag(left.eval(state, params, resolve) < right.eval(state, params, resolve)),
-            Tree::Gt(left, right) => flag(left.eval(state, params, resolve) > right.eval(state, params, resolve)),
-            Tree::Le(left, right) => flag(left.eval(state, params, resolve) <= right.eval(state, params, resolve)),
-            Tree::Ge(left, right) => flag(left.eval(state, params, resolve) >= right.eval(state, params, resolve)),
-            Tree::Eq(left, right) => flag(left.eval(state, params, resolve) == right.eval(state, params, resolve)),
-            Tree::Ne(left, right) => flag(left.eval(state, params, resolve) != right.eval(state, params, resolve)),
+            Tree::Div(left, right) => {
+                left.eval(state, params, resolve) / right.eval(state, params, resolve)
+            }
+            Tree::Lt(left, right) => {
+                flag(left.eval(state, params, resolve) < right.eval(state, params, resolve))
+            }
+            Tree::Gt(left, right) => {
+                flag(left.eval(state, params, resolve) > right.eval(state, params, resolve))
+            }
+            Tree::Le(left, right) => {
+                flag(left.eval(state, params, resolve) <= right.eval(state, params, resolve))
+            }
+            Tree::Ge(left, right) => {
+                flag(left.eval(state, params, resolve) >= right.eval(state, params, resolve))
+            }
+            Tree::Eq(left, right) => {
+                flag(left.eval(state, params, resolve) == right.eval(state, params, resolve))
+            }
+            Tree::Ne(left, right) => {
+                flag(left.eval(state, params, resolve) != right.eval(state, params, resolve))
+            }
             Tree::Cond(condition, on_true, on_false) => {
                 if condition.eval(state, params, resolve) != 0.0 {
                     on_true.eval(state, params, resolve)
@@ -250,9 +282,12 @@ pub fn eval_core(
     match expr {
         Expression::Literal { text, .. } => parse_literal(text)
             .unwrap_or_else(|| panic!("the derived expression holds a readable number: {text}")),
-        Expression::Identifier { name, .. } => resolve(name)
-            .unwrap_or_else(|| panic!("the resolver holds the leaf {name}")),
-        Expression::Call { name, arguments, .. } => {
+        Expression::Identifier { name, .. } => {
+            resolve(name).unwrap_or_else(|| panic!("the resolver holds the leaf {name}"))
+        }
+        Expression::Call {
+            name, arguments, ..
+        } => {
             // The two functions the reference implementation builds in
             // (`engine/src/BuiltinFunctions.cc`).
             let mut args = Vec::with_capacity(arguments.len());

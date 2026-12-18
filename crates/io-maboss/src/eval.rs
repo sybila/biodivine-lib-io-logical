@@ -64,12 +64,15 @@ pub(crate) fn evaluate<'a>(
                 Expression::Identifier { name, .. } => {
                     values.push(resolve(name).ok_or(EvalIssue::Leaf(name))?)
                 }
-                Expression::Call { name, arguments, .. } => {
+                Expression::Call {
+                    name, arguments, ..
+                } => {
                     // The two functions the reference implementation builds in
                     // (`engine/src/BuiltinFunctions.cc`): `log(value[, base])` and
                     // `exp(value[, base])`. Every other call is a function the user links into
                     // the simulation at run time, and its meaning is not in the file.
-                    if !matches!(name.as_str(), "log" | "exp") || !(1..=2).contains(&arguments.len())
+                    if !matches!(name.as_str(), "log" | "exp")
+                        || !(1..=2).contains(&arguments.len())
                     {
                         return Err(EvalIssue::Call(name));
                     }
@@ -113,7 +116,9 @@ pub(crate) fn evaluate<'a>(
             Step::Binary(operator) => {
                 let right = values.pop().expect("an operand is on the stack");
                 let left = values.pop().expect("two operands are on the stack");
-                values.push(apply_binary(operator, left, right).ok_or(EvalIssue::Operator(operator))?);
+                values.push(
+                    apply_binary(operator, left, right).ok_or(EvalIssue::Operator(operator))?,
+                );
             }
             Step::Prefix(operator) => {
                 let value = values.pop().expect("an operand is on the stack");
@@ -276,11 +281,7 @@ mod tests {
     #[test]
     fn the_operators_have_the_meaning_of_the_engine() {
         // (1 + 2) * 3 == 9
-        let expr = Expression::infix(
-            Expression::infix(lit("1"), "+", lit("2")),
-            "*",
-            lit("3"),
-        );
+        let expr = Expression::infix(Expression::infix(lit("1"), "+", lit("2")), "*", lit("3"));
         assert_eq!(evaluate(&expr, &no_leaves).unwrap(), 9.0);
 
         // a comparison gives 1 or 0; 2 > 3 is false
@@ -316,10 +317,7 @@ mod tests {
 
         // the taken branch is evaluated, and its problem surfaces
         let expr = Expression::conditional(lit("1"), id("a"), lit("1"));
-        assert_eq!(
-            evaluate(&expr, &no_leaves),
-            Err(EvalIssue::Leaf("a"))
-        );
+        assert_eq!(evaluate(&expr, &no_leaves), Err(EvalIssue::Leaf("a")));
     }
 
     #[test]

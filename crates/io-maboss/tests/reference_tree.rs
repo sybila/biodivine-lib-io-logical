@@ -256,13 +256,20 @@ fn round_trip_cfg(model: &RunConfigModel, relative: &str) {
 fn every_derivable_bnd_file_derives() {
     let Some(root) = reference_root() else { return };
     let files = files_with_extension(&root, ".bnd");
-    assert!(files.len() >= 45, "the tree holds fewer .bnd files than MaBoSS 375ffadb");
+    assert!(
+        files.len() >= 45,
+        "the tree holds fewer .bnd files than MaBoSS 375ffadb"
+    );
 
     let mut derived = 0usize;
     let mut skipped = 0usize;
     let mut problems: Vec<(String, DerivationError)> = Vec::new();
     for path in &files {
-        let relative = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
         let Ok(text) = std::fs::read_to_string(path) else {
             skipped += 1; // the two copies of p53_Mdm2.bnd: not valid UTF-8
             continue;
@@ -283,7 +290,10 @@ fn every_derivable_bnd_file_derives() {
                     let _ = dialect().print_expression(node.function());
                 }
                 derived += 1;
-                println!("{relative}: derived {} function(s)", derivation.nodes().len());
+                println!(
+                    "{relative}: derived {} function(s)",
+                    derivation.nodes().len()
+                );
             }
             Err(error) => {
                 println!("{relative}: NOT DERIVED: {error}");
@@ -293,11 +303,21 @@ fn every_derivable_bnd_file_derives() {
     }
     println!(
         ".bnd files: {} derived, {} skipped (not valid UTF-8 or error fixtures), {} not derived (of {} found)",
-        derived, skipped, problems.len(), files.len()
+        derived,
+        skipped,
+        problems.len(),
+        files.len()
     );
     assert_eq!(derived, 27, "the derived files are exactly the pinned list");
-    assert_eq!(skipped, 7, "the skipped files are the two Latin-1 copies and the five errors");
-    assert_eq!(problems.len(), 11, "the problems are exactly the pinned list");
+    assert_eq!(
+        skipped, 7,
+        "the skipped files are the two Latin-1 copies and the five errors"
+    );
+    assert_eq!(
+        problems.len(),
+        11,
+        "the problems are exactly the pinned list"
+    );
 
     // Every problem is one the reference itself would meet: a parameter its configurations do
     // not assign (the reference throws `symbol … is not defined` at run time), or a call of a
@@ -394,7 +414,11 @@ fn every_derivable_bnd_file_derives() {
         ),
     ];
     let expected: std::collections::HashMap<&str, DerivationError> = expected.into_iter().collect();
-    assert_eq!(problems.len(), expected.len(), "the problems are exactly the pinned list");
+    assert_eq!(
+        problems.len(),
+        expected.len(),
+        "the problems are exactly the pinned list"
+    );
     for (path, error) in &problems {
         let want = expected
             .get(path.as_str())
@@ -409,7 +433,11 @@ fn every_derivable_bnd_file_derives() {
 fn companion_values(root: &std::path::Path, bnd: &std::path::Path) -> ParameterValues {
     let stem = bnd.file_stem().and_then(|name| name.to_str()).unwrap_or("");
     let dir = bnd.parent().unwrap_or(root);
-    for name in [format!("{stem}.cfg"), format!("{stem}_runcfg.cfg"), "runcfg.cfg".to_owned()] {
+    for name in [
+        format!("{stem}.cfg"),
+        format!("{stem}_runcfg.cfg"),
+        "runcfg.cfg".to_owned(),
+    ] {
         let candidate = dir.join(name);
         if let Ok(text) = std::fs::read_to_string(&candidate)
             && let Ok(config) = RunConfigModel::parse(&text)

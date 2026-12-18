@@ -55,12 +55,8 @@ struct Model {
 fn random_model(rng: &mut Rng) -> Model {
     let node_count = 2 + rng.below(MAX_NODES - 1);
     let param_count = 2 + rng.below(2);
-    let names: Vec<String> = (0..node_count)
-        .map(|index| format!("x{index}"))
-        .collect();
-    let params: Vec<String> = (0..param_count)
-        .map(|index| format!("p{index}"))
-        .collect();
+    let names: Vec<String> = (0..node_count).map(|index| format!("x{index}")).collect();
+    let params: Vec<String> = (0..param_count).map(|index| format!("p{index}")).collect();
     let values: Vec<(String, f64)> = params
         .iter()
         .map(|name| (name.clone(), rng.number(0.1, 5.0)))
@@ -102,7 +98,11 @@ fn random_node(rng: &mut Rng, name: &str, names: &[String], params: &[String]) -
         }
         // One rate and a logic: the other rate is the engine's fallback.
         5..=6 => {
-            let rate = if rng.below(2) == 0 { "rate_up" } else { "rate_down" };
+            let rate = if rng.below(2) == 0 {
+                "rate_up"
+            } else {
+                "rate_down"
+            };
             let mut attributes = vec![("logic".to_owned(), random_tree(rng, names, params, 3))];
             attributes.insert(0, (rate.to_owned(), random_tree(rng, names, params, 3)));
             GeneratedNode {
@@ -148,7 +148,6 @@ fn random_node(rng: &mut Rng, name: &str, names: &[String], params: &[String]) -
         },
     }
 }
-
 
 /// Generates a random expression of depth at most `depth`: names of nodes, parameters, numbers
 /// and every operator of the format. The division takes a nonzero literal divisor, so every
@@ -210,7 +209,11 @@ fn random_tree(rng: &mut Rng, names: &[String], params: &[String], depth: usize)
             };
             op.tree(child(rng), child(rng))
         }
-        _ => Tree::Cond(Box::new(child(rng)), Box::new(child(rng)), Box::new(child(rng))),
+        _ => Tree::Cond(
+            Box::new(child(rng)),
+            Box::new(child(rng)),
+            Box::new(child(rng)),
+        ),
     }
 }
 
@@ -242,7 +245,12 @@ impl Comparison {
 /// functions do over the same states.
 fn check_model(model: &Model, round: usize) {
     let bnd = BndModel::parse(&model.bnd)
-        .unwrap_or_else(|error| panic!("round {round}: the generated file parses: {error}\n{}", model.bnd))
+        .unwrap_or_else(|error| {
+            panic!(
+                "round {round}: the generated file parses: {error}\n{}",
+                model.bnd
+            )
+        })
         .into_value();
 
     let mut values = ParameterValues::new();
@@ -252,7 +260,12 @@ fn check_model(model: &Model, round: usize) {
     let params: HashMap<String, f64> = model.params.iter().cloned().collect();
     let derivation = bnd
         .derive_functions(&values, &DerivationOptions::new())
-        .unwrap_or_else(|error| panic!("round {round}: the derivation succeeds: {error}\n{}", model.bnd));
+        .unwrap_or_else(|error| {
+            panic!(
+                "round {round}: the derivation succeeds: {error}\n{}",
+                model.bnd
+            )
+        });
 
     let names: Vec<&str> = model.nodes.iter().map(|node| node.name.as_str()).collect();
     assert_eq!(
@@ -380,11 +393,7 @@ fn rate_value<'t>(
     if let Some(logic) = logic {
         let value = logic.eval(state, params, resolve);
         return if value != 0.0 {
-            if upward {
-                1.0
-            } else {
-                0.0
-            }
+            if upward { 1.0 } else { 0.0 }
         } else if upward {
             0.0
         } else {
