@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 biodivine-lib-io-core = { path = "../io-core" }
+# The error type of the crate carries data and implements `Error`; every other crate of the
+# workspace uses thiserror for the same purpose (io-core among them).
+thiserror = "2"

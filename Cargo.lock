@@ -166,6 +166,7 @@ name = "biodivine-lib-io-maboss"
 version = "0.1.0"
 dependencies = [
  "biodivine-lib-io-core",
+ "thiserror",
 ]
 
 [[package]]

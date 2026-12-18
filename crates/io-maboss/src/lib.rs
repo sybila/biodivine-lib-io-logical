@@ -25,9 +25,9 @@
 //! An expression holds names of nodes, parameters `$name`, aliases `@name` of the attributes of
 //! the node, numbers, calls of the functions a user links into the simulation, the operators
 //! `& | ^ == != <= >= < > + - * /` (written also as `&&`, `||`, `AND`, `OR`, `XOR`, `NOT`, in any
-//! case) and the conditional `c ? a : b`. The rates define the dynamics of the format; this
-//! crate reads and writes them and says nothing about what they mean — deriving the Boolean
-//! function of a node from its rates is the business of a conversion, not of this format reader.
+//! case) and the conditional `c ? a : b`. The rates define the dynamics of the format, not the
+//! `logic` attribute; [`BndModel::derive_functions`] derives the Boolean function of every node
+//! from them, with the parameter values of a run configuration.
 //!
 //! A `.cfg` file holds parameter assignments `$x = e;`, run settings `key = e;` (`max_time`,
 //! `sample_count`, `seed_pseudorandom` and the others the reference implementation knows), node
@@ -43,6 +43,11 @@
 //!   multi-file form of the format, and [`std::str::FromStr`] for [`MaBoSSModel`] (or
 //!   [`BndModel::parse`]) for the single-`.bnd` case; writing it back —
 //!   [`MaBoSSModel::write_parts`] and [`std::fmt::Display`] of the two file types;
+//! - the semantics of the rates: [`BndModel::derive_functions`] derives the Boolean function of
+//!   every node from its rates and the parameter values of a configuration, reports whether the
+//!   `logic` attribute agrees with it, and names every parameter without a value and every rate
+//!   whose sign is not a number (see [`BndModel::derive_functions`] and [`ParameterValues`]
+//!   for the rules and their evidence);
 //! - the whole content of both files: every declaration, every attribute, the comments, the
 //!   initial states including the groups, the schedules and the run settings;
 //! - round trips: for every model `m`, `parse(m.to_string())` equals `m` — only whitespace,
@@ -56,10 +61,9 @@
 //!
 //! # What this crate does not support
 //!
-//! - the semantics of the rates: which Boolean function a node has under which parameter values
-//!   is a question of simulation, and the conversion to a common model answers it; this crate
-//!   holds the expressions as written;
 //! - the population models above;
+//! - the simulation: the derived function is the function of one step of the dynamics; the
+//!   stochastic timing of the flips is the business of the simulator;
 //! - the conversion to and from other model formats: that is the business of
 //!   `biodivine-lib-io-logical`, whose `maboss` feature brings this crate in.
 //!
@@ -92,6 +96,11 @@
 //! A parse never succeeds with warnings; [`biodivine_lib_io_core::Parsed`] is the return type
 //! because every format crate has it, and the warnings list of a successful reading is empty.
 //!
+//! The derivation of the rates fails with a [`DerivationError`], whose variants name the
+//! offender — `MissingParameter`, `UnknownAlias`, `AliasCycle`, `UnknownFunction`,
+//! `UnknownNode`, `RateNotDecidable`, `AliasExpansionTooLarge`, `DuplicateNode` and
+//! `UnresolvableParameter`; [`BndModel::derive_functions`] gives the rule of each.
+//!
 //! # Example
 //!
 //! See [`MaBoSSModel`], which reads a network and a configuration from memory, and
@@ -99,7 +108,9 @@
 
 mod bnd;
 mod comment;
+mod derive;
 mod dialect;
+mod eval;
 mod expr;
 mod lexer;
 mod model;
@@ -110,6 +121,10 @@ pub use crate::bnd::{
     ShorthandSeparator, SingleExpression, Terminator,
 };
 pub use crate::comment::{Comment, CommentKind};
+pub use crate::derive::{
+    Derivation, DerivationError, DerivationOptions, DerivedNode, DynamicsSource, LogicComparison,
+    ParameterValues,
+};
 pub use crate::dialect::dialect;
 pub use crate::model::{ConfigPart, MaBoSSModel};
 pub use crate::runconfig::{
