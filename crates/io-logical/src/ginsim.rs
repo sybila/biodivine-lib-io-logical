@@ -126,9 +126,6 @@
 //! - `malformed-initial-assignment` — a token of an initial state that is not a variable name
 //!   and a level, kept as the format crate writes it and not converted (a report entry;
 //!   `to_logical`).
-//! - `initial-assignment-unrepresentable` — a variable whose name holds whitespace or a
-//!   semicolon, which the token shape of an initial state cannot hold; its initial level is not
-//!   written (a report entry; `from_logical`).
 //! - `edge-range-dropped` — an edge whose `maxvalue` bounds the levels it acts at: a regulation
 //!   has one threshold, the lower one (a report entry; `to_logical`).
 //! - `edge-effects-dropped` — an edge whose per-level `effects` carry signs it has no `sign`
@@ -236,7 +233,9 @@ use biodivine_lib_io_ginsim::{
 
 use crate::annotations::{Annotation, Annotations};
 use crate::condition::{ComparisonOperator, Condition};
-use crate::conversion::{Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry};
+use crate::conversion::{
+    Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
+};
 use crate::error::ConversionError;
 use crate::logical_model::LogicalModel;
 use crate::name::{Level, VariableName};
@@ -325,6 +324,20 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
     // cannot, and the names and the malformed tokens are reported.
     let mut initial_levels: BTreeMap<String, u32> = BTreeMap::new();
     if let Some(conditions) = model.initial_conditions() {
+        // The malformed tokens are reported whatever the shape of the entry: they are content
+        // the conversion cannot read.
+        for condition in conditions.states().iter().chain(conditions.inputs()) {
+            for token in condition.malformed_tokens() {
+                report.push(entry(
+                    "malformed-initial-assignment",
+                    None,
+                    format!(
+                        "an initial state holds the token `{token}`, which is not a variable name \
+                         and a level; it is not converted"
+                    ),
+                ));
+            }
+        }
         if conditions.states().len() > 1 {
             report.push(entry(
                 "initial-states-not-representable",
@@ -724,7 +737,8 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
 }
 
 /// Reads the assignments of one initial state or input condition into `initial_levels`,
-/// reporting the malformed tokens and the names the graph does not define.
+/// reporting the names the graph does not define. (The malformed tokens are reported by the
+/// caller, whatever the shape of the entry.)
 fn read_initial_assignments(
     condition: &InitialCondition,
     graph: &biodivine_lib_io_ginsim::GinmlGraph,
@@ -744,16 +758,6 @@ fn read_initial_assignments(
             continue;
         }
         initial_levels.insert(assignment.variable().to_string(), assignment.level());
-    }
-    for token in condition.malformed_tokens() {
-        report.push(entry(
-            "malformed-initial-assignment",
-            None,
-            format!(
-                "an initial state holds the token `{token}`, which is not a variable name and a \
-                 level; it is not converted"
-            ),
-        ));
     }
 }
 
@@ -785,7 +789,9 @@ fn convert_terms(
 /// A condition of the format crate into the condition of the common model. The leaves are level
 /// comparisons in both, and the Boolean structure maps directly (section 9 of the semantics
 /// document of the format crate).
-fn convert_condition(condition: &GinmlCondition) -> Result<Condition, biodivine_lib_io_core::Diagnostic> {
+fn convert_condition(
+    condition: &GinmlCondition,
+) -> Result<Condition, biodivine_lib_io_core::Diagnostic> {
     Ok(match condition {
         GinmlCondition::True => Condition::True,
         GinmlCondition::False => Condition::False,
@@ -794,32 +800,28 @@ fn convert_condition(condition: &GinmlCondition) -> Result<Condition, biodivine_
             operator,
             level,
         } => Condition::comparison(
-            VariableName::new(variable.clone())
-                .map_err(|_| {
-                    biodivine_lib_io_core::Diagnostic::new(
-                        "invalid-reference",
-                        biodivine_lib_io_core::Severity::Error,
-                        biodivine_lib_io_core::Span::new(0, 0),
-                        biodivine_lib_io_core::Position::new(1, 1),
-                        format!("the reference `{variable}` is empty"),
-                    )
-                })?,
+            VariableName::new(variable.clone()).map_err(|_| {
+                biodivine_lib_io_core::Diagnostic::new(
+                    "invalid-reference",
+                    biodivine_lib_io_core::Severity::Error,
+                    biodivine_lib_io_core::Span::new(0, 0),
+                    biodivine_lib_io_core::Position::new(1, 1),
+                    format!("the reference `{variable}` is empty"),
+                )
+            })?,
             convert_operator(*operator),
             Level::new(*level),
         ),
-        GinmlCondition::And(children) => {
-            Condition::and(convert_all(children)?)
-        }
+        GinmlCondition::And(children) => Condition::and(convert_all(children)?),
         GinmlCondition::Or(children) => Condition::or(convert_all(children)?),
         GinmlCondition::Not(inner) => Condition::Not(Box::new(convert_condition(inner)?)),
     })
 }
 
-fn convert_all(conditions: &[GinmlCondition]) -> Result<Vec<Condition>, biodivine_lib_io_core::Diagnostic> {
-    conditions
-        .iter()
-        .map(convert_condition)
-        .collect()
+fn convert_all(
+    conditions: &[GinmlCondition],
+) -> Result<Vec<Condition>, biodivine_lib_io_core::Diagnostic> {
+    conditions.iter().map(convert_condition).collect()
 }
 
 fn convert_operator(operator: GinmlOperator) -> ComparisonOperator {
@@ -888,22 +890,23 @@ pub fn from_logical(
             }
             working = model.clone();
         }
-        Renaming::Allow => match model.rename_invalid_names(is_valid_identifier, propose_identifier)
-        {
-            Ok(rewriting) => {
-                report.extend(rewriting.report().entries().iter().cloned());
-                working = rewriting.model().clone();
+        Renaming::Allow => {
+            match model.rename_invalid_names(is_valid_identifier, propose_identifier) {
+                Ok(rewriting) => {
+                    report.extend(rewriting.report().entries().iter().cloned());
+                    working = rewriting.model().clone();
+                }
+                Err(error) => {
+                    let error = ConversionError::new(vec![entry(
+                        "renaming-failed",
+                        None,
+                        format!("the name rewriting failed: {error}"),
+                    )])
+                    .expect("the error is not empty");
+                    return Err(error);
+                }
             }
-            Err(error) => {
-                let error = ConversionError::new(vec![entry(
-                    "renaming-failed",
-                    None,
-                    format!("the name rewriting failed: {error}"),
-                )])
-                .expect("the error is not empty");
-                return Err(error);
-            }
-        },
+        }
     }
 
     // The terms of every update function: the format reads them back by descending level, first
@@ -1019,7 +1022,8 @@ pub fn from_logical(
     for (index, variable) in working.variables().iter().enumerate() {
         let identifier = variable.identifier();
         let name = identifier.as_str();
-        let mut builder = GinsimVariable::builder(name).with_max_level(variable.max_level().value());
+        let mut builder =
+            GinsimVariable::builder(name).with_max_level(variable.max_level().value());
         if let Some(display) = variable.display_name()
             && display != name
         {
@@ -1198,6 +1202,8 @@ pub fn from_logical(
 
     // The initial levels become one initial state and one input condition: the levels of the
     // input variables go to the `<input>` element, the others to the `<initialState>` element.
+    // (A name the reference grammar cannot hold was rewritten or refused above, so every name
+    // that reaches an assignment is a token the shape of the format holds.)
     let mut state_assignments: Vec<(String, u32)> = Vec::new();
     let mut input_assignments: Vec<(String, u32)> = Vec::new();
     for variable in working.variables() {
@@ -1205,17 +1211,6 @@ pub fn from_logical(
             continue;
         };
         let name = variable.identifier().as_str();
-        if name.contains(char::is_whitespace) || name.contains(';') {
-            report.push(entry(
-                "initial-assignment-unrepresentable",
-                Some(variable.identifier().clone()),
-                format!(
-                    "the name `{name}` holds whitespace or a semicolon, which the token shape of \
-                     an initial state cannot hold; its initial level is not written"
-                ),
-            ));
-            continue;
-        }
         if working.is_input(variable.identifier()) {
             input_assignments.push((name.to_owned(), level.value()));
         } else {
@@ -1310,13 +1305,7 @@ fn condition_to_expression(
             operator,
             level,
         } => comparison_to_expression(
-            variable,
-            *operator,
-            *level,
-            target,
-            max_levels,
-            boundaries,
-            errors,
+            variable, *operator, *level, target, max_levels, boundaries, errors,
         ),
         Condition::And(children) => {
             let mut parts: Vec<String> = Vec::new();
@@ -1330,10 +1319,7 @@ fn condition_to_expression(
             match parts.len() {
                 0 => Some(Piece::True),
                 1 => Some(Piece::Text(parts.pop().expect("one part"))),
-                _ => Some(Piece::Text(format!(
-                    "({})",
-                    parts.join(" & ")
-                ))),
+                _ => Some(Piece::Text(format!("({})", parts.join(" & ")))),
             }
         }
         Condition::Or(children) => {
@@ -1348,17 +1334,16 @@ fn condition_to_expression(
             match parts.len() {
                 0 => Some(Piece::False),
                 1 => Some(Piece::Text(parts.pop().expect("one part"))),
-                _ => Some(Piece::Text(format!(
-                    "({})",
-                    parts.join(" | ")
-                ))),
+                _ => Some(Piece::Text(format!("({})", parts.join(" | ")))),
             }
         }
-        Condition::Not(inner) => match condition_to_expression(inner, target, max_levels, boundaries, errors)? {
-            Piece::True => Some(Piece::False),
-            Piece::False => Some(Piece::True),
-            Piece::Text(text) => Some(Piece::Text(format!("!({text})"))),
-        },
+        Condition::Not(inner) => {
+            match condition_to_expression(inner, target, max_levels, boundaries, errors)? {
+                Piece::True => Some(Piece::False),
+                Piece::False => Some(Piece::True),
+                Piece::Text(text) => Some(Piece::Text(format!("!({text})"))),
+            }
+        }
         Condition::Call { function, .. } => {
             errors.push(entry(
                 "function-not-expressible",
@@ -1402,7 +1387,9 @@ fn comparison_to_expression(
     };
     let level = level.value();
     match operator {
-        ComparisonOperator::GreaterOrEqual => at_least(variable, level, target, maximum, boundaries),
+        ComparisonOperator::GreaterOrEqual => {
+            at_least(variable, level, target, maximum, boundaries)
+        }
         ComparisonOperator::Greater => at_least(variable, level + 1, target, maximum, boundaries),
         ComparisonOperator::LessOrEqual => {
             if level >= maximum {
@@ -1457,10 +1444,7 @@ fn at_least(
         .entry((variable.as_str().to_owned(), target.as_str().to_owned()))
         .or_default()
         .insert(level);
-    Some(Piece::Text(format!(
-        "{}:{level}",
-        variable.as_str()
-    )))
+    Some(Piece::Text(format!("{}:{level}", variable.as_str())))
 }
 
 /// The negation of `at_least`: `!(x:level)` over the same edge.
@@ -1481,10 +1465,7 @@ fn not_at_least(
         .entry((variable.as_str().to_owned(), target.as_str().to_owned()))
         .or_default()
         .insert(level);
-    Some(Piece::Text(format!(
-        "!({}:{level})",
-        variable.as_str()
-    )))
+    Some(Piece::Text(format!("!({}:{level})", variable.as_str())))
 }
 
 /// `x <= level`, the negation of `x >= level + 1`.
@@ -1522,9 +1503,8 @@ fn is_valid_identifier(name: &str) -> bool {
         Some(first) if first.is_ascii_alphabetic() || first == '_' => {}
         _ => return false,
     }
-    characters.all(|character| {
-        character.is_ascii_alphanumeric() || character == '_' || character == '-'
-    })
+    characters
+        .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
 }
 
 /// The name a rewriting proposes for an identifier the grammar cannot hold: every character it

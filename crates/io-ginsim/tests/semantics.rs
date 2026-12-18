@@ -480,7 +480,12 @@ fn a_base_value_alone_is_a_function() {
     <node id="A" maxvalue="1"><nodevisualsetting x="0" y="0" style=""/></node>
   </graph>"#,
     );
-    assert!(without_base.parameter_update_function("A").unwrap().is_none());
+    assert!(
+        without_base
+            .parameter_update_function("A")
+            .unwrap()
+            .is_none()
+    );
     assert!(without_base.update_function("A").is_err());
 }
 

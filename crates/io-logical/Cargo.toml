@@ -54,6 +54,10 @@ biodivine-lib-xml-dom = { path = "../../../biodivine-lib-xml-dom", optional = tr
 # dev-dependency and never appears in the library's public API. The same version requirement the
 # other Biodivine libraries use.
 biodivine-lib-bdd = ">=0.6.2, <1.0.0"
+# The GINsim converter tests build `.zginml` archives in memory from hand-written fixtures, the
+# way the format crate's own test fixtures do; `zip` is the same version the format crate reads
+# archives with, already in the workspace's dependency tree.
+zip = "9.9.0"
 
 [lints]
 workspace = true

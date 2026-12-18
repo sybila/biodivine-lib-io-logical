@@ -430,7 +430,9 @@ impl GinsimModel {
                     }),
                 }
             }
-            None => self.entries.retain(|entry| entry.name != INITIAL_STATE_ENTRY),
+            None => self
+                .entries
+                .retain(|entry| entry.name != INITIAL_STATE_ENTRY),
         }
         self.initial_conditions = conditions;
     }

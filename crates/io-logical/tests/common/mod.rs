@@ -188,11 +188,21 @@ pub fn first_difference(
         .map(|(index, variable)| (variable.identifier().to_string(), index))
         .collect();
 
-    // The "selected level >= k" BDDs of every variable in both models.
+    // The "selected level >= k" BDDs of every variable in both models; a variable whose
+    // function is unknown in both models has no BDDs and agrees by definition.
     let mut first_bdds: Vec<Vec<Bdd>> = Vec::new();
     let mut second_bdds: Vec<Vec<Bdd>> = Vec::new();
     for (index, variable) in first.variables().iter().enumerate() {
         let name = variable.identifier();
+        let other_function = second
+            .find_variable(name)
+            .expect("checked above")
+            .update_function();
+        if variable.update_function().is_unknown() && other_function.is_unknown() {
+            first_bdds.push(Vec::new());
+            second_bdds.push(Vec::new());
+            continue;
+        }
         first_bdds.push(level_bdds(
             first,
             variable.update_function(),
@@ -220,6 +230,9 @@ pub fn first_difference(
 
     // Compare variable by variable; the first one whose functions differ is localised.
     for (index, variable) in first.variables().iter().enumerate() {
+        if first_bdds[index].is_empty() {
+            continue; // unknown in both models: it agrees by definition
+        }
         let same = (0..bits[index].len()).all(|k| first_bdds[index][k] == second_bdds[index][k]);
         if same {
             continue;
@@ -654,6 +667,30 @@ pub fn functions_equal(
     first: &LogicalModel,
     second: &LogicalModel,
 ) -> Result<Option<String>, CompareError> {
+    functions_equal_impl(first, second, false)
+}
+
+/// Compares the update functions of two models as BDDs, as [`functions_equal`] does, and treats
+/// a variable whose function is unknown in **both** models as agreeing: neither model defines a
+/// dynamics for it, and there is no function table to compare. A variable that is unknown in one
+/// model and specified in the other is still an error — the two sides disagree about whether the
+/// variable has dynamics at all.
+///
+/// The GINsim corpus comparison needs this: a variable the `.ginml` graph gives no rule has no
+/// function to read, and the model the conversion writes keeps it without one, so both sides of
+/// a round trip hold it unknown — and the comparison is about the functions that do exist.
+pub fn functions_equal_agreed_unknowns(
+    first: &LogicalModel,
+    second: &LogicalModel,
+) -> Result<Option<String>, CompareError> {
+    functions_equal_impl(first, second, true)
+}
+
+fn functions_equal_impl(
+    first: &LogicalModel,
+    second: &LogicalModel,
+    allow_agreed_unknowns: bool,
+) -> Result<Option<String>, CompareError> {
     // The two models must have the same variables, by name.
     for variable in first.variables() {
         if second.find_variable(variable.identifier()).is_none() {
@@ -676,8 +713,9 @@ pub fn functions_equal(
         }
     }
 
-    // Neither model may have a function the encoding cannot express.
-    for model in [first, second] {
+    // Neither model may have a function the encoding cannot express — except, when the caller
+    // allows it, a function that is unknown in both models, which agrees by definition.
+    for (model, other) in [(first, second), (second, first)] {
         for variable in model.variables() {
             match variable.update_function() {
                 UpdateFunction::Specified { terms, .. } => {
@@ -687,13 +725,19 @@ pub fn functions_equal(
                 }
                 UpdateFunction::Unknown if model.is_input(variable.identifier()) => {}
                 UpdateFunction::Unknown => {
-                    return Err(CompareError {
-                        message: format!(
-                            "the update function of `{}` is unknown and the variable is not an \
-                             input, so it has no BDD",
-                            variable.identifier()
-                        ),
-                    });
+                    let agreed = allow_agreed_unknowns
+                        && other
+                            .find_variable(variable.identifier())
+                            .is_some_and(|v| v.update_function().is_unknown());
+                    if !agreed {
+                        return Err(CompareError {
+                            message: format!(
+                                "the update function of `{}` is unknown and the variable is not \
+                                 an input, so it has no BDD",
+                                variable.identifier()
+                            ),
+                        });
+                    }
                 }
             }
         }
@@ -749,4 +793,139 @@ pub fn functions_equal(
         }
     }
     Ok(None)
+}
+
+/// The "selected level >= k" BDDs of two models over one shared set of state bits.
+///
+/// This is the encoding of [`functions_equal`], exposed so that a test can compare the models
+/// under a constraint of its own (the unary-state constraint of the Boolean-encoding
+/// comparison, for one): every variable of `first` gets its state bits `v{index}_b{k}`, and the
+/// BDDs of both models are built over that one set, so a BDD of `first` and a BDD of `second`
+/// for the same variable live in one Boolean algebra.
+#[derive(Debug)]
+pub struct SharedEncoding {
+    /// The state variable set both models share.
+    pub variables: BddVariableSet,
+    /// The state bits of every variable of `first`, in its order, lowest level first.
+    pub bits: Vec<Vec<BddVariable>>,
+    /// The "selected level >= k" BDDs of every variable of `first`, in its order.
+    pub first: Vec<Vec<Bdd>>,
+    /// The "selected level >= k" BDDs of the variables of `second` that `first` names, in the
+    /// order of `first`.
+    pub second: Vec<Vec<Bdd>>,
+}
+
+/// Builds [`SharedEncoding`] for two models that hold the same variables by name and the same
+/// maximum levels, refusing the update functions the encoding cannot express — an unknown
+/// function that is not an input, a call of an uninterpreted function — exactly as
+/// [`functions_equal`] does. An input (an unknown function with no regulators) is encoded as the
+/// identity function, as there.
+pub fn shared_level_bdds(
+    first: &LogicalModel,
+    second: &LogicalModel,
+) -> Result<SharedEncoding, CompareError> {
+    for variable in first.variables() {
+        if second.find_variable(variable.identifier()).is_none() {
+            return Err(CompareError {
+                message: format!(
+                    "the second model has no variable `{}`",
+                    variable.identifier()
+                ),
+            });
+        }
+    }
+    for variable in second.variables() {
+        if first.find_variable(variable.identifier()).is_none() {
+            return Err(CompareError {
+                message: format!(
+                    "the first model has no variable `{}`",
+                    variable.identifier()
+                ),
+            });
+        }
+    }
+    for variable in first.variables() {
+        let other = second
+            .find_variable(variable.identifier())
+            .expect("checked above");
+        if variable.max_level() != other.max_level() {
+            return Err(CompareError {
+                message: format!("the maximum level of `{}` differs", variable.identifier()),
+            });
+        }
+    }
+    for model in [first, second] {
+        for variable in model.variables() {
+            match variable.update_function() {
+                UpdateFunction::Specified { terms, .. } => {
+                    for term in terms {
+                        check_condition(term.condition(), model)?;
+                    }
+                }
+                UpdateFunction::Unknown if model.is_input(variable.identifier()) => {}
+                UpdateFunction::Unknown => {
+                    return Err(CompareError {
+                        message: format!(
+                            "the update function of `{}` is unknown and the variable is not an \
+                             input, so it has no BDD",
+                            variable.identifier()
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    let mut builder = BddVariableSetBuilder::new();
+    let mut bits: Vec<Vec<BddVariable>> = Vec::new();
+    for (index, variable) in first.variables().iter().enumerate() {
+        let mut variable_bits = Vec::new();
+        for k in 1..=variable.max_level().value() {
+            variable_bits.push(builder.make_variable(&format!("v{index}_b{k}")));
+        }
+        bits.push(variable_bits);
+    }
+    let variables = builder.build();
+    let bit_index: HashMap<String, usize> = first
+        .variables()
+        .iter()
+        .enumerate()
+        .map(|(index, variable)| (variable.identifier().to_string(), index))
+        .collect();
+
+    let mut first_bdds: Vec<Vec<Bdd>> = Vec::new();
+    let mut second_bdds: Vec<Vec<Bdd>> = Vec::new();
+    for (index, variable) in first.variables().iter().enumerate() {
+        let name = variable.identifier();
+        first_bdds.push(level_bdds(
+            first,
+            variable.update_function(),
+            name,
+            &bits[index],
+            &bits,
+            &bit_index,
+            &variables,
+        )?);
+        let other = second
+            .find_variable(name)
+            .expect("checked above")
+            .update_function()
+            .clone();
+        second_bdds.push(level_bdds(
+            second,
+            &other,
+            name,
+            &bits[index],
+            &bits,
+            &bit_index,
+            &variables,
+        )?);
+    }
+
+    Ok(SharedEncoding {
+        variables,
+        bits,
+        first: first_bdds,
+        second: second_bdds,
+    })
 }

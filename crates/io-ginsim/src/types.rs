@@ -288,8 +288,10 @@ impl VariableBuilder {
         level: u32,
         conditions: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        self.terms
-            .push(ExpressionTerm::new(level, conditions.into_iter().map(Into::into).collect()));
+        self.terms.push(ExpressionTerm::new(
+            level,
+            conditions.into_iter().map(Into::into).collect(),
+        ));
         self
     }
 

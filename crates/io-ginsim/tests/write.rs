@@ -551,10 +551,7 @@ fn a_constructed_model_with_rules_and_regulations_round_trips() {
                 .build(),
         )
         .expect("C and B exist");
-    model.set_graph_annotations(
-        vec!["pubmed:999".to_string()],
-        Some("the whole model"),
-    );
+    model.set_graph_annotations(vec!["pubmed:999".to_string()], Some("the whole model"));
     model.set_initial_conditions(Some(biodivine_lib_io_ginsim::InitialConditions::new(
         vec![biodivine_lib_io_ginsim::InitialCondition::new(
             Some("start"),
@@ -585,7 +582,10 @@ fn a_constructed_model_with_rules_and_regulations_round_trips() {
     .expect("the written document is UTF-8");
     assert!(ginml.contains(r#"<exp str="B:1 | C"/>"#), "{ginml}");
     assert!(ginml.contains("xlink:href=\"pubmed:12345\""), "{ginml}");
-    assert!(ginml.contains("<comment>the target of B</comment>"), "{ginml}");
+    assert!(
+        ginml.contains("<comment>the target of B</comment>"),
+        "{ginml}"
+    );
     assert!(ginml.contains(r#"minvalue="1""#), "{ginml}");
     let initial = std::str::from_utf8(
         reread
@@ -594,7 +594,10 @@ fn a_constructed_model_with_rules_and_regulations_round_trips() {
             .bytes(),
     )
     .expect("the initial states are UTF-8");
-    assert!(initial.contains(r#"name="start" value="A;1 B;0 C;1""#), "{initial}");
+    assert!(
+        initial.contains(r#"name="start" value="A;1 B;0 C;1""#),
+        "{initial}"
+    );
     assert!(initial.contains(r#"<input value="C;1"/>"#), "{initial}");
 
     // The semantics of the written model resolves its references: `B:1` names the edge whose
@@ -652,9 +655,7 @@ fn a_constructed_model_with_rules_and_regulations_round_trips() {
 fn add_edge_refuses_unknown_endpoints() {
     let mut model = GinsimModel::new();
     model
-        .add_variable(
-            biodivine_lib_io_ginsim::Variable::builder("A").build(),
-        )
+        .add_variable(biodivine_lib_io_ginsim::Variable::builder("A").build())
         .expect("A is new");
     let edge = biodivine_lib_io_ginsim::Edge::builder("A", "Ghost").build();
     match model.add_edge(edge) {
@@ -675,15 +676,13 @@ fn add_edge_refuses_unknown_endpoints() {
 fn set_initial_conditions_replaces_and_removes_the_entry() {
     let model = minimal_model();
     let mut edited = model.clone();
-    edited.set_initial_conditions(Some(
-        biodivine_lib_io_ginsim::InitialConditions::new(
-            vec![biodivine_lib_io_ginsim::InitialCondition::new(
-                None,
-                vec![("A".to_string(), 1), ("B".to_string(), 0)],
-            )],
-            Vec::new(),
-        ),
-    ));
+    edited.set_initial_conditions(Some(biodivine_lib_io_ginsim::InitialConditions::new(
+        vec![biodivine_lib_io_ginsim::InitialCondition::new(
+            None,
+            vec![("A".to_string(), 1), ("B".to_string(), 0)],
+        )],
+        Vec::new(),
+    )));
     let reread = read_ok(&edited.write_bytes());
     assert_eq!(reread, edited);
     let conditions = reread.initial_conditions().expect("the conditions read");
