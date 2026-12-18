@@ -188,21 +188,11 @@ pub fn first_difference(
         .map(|(index, variable)| (variable.identifier().to_string(), index))
         .collect();
 
-    // The "selected level >= k" BDDs of every variable in both models; a variable whose
-    // function is unknown in both models has no BDDs and agrees by definition.
+    // The "selected level >= k" BDDs of every variable in both models.
     let mut first_bdds: Vec<Vec<Bdd>> = Vec::new();
     let mut second_bdds: Vec<Vec<Bdd>> = Vec::new();
     for (index, variable) in first.variables().iter().enumerate() {
         let name = variable.identifier();
-        let other_function = second
-            .find_variable(name)
-            .expect("checked above")
-            .update_function();
-        if variable.update_function().is_unknown() && other_function.is_unknown() {
-            first_bdds.push(Vec::new());
-            second_bdds.push(Vec::new());
-            continue;
-        }
         first_bdds.push(level_bdds(
             first,
             variable.update_function(),
@@ -230,9 +220,6 @@ pub fn first_difference(
 
     // Compare variable by variable; the first one whose functions differ is localised.
     for (index, variable) in first.variables().iter().enumerate() {
-        if first_bdds[index].is_empty() {
-            continue; // unknown in both models: it agrees by definition
-        }
         let same = (0..bits[index].len()).all(|k| first_bdds[index][k] == second_bdds[index][k]);
         if same {
             continue;
@@ -764,6 +751,16 @@ fn functions_equal_impl(
 
     for (index, variable) in first.variables().iter().enumerate() {
         let name = variable.identifier();
+        let other = second
+            .find_variable(name)
+            .expect("checked above")
+            .update_function()
+            .clone();
+        // A variable whose function is unknown in both models has no BDDs and agrees by
+        // definition; the caller only allows that when it asked for it.
+        if variable.update_function().is_unknown() && other.is_unknown() {
+            continue;
+        }
         let first_bdds = level_bdds(
             first,
             variable.update_function(),
@@ -773,11 +770,6 @@ fn functions_equal_impl(
             &bit_index,
             &variables,
         )?;
-        let other = second
-            .find_variable(name)
-            .expect("checked above")
-            .update_function()
-            .clone();
         let second_bdds = level_bdds(
             second,
             &other,
