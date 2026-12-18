@@ -168,6 +168,19 @@ fn test_the_reference_implementation_s_priority_case() {
                 fully_parenthesised(right, out);
                 out.push(')');
             }
+            Expression::Conditional {
+                condition,
+                on_true,
+                on_false,
+            } => {
+                out.push('(');
+                fully_parenthesised(condition, out);
+                out.push_str(" ? ");
+                fully_parenthesised(on_true, out);
+                out.push_str(" : ");
+                fully_parenthesised(on_false, out);
+                out.push(')');
+            }
         }
     }
     let mut rendered = String::new();

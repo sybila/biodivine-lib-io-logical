@@ -92,6 +92,9 @@
 //! - `operator-expanded` *(entry)* — an operator or defined function with no direct counterpart
 //!   (`^`, `=>`, `<=>`, `all`, `any`) expanded into the Boolean structure it means.
 //! - `invalid-name` *(error)* — a name the target cannot express, refused because renaming is off.
+//! - `conditional-expression` *(error)* — an update function that holds a conditional expression;
+//!   no grammar of the three Boolean formats has a conditional operator, so a parsed model never
+//!   holds one, and a hand-built tree is refused rather than dropped silently.
 //! - `renamed` *(entry)* — a name rewritten injectively by
 //!   [`LogicalModel::rename_invalid_names`].
 //! - `comments-dropped` *(entry)* — a comment, which the common model does not hold.

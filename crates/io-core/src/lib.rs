@@ -37,6 +37,11 @@
 //!   that makes it parse again to the same tree.
 //! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
 //!
+//! A format whose grammar has a conditional operator — `c ? a : b`, as MaBoSS does — parses it
+//! with its own parser and builds the [`Expression::Conditional`] node by hand; a [`Dialect`]
+//! describes binary and prefix operators only, so [`parse_expression`] never produces one, and
+//! the printer parenthesises a conditional wherever the grammar of any format needs it.
+//!
 //! ```
 //! use biodivine_lib_io_core::{Associativity, Dialect, Operator, parse_expression};
 //!

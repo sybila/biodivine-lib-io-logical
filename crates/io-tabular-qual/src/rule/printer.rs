@@ -93,6 +93,26 @@ pub(crate) fn print_expression(expression: &Expression) -> String {
                         stack.push(Frame::Text("("));
                     }
                 }
+                // A rule has no conditional; a hand-built tree can hold one, and it prints as
+                // written so that the round trip of the tree itself holds.
+                Expression::Conditional {
+                    condition,
+                    on_true,
+                    on_false,
+                } => {
+                    if parens {
+                        stack.push(Frame::Text(")"));
+                    }
+                    stack.push(Frame::Node(on_false, false));
+                    stack.push(Frame::Text(" : "));
+                    stack.push(Frame::Node(on_true, false));
+                    stack.push(Frame::Text(" ? "));
+                    let condition_parens = matches!(&**condition, Expression::Conditional { .. });
+                    stack.push(Frame::Node(condition, condition_parens));
+                    if parens {
+                        stack.push(Frame::Text("("));
+                    }
+                }
             },
         }
     }
@@ -159,6 +179,9 @@ fn needs_parens(
         Expression::Identifier { .. } | Expression::Literal { .. } | Expression::Call { .. } => {
             false
         }
+        // A conditional binds looser than every operator of the format, so it always needs
+        // parentheses as an operand.
+        Expression::Conditional { .. } => true,
         Expression::Prefix { operator, .. } => {
             if parent_is_prefix {
                 false

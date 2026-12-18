@@ -136,6 +136,18 @@ pub(crate) fn walk<H: NodeHandler + ?Sized>(
                         stack.push(Task::Visit(argument));
                     }
                 }
+                // The dialects of the three Boolean formats have no conditional, so a parsed
+                // expression never holds one; the branch keeps the walk total for a hand-built
+                // tree and reports the problem rather than dropping it silently.
+                Expression::Conditional { .. } => {
+                    errors.push(ReportEntry::new(
+                        "conditional-expression",
+                        None,
+                        "the update function holds a conditional expression; no grammar of the \
+                         Boolean formats has a conditional operator",
+                    ));
+                    built.push(Condition::False);
+                }
             },
             Task::Prefix(operator) => {
                 let operand = built.pop().unwrap_or(Condition::False);
@@ -409,6 +421,16 @@ pub(crate) fn collect_identifiers(expression: &Expression) -> Vec<String> {
                 // Right first, so the left operand and its whole subtree come before it.
                 stack.push(right);
                 stack.push(left);
+            }
+            // No format's parser builds a conditional; the branch keeps the walk total.
+            Expression::Conditional {
+                condition,
+                on_true,
+                on_false,
+            } => {
+                stack.push(on_false);
+                stack.push(on_true);
+                stack.push(condition);
             }
         }
     }

@@ -766,6 +766,21 @@ fn transform(
                     ));
                     built.push(Condition::False);
                 }
+                // The dialect allows no conditional, so this node cannot be reached from a
+                // parsed expression; the branch keeps the walk total.
+                Expression::Conditional { .. } => {
+                    diagnostics.push(error(
+                        "invalid-reference",
+                        expression.span(),
+                        text,
+                        format!(
+                            "the expression of `{}` holds a conditional expression; the \
+                             expressions of the format have none",
+                            variable.id()
+                        ),
+                    ));
+                    built.push(Condition::False);
+                }
             },
             WalkTask::Not => {
                 let operand = built.pop().expect("the operand was mapped");

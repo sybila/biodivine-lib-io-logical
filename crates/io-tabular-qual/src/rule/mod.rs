@@ -91,6 +91,25 @@ pub(crate) fn check_rule(
                 });
                 stack.extend(arguments.iter().rev());
             }
+            // The parser of the format never builds a conditional, so this branch cannot be
+            // reached from a parsed rule; it keeps the walk total.
+            Expression::Conditional {
+                condition,
+                on_true,
+                on_false,
+                ..
+            } => {
+                problems.push(RuleProblem {
+                    code: "invalid-operator",
+                    span: condition.span(),
+                    message: "a rule has no conditional expression; the operators of the format \
+                              are & | ^ ! ( ) and the comparisons"
+                        .into(),
+                });
+                stack.push(on_false);
+                stack.push(on_true);
+                stack.push(condition);
+            }
             Expression::Prefix { operator, operand } => {
                 if operator != "!" {
                     problems.push(RuleProblem {

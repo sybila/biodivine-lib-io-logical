@@ -86,6 +86,28 @@ pub(crate) fn print(dialect: &Dialect, expression: &Expression) -> String {
                         stack.push(Frame::Text("("));
                     }
                 }
+                Expression::Conditional {
+                    condition,
+                    on_true,
+                    on_false,
+                } => {
+                    if parens {
+                        stack.push(Frame::Text(")"));
+                    }
+                    // Desired order: condition ` ? ` on_true ` : ` on_false. A conditional binds
+                    // looser than every operator: its two branches are whole expressions and
+                    // never need parentheses; the condition needs them only when it is itself a
+                    // conditional, which would otherwise regroup to the right.
+                    stack.push(Frame::Node(on_false, false));
+                    stack.push(Frame::Text(" : "));
+                    stack.push(Frame::Node(on_true, false));
+                    stack.push(Frame::Text(" ? "));
+                    let condition_parens = matches!(&**condition, Expression::Conditional { .. });
+                    stack.push(Frame::Node(condition, condition_parens));
+                    if parens {
+                        stack.push(Frame::Text("("));
+                    }
+                }
             },
         }
     }
@@ -121,7 +143,8 @@ fn precedence_of(dialect: &Dialect, symbol: &str) -> Option<u8> {
 ///   the right); an infix operand of a prefix operator needs them when its precedence is not
 ///   above the prefix operator's, because a prefix operator binds at least as tightly as an
 ///   infix operator of equal precedence;
-/// - identifiers, literals and calls never need them.
+/// - identifiers, literals and calls never need them;
+/// - a conditional expression always does: it binds looser than every operator of every dialect.
 ///
 /// An operator that the dialect does not define (only possible in an expression built by hand)
 /// gets parentheses on every side, which is always safe.
@@ -136,6 +159,9 @@ fn needs_parens(
         Expression::Identifier { .. } | Expression::Literal { .. } | Expression::Call { .. } => {
             false
         }
+        // A conditional binds looser than every operator of every dialect, so it needs
+        // parentheses wherever it stands as an operand.
+        Expression::Conditional { .. } => true,
         Expression::Prefix { operator, .. } => {
             let child_precedence = match precedence_of(dialect, operator) {
                 Some(precedence) => precedence,

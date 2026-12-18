@@ -377,6 +377,17 @@ fn validate_calls_and_constants(
                 stack.push(left);
                 stack.push(right);
             }
+            // The parser of the format never builds a conditional, so this walk never meets
+            // one; the arm keeps the walk total and visits the branches anyway.
+            Expression::Conditional {
+                condition,
+                on_true,
+                on_false,
+            } => {
+                stack.push(condition);
+                stack.push(on_true);
+                stack.push(on_false);
+            }
             Expression::Identifier { .. } => {}
         }
     }

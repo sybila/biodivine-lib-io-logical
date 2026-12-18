@@ -1271,6 +1271,16 @@ fn rule_to_condition(
                          for"
                     ),
                 )),
+                // The rule parser of the format never builds a conditional, so this branch is
+                // unreachable for a parsed rule; it keeps the walk total.
+                Expression::Conditional { .. } => errors.push(entry(
+                    "invalid-rule",
+                    Some(target.clone()),
+                    format!(
+                        "the rule of `{target}` holds a conditional expression, which the \
+                         format has no syntax for"
+                    ),
+                )),
             },
             Step::Negate => {
                 let condition = values.pop()?;

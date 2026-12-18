@@ -83,6 +83,26 @@ pub enum Expression {
         /// The right operand.
         right: Box<Expression>,
     },
+    /// A conditional expression: `condition ? on_true : on_false`, written `a ? b : c`. The
+    /// value is `on_true` when `condition` holds and `on_false` otherwise.
+    ///
+    /// The parser of this library never builds this variant: a [`Dialect`](crate::Dialect)
+    /// describes binary and prefix operators only, so no format can reach a conditional through
+    /// [`parse_expression`](crate::parse_expression). A format whose grammar defines a conditional
+    /// operator — MaBoSS does — parses it with its own parser and builds this variant by hand,
+    /// through [`Expression::conditional`].
+    ///
+    /// A conditional binds looser than every operator of every dialect: the printer parenthesises
+    /// it wherever it stands as an operand, and in the `condition` position of another conditional,
+    /// while the two branches never need parentheses (a branch is a whole expression).
+    Conditional {
+        /// The condition, tested for truth.
+        condition: Box<Expression>,
+        /// The value when the condition holds.
+        on_true: Box<Expression>,
+        /// The value when the condition does not hold.
+        on_false: Box<Expression>,
+    },
 }
 
 impl Expression {
@@ -128,6 +148,15 @@ impl Expression {
         }
     }
 
+    /// The conditional `condition ? on_true : on_false`.
+    pub fn conditional(condition: Expression, on_true: Expression, on_false: Expression) -> Self {
+        Expression::Conditional {
+            condition: Box::new(condition),
+            on_true: Box::new(on_true),
+            on_false: Box::new(on_false),
+        }
+    }
+
     /// The range of bytes this expression was read from. For a compound expression it covers
     /// all of its operands.
     ///
@@ -142,6 +171,15 @@ impl Expression {
             Expression::Infix { left, right, .. } => {
                 let start = leftmost_operand(left).span().start();
                 let end = rightmost_operand(right).span().end();
+                Span::new(start, end)
+            }
+            Expression::Conditional {
+                condition,
+                on_false,
+                ..
+            } => {
+                let start = leftmost_operand(condition).span().start();
+                let end = rightmost_operand(on_false).span().end();
                 Span::new(start, end)
             }
         }
@@ -163,6 +201,7 @@ fn leftmost_operand(mut node: &Expression) -> &Expression {
         match node {
             Expression::Infix { left, .. } => node = left,
             Expression::Prefix { operand, .. } => node = operand,
+            Expression::Conditional { condition, .. } => node = condition,
             _ => return node,
         }
     }
@@ -179,6 +218,7 @@ fn rightmost_operand(mut node: &Expression) -> &Expression {
                 Some(last) => node = last,
                 None => return node,
             },
+            Expression::Conditional { on_false, .. } => node = on_false,
             _ => return node,
         }
     }
@@ -207,6 +247,18 @@ fn detach_children(node: &mut Expression, out: &mut Vec<Expression>) {
             let taken_right = std::mem::replace(right, Box::new(placeholder()));
             out.push(*taken_left);
             out.push(*taken_right);
+        }
+        Expression::Conditional {
+            condition,
+            on_true,
+            on_false,
+        } => {
+            let taken_condition = std::mem::replace(condition, Box::new(placeholder()));
+            let taken_on_true = std::mem::replace(on_true, Box::new(placeholder()));
+            let taken_on_false = std::mem::replace(on_false, Box::new(placeholder()));
+            out.push(*taken_condition);
+            out.push(*taken_on_true);
+            out.push(*taken_on_false);
         }
     }
 }
@@ -241,6 +293,15 @@ impl Clone for Expression {
                 Expression::Infix { left, right, .. } => {
                     nodes.push(left);
                     nodes.push(right);
+                }
+                Expression::Conditional {
+                    condition,
+                    on_true,
+                    on_false,
+                } => {
+                    nodes.push(condition);
+                    nodes.push(on_true);
+                    nodes.push(on_false);
                 }
             }
             child_ranges.push((start, nodes.len() - start));
@@ -294,6 +355,20 @@ impl Clone for Expression {
                         left: Box::new(left),
                         operator: operator.clone(),
                         right: Box::new(right),
+                    }
+                }
+                Expression::Conditional {
+                    condition: _,
+                    on_true: _,
+                    on_false: _,
+                } => {
+                    let condition = std::mem::replace(&mut built[start], placeholder());
+                    let on_true = std::mem::replace(&mut built[start + 1], placeholder());
+                    let on_false = std::mem::replace(&mut built[start + 2], placeholder());
+                    Expression::Conditional {
+                        condition: Box::new(condition),
+                        on_true: Box::new(on_true),
+                        on_false: Box::new(on_false),
                     }
                 }
             };
@@ -381,6 +456,23 @@ impl PartialEq for Expression {
                         true
                     }
                 }
+                (
+                    Expression::Conditional {
+                        condition: p,
+                        on_true: q,
+                        on_false: r,
+                    },
+                    Expression::Conditional {
+                        condition: s,
+                        on_true: t,
+                        on_false: u,
+                    },
+                ) => {
+                    pending.push((p, s));
+                    pending.push((q, t));
+                    pending.push((r, u));
+                    true
+                }
                 _ => false,
             };
             if !same {
@@ -425,6 +517,16 @@ impl Hash for Expression {
                     // Pushed in reverse so that `left` is popped (and hashed) first.
                     pending.push(right);
                     pending.push(left);
+                }
+                Expression::Conditional {
+                    condition,
+                    on_true,
+                    on_false,
+                } => {
+                    // Pushed in reverse so that `condition` is popped (and hashed) first.
+                    pending.push(on_false);
+                    pending.push(on_true);
+                    pending.push(condition);
                 }
             }
         }
@@ -509,6 +611,19 @@ impl std::fmt::Debug for Expression {
                         pending.push(DebugPiece::Text(Cow::Owned(format!("{operator:?}"))));
                         pending.push(DebugPiece::Text(Cow::Borrowed("Infix(")));
                     }
+                    Expression::Conditional {
+                        condition,
+                        on_true,
+                        on_false,
+                    } => {
+                        pending.push(DebugPiece::Text(Cow::Borrowed(")")));
+                        pending.push(DebugPiece::Node(on_false));
+                        pending.push(DebugPiece::Text(Cow::Borrowed(", ")));
+                        pending.push(DebugPiece::Node(on_true));
+                        pending.push(DebugPiece::Text(Cow::Borrowed(", ")));
+                        pending.push(DebugPiece::Node(condition));
+                        pending.push(DebugPiece::Text(Cow::Borrowed("Conditional(")));
+                    }
                 },
             }
         }
@@ -519,6 +634,7 @@ impl std::fmt::Debug for Expression {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Associativity, Dialect, Operator};
 
     fn leaf(name: &str) -> Expression {
         Expression::identifier(name, Span::new(0, name.len()))
@@ -589,5 +705,90 @@ mod tests {
         // Building `root` above is itself iterative in effect only because each step is a
         // single `infix` call; the drop below is the part under test.
         drop(root);
+    }
+
+    #[test]
+    fn conditional_equality_hash_and_debug_ignore_spans_and_match_each_other() {
+        let x = Expression::conditional(
+            leaf("c"),
+            leaf("a"),
+            Expression::conditional(leaf("d"), leaf("b"), leaf("e")),
+        );
+        let y = Expression::conditional(
+            leaf("c"),
+            leaf("a"),
+            Expression::conditional(leaf("d"), leaf("b"), leaf("e")),
+        );
+        assert_eq!(x, y);
+        let mut hx = std::collections::hash_map::DefaultHasher::new();
+        let mut hy = std::collections::hash_map::DefaultHasher::new();
+        x.hash(&mut hx);
+        y.hash(&mut hy);
+        assert_eq!(hx.finish(), hy.finish());
+        assert_ne!(x, Expression::conditional(leaf("c"), leaf("a"), leaf("e")));
+        assert!(format!("{x:?}").starts_with("Conditional("));
+    }
+
+    #[test]
+    fn a_deep_conditional_chain_survives_clone_compare_hash_debug_and_drop() {
+        // The same threat as a deep infix chain: a hundred thousand nested conditionals must not
+        // touch the stack in any of the trait implementations.
+        let count = 100_000;
+        let mut root = leaf("base");
+        for _ in 0..count {
+            root = Expression::conditional(leaf("c"), leaf("t"), root);
+        }
+        let cloned = root.clone();
+        assert_eq!(root, cloned);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        cloned.hash(&mut hasher);
+        let _ = hasher.finish();
+        let debug = format!("{cloned:?}");
+        assert!(debug.contains("Conditional"));
+        // The span walks to the outermost condition and the innermost `base`.
+        assert_eq!(root.span(), cloned.span());
+        drop(root);
+    }
+
+    #[test]
+    fn the_printer_parenthesises_a_conditional_only_where_the_grammar_needs_it() {
+        let dialect = Dialect::builder()
+            .with_operator(Operator::binary("&", 1, Associativity::Right))
+            .build()
+            .expect("valid");
+        let print = |e: &Expression| dialect.print_expression(e);
+
+        // A bare conditional prints as written.
+        assert_eq!(
+            print(&Expression::conditional(leaf("c"), leaf("a"), leaf("b"))),
+            "c ? a : b"
+        );
+        // The branches are whole expressions: nested conditionals need no parentheses there.
+        assert_eq!(
+            print(&Expression::conditional(
+                leaf("c"),
+                Expression::conditional(leaf("d"), leaf("e"), leaf("f")),
+                Expression::conditional(leaf("g"), leaf("h"), leaf("i")),
+            )),
+            "c ? d ? e : f : g ? h : i"
+        );
+        // As the operand of an operator, and as the condition of another conditional, the
+        // parentheses are the ones the tree needs.
+        assert_eq!(
+            print(&Expression::infix(
+                Expression::conditional(leaf("c"), leaf("a"), leaf("b")),
+                "&",
+                leaf("d"),
+            )),
+            "(c ? a : b) & d"
+        );
+        assert_eq!(
+            print(&Expression::conditional(
+                Expression::conditional(leaf("c"), leaf("a"), leaf("b")),
+                leaf("d"),
+                leaf("e"),
+            )),
+            "(c ? a : b) ? d : e"
+        );
     }
 }

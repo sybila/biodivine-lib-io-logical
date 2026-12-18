@@ -450,6 +450,17 @@ fn collect_name_uses(expression: &Expression) -> CollectedUses {
                 stack.push(left);
                 stack.push(right);
             }
+            // The dialect of the format has no conditional, so the parser never builds one;
+            // the arm keeps the walk total and collects the names of the branches anyway.
+            Expression::Conditional {
+                condition,
+                on_true,
+                on_false,
+            } => {
+                stack.push(condition);
+                stack.push(on_true);
+                stack.push(on_false);
+            }
         }
     }
     // A deterministic order, independent of the tree's shape.
