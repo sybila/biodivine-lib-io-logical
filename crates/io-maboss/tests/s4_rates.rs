@@ -55,9 +55,9 @@ fn node_names(derivation: &biodivine_lib_io_maboss::Derivation) -> Vec<String> {
 fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement() {
     let model = fixture();
     let values = ParameterValues::from_config(model.configs()[0].config()).expect("the values");
-    assert_eq!(values.get("case_a"), Some(1.0));
-    assert_eq!(values.get("KMn"), Some(0.0));
-    assert_eq!(values.get("KMn_pMC"), Some(1.0));
+    assert_eq!(values.find("case_a"), Some(1.0));
+    assert_eq!(values.find("KMn"), Some(0.0));
+    assert_eq!(values.find("KMn_pMC"), Some(1.0));
 
     let derivation = model
         .network()
@@ -115,7 +115,7 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
             .collect();
         let resolve = |leaf: &str| -> Option<f64> {
             if let Some(parameter) = leaf.strip_prefix('$') {
-                return values.get(parameter);
+                return values.find(parameter);
             }
             if let Some(alias) = leaf.strip_prefix('@') {
                 let attribute = model
@@ -126,7 +126,7 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
                     .as_expression()?;
                 return Some(eval_core(attribute, &|inner: &str| {
                     if let Some(parameter) = inner.strip_prefix('$') {
-                        return values.get(parameter);
+                        return values.find(parameter);
                     }
                     nodes
                         .iter()

@@ -115,8 +115,8 @@ use crate::runconfig::RunConfigModel;
 ///     .expect("the configuration is valid")
 ///     .into_value();
 /// let values = ParameterValues::from_config(&config).expect("the values");
-/// assert_eq!(values.get("rate"), Some(2.0));
-/// assert_eq!(values.get("half"), Some(1.0));
+/// assert_eq!(values.find("rate"), Some(2.0));
+/// assert_eq!(values.find("half"), Some(1.0));
 /// ```
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ParameterValues {
@@ -148,7 +148,7 @@ impl ParameterValues {
             let name = assignment.name();
             let lookup = |leaf: &str| -> Option<f64> {
                 leaf.strip_prefix('$')
-                    .and_then(|parameter| values.get(parameter))
+                    .and_then(|parameter| values.find(parameter))
             };
             let value = eval::evaluate(assignment.expression(), &lookup).map_err(|issue| {
                 DerivationError::UnresolvableParameter {
@@ -173,8 +173,8 @@ impl ParameterValues {
     }
 
     /// The value of the parameter `name` — without its `$`, as the configuration writes the
-    /// name after it.
-    pub fn get(&self, name: &str) -> Option<f64> {
+    /// name after it — when the values hold one.
+    pub fn find(&self, name: &str) -> Option<f64> {
         self.entries
             .iter()
             .find(|(existing, _)| existing == name)
@@ -858,7 +858,7 @@ fn prepare(
                 Expression::Identifier { name, span } => {
                     produced += 1;
                     if let Some(parameter) = name.strip_prefix('$') {
-                        match values.get(parameter) {
+                        match values.find(parameter) {
                             Some(value) => out.push(parameter_leaf(value, *span)),
                             None => {
                                 return Err(DerivationError::MissingParameter {
