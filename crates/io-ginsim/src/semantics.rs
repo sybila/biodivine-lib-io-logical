@@ -789,7 +789,6 @@ fn transform(
 ///
 /// The identifier is a reference: a variable name, optionally with `:k`. The reference resolves
 /// against the edges that go from its source to `variable` (see the module documentation).
-#[allow(clippy::too_many_arguments)]
 fn resolve_identifier(
     name: &str,
     span: Span,
