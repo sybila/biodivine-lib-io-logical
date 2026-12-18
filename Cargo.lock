@@ -164,6 +164,9 @@ version = "0.1.0"
 [[package]]
 name = "biodivine-lib-io-maboss"
 version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-core",
+]
 
 [[package]]
 name = "biodivine-lib-io-tabular-qual"

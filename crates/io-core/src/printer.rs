@@ -1,4 +1,4 @@
-use crate::dialect::{Associativity, Dialect};
+use crate::dialect::{Associativity, Dialect, OperatorKind};
 use crate::expression::Expression;
 
 /// Which side of a binary operator an operand is on; it matters when the operands have the same
@@ -126,8 +126,14 @@ fn push_wrapped<'a>(stack: &mut Vec<Frame<'a>>, parens: bool, text: &'a str) {
 }
 
 /// The precedence of the operator written `symbol`, if the dialect defines it.
-fn precedence_of(dialect: &Dialect, symbol: &str) -> Option<u8> {
-    dialect.find_operator(symbol).map(|op| op.precedence())
+fn precedence_of(dialect: &Dialect, symbol: &str, prefix: bool) -> Option<u8> {
+    dialect.operators().iter().find_map(|op| {
+        let kind_matches = match op.kind() {
+            OperatorKind::Prefix => prefix,
+            OperatorKind::Binary => !prefix,
+        };
+        (op.symbol() == symbol && kind_matches).then(|| op.precedence())
+    })
 }
 
 /// Whether `child`, an operand of the operator written `parent_symbol`, needs parentheses.
@@ -163,25 +169,25 @@ fn needs_parens(
         // parentheses wherever it stands as an operand.
         Expression::Conditional { .. } => true,
         Expression::Prefix { operator, .. } => {
-            let child_precedence = match precedence_of(dialect, operator) {
+            let child_precedence = match precedence_of(dialect, operator, true) {
                 Some(precedence) => precedence,
                 None => return true,
             };
             if parent_is_prefix {
                 false
             } else {
-                match precedence_of(dialect, parent_symbol) {
+                match precedence_of(dialect, parent_symbol, parent_is_prefix) {
                     Some(parent_precedence) => child_precedence < parent_precedence,
                     None => true,
                 }
             }
         }
         Expression::Infix { operator, .. } => {
-            let child_precedence = match precedence_of(dialect, operator) {
+            let child_precedence = match precedence_of(dialect, operator, false) {
                 Some(precedence) => precedence,
                 None => return true,
             };
-            let parent = match precedence_of(dialect, parent_symbol) {
+            let parent = match precedence_of(dialect, parent_symbol, parent_is_prefix) {
                 Some(precedence) => precedence,
                 None => return true,
             };

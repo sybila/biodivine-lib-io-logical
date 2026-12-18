@@ -598,9 +598,10 @@ pub struct DialectBuilder {
 }
 
 impl DialectBuilder {
-    /// The operators of the dialect. Two operators may not share a symbol; a symbol may not be
-    /// empty, contain whitespace, or contain `(`, `)` or `,` (which are punctuation of the
-    /// expression syntax itself).
+    /// The operators of the dialect. Two operators of the same kind may not share a symbol; a
+    /// symbol may not be empty, contain whitespace, or contain `(`, `)` or `,` (which are
+    /// punctuation of the expression syntax itself). A binary and a prefix operator may share one
+    /// — the minus of `a - b` and of `-a` — each with its own precedence.
     pub fn with_operator(mut self, operator: Operator) -> Self {
         self.operators.push(operator);
         self
@@ -634,11 +635,12 @@ impl DialectBuilder {
     ///
     /// # Errors
     ///
-    /// Returns a [`DialectError`] when two operators share a symbol, when an operator symbol is
-    /// empty or contains whitespace or the punctuation `(`, `)` or `,`, or when two declared
-    /// functions share a name or a name is empty.
+    /// Returns a [`DialectError`] when two operators of the same kind share a symbol, when an
+    /// operator symbol is empty or contains whitespace or the punctuation `(`, `)` or `,`, or
+    /// when two declared functions share a name or a name is empty.
     pub fn build(self) -> Result<Dialect, DialectError> {
-        let mut seen_symbols: Vec<&str> = Vec::with_capacity(self.operators.len());
+        let mut seen_symbols: Vec<(&str, OperatorKind)> =
+            Vec::with_capacity(self.operators.len());
         for operator in &self.operators {
             let symbol = operator.symbol();
             if symbol.is_empty() {
@@ -649,12 +651,14 @@ impl DialectBuilder {
                     symbol: symbol.to_owned(),
                 });
             }
-            if seen_symbols.contains(&symbol) {
+            // A symbol may be written by a binary operator and by a prefix operator — the minus
+            // of `a - b` and of `-a` — but not twice by the same kind.
+            if seen_symbols.contains(&(symbol, operator.kind())) {
                 return Err(DialectError::DuplicateOperatorSymbol {
                     symbol: symbol.to_owned(),
                 });
             }
-            seen_symbols.push(symbol);
+            seen_symbols.push((symbol, operator.kind()));
         }
 
         let mut seen_names: Vec<&str> = Vec::with_capacity(self.calls.functions.len());
@@ -729,8 +733,9 @@ pub enum DialectError {
         /// The offending symbol.
         symbol: String,
     },
-    /// Two operators share a symbol, so a token could not be told apart.
-    #[error("the operator symbol `{symbol}` is declared more than once")]
+    /// Two operators of the same kind share a symbol, so a token could not be told apart. A
+    /// binary and a prefix operator may share a symbol; each has its own precedence.
+    #[error("the operator symbol `{symbol}` is declared more than once of the same kind")]
     DuplicateOperatorSymbol {
         /// The duplicated symbol.
         symbol: String,
@@ -783,9 +788,18 @@ mod tests {
         assert!(
             Dialect::builder()
                 .with_operator(Operator::binary("&", 1, Associativity::Left))
-                .with_operator(Operator::prefix("&", 2))
+                .with_operator(Operator::binary("&", 2, Associativity::Left))
                 .build()
                 .is_err()
+        );
+        // A binary and a prefix operator may share a symbol — the minus of `a - b` and of `-a`;
+        // each has its own precedence (see the tests of the printer).
+        assert!(
+            Dialect::builder()
+                .with_operator(Operator::binary("-", 7, Associativity::Left))
+                .with_operator(Operator::prefix("-", 9))
+                .build()
+                .is_ok()
         );
         assert!(
             Dialect::builder()
