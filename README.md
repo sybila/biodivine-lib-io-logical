@@ -31,10 +31,9 @@ The crates are filled in one format at a time. Implemented: the shared foundatio
 annotation mapping between the common model and SBML — and the multi-valued-to-Boolean encoding),
 the format crates `.aeon` (`io-aeon`), `.bnet` (`io-bnet`), BooleanNet (`io-booleannet`) and
 TabularQual (`io-tabular-qual`, CSV form and, under its `xlsx` feature, the XLSX workbook form),
-and the GINsim archive format (`io-ginsim`: reading of `.zginml` archives and the semantics of
-their rules — the function tables from expression rules, parameter entries and both; writing the
-archive back arrives with the editing API). Still placeholders: MaBoSS (`io-maboss`) and the
-Python layer.
+and the GINsim archive format (`io-ginsim`: reading and writing `.zginml` archives and the
+semantics of their rules — the function tables from expression rules, parameter entries and both).
+Still placeholders: MaBoSS (`io-maboss`) and the Python layer.
 
 ## Building
 
