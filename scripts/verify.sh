@@ -153,6 +153,19 @@ run cargo clippy -p biodivine-lib-io-logical --no-default-features --features ma
 run cargo test -p biodivine-lib-io-maboss
 run env MABOSS_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-maboss --test reference_tree -- --nocapture
 
+# MaBoSS converter: the fixture tests, the acceptance test over the 45 `.bnd` files of the
+# reference tree, and the corpus round trip. The `maboss` feature is off by default, so the test
+# gates above compile the three suites to zero tests; these run them. The reference-tree and the
+# corpus suites self-skip with a printed message when their data is absent, and `MABOSS_REQUIRE=1`
+# turns a skip into a failure, so the gate proves execution; the corpus suite needs
+# `BIODIVINE_CORPUS` (run `BIODIVINE_CORPUS=... make verify`). In release: the corpus round trip
+# re-derives every model, and the models with up to twenty variables run the derivation's zero
+# tests over a million states. `--nocapture` so the per-model outcomes and the counts are in the
+# log.
+run cargo test -p biodivine-lib-io-logical --features maboss --release --test maboss_convert
+run env MABOSS_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-logical --features maboss --release --test maboss_reference -- --nocapture
+run env MABOSS_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features maboss --release --test maboss_corpus -- --nocapture
+
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
     run cargo "+$MSRV" check --workspace --all-targets
