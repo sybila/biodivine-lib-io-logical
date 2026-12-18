@@ -27,13 +27,15 @@ or dropped.
 
 The crates are filled in one format at a time. Implemented: the shared foundation
 (`io-core`: diagnostics, spans, the expression layer), the semantic model and the conversions
-(`io-logical`: `.aeon`, `.bnet`, BooleanNet, SBML-qual, TabularQual — including the RDF
-annotation mapping between the common model and SBML — and the multi-valued-to-Boolean encoding),
-the format crates `.aeon` (`io-aeon`), `.bnet` (`io-bnet`), BooleanNet (`io-booleannet`) and
-TabularQual (`io-tabular-qual`, CSV form and, under its `xlsx` feature, the XLSX workbook form),
-and the GINsim archive format (`io-ginsim`: reading and writing `.zginml` archives and the
-semantics of their rules — the function tables from expression rules, parameter entries and both).
-Still placeholders: MaBoSS (`io-maboss`) and the Python layer.
+(`io-logical`: `.aeon`, `.bnet`, BooleanNet, SBML-qual, TabularQual, GINsim and MaBoSS —
+including the RDF annotation mapping between the common model and SBML — and the
+multi-valued-to-Boolean encoding), the format crates `.aeon` (`io-aeon`), `.bnet` (`io-bnet`),
+BooleanNet (`io-booleannet`) and TabularQual (`io-tabular-qual`, CSV form and, under its `xlsx`
+feature, the XLSX workbook form), the GINsim archive format (`io-ginsim`: reading and writing
+`.zginml` archives and the semantics of their rules — the function tables from expression rules,
+parameter entries and both) and the MaBoSS format (`io-maboss`: the `.bnd` and `.cfg` files, and
+the Boolean function of every node derived from its rates with the parameter values of a
+configuration). Still placeholders: the Python layer.
 
 ## Building
 
