@@ -2,6 +2,29 @@
 
 use biodivine_lib_io_core::ParseError;
 
+/// The errors of the editing operations of the model.
+///
+/// Editing happens in place on a [`GinsimModel`](crate::GinsimModel); an operation fails when it
+/// would break an invariant of the model — most often by naming a variable the graph does not
+/// hold, or by adding one the graph already holds. The error carries the id at the centre of the
+/// problem.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum EditError {
+    /// The graph already holds a variable with this id.
+    #[error("the graph already holds a variable with the id `{id}`")]
+    DuplicateVariable {
+        /// The id of the variable that is already there.
+        id: String,
+    },
+    /// No variable of the graph carries this id.
+    #[error("the graph holds no variable with the id `{id}`")]
+    UnknownVariable {
+        /// The id the operation named.
+        id: String,
+    },
+}
+
 /// The errors of reading a model from the file system.
 ///
 /// [`crate::GinsimModel::read_path`] touches the file system; everything else works on bytes the

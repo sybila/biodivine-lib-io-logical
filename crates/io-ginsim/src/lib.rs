@@ -33,6 +33,15 @@
 //! - reading a `.zginml` archive — [`GinsimModel::read_bytes`], [`GinsimModel::read_path`] or,
 //!   for an archive the caller already unpacked, [`GinsimModel::read_parts`] — with limits on the
 //!   archive size and the document depth that [`ReadOptions`] raises;
+//! - writing it back — [`GinsimModel::write_bytes`], [`GinsimModel::write_path`] or, in the
+//!   multi-file form, [`GinsimModel::write_parts`]: the model document is regenerated from the
+//!   structured model, every other archive entry (the initial states, the perturbations, the
+//!   simulation parameters, the bibliography) passes through byte for byte, and the output is
+//!   deterministic — the same model always gives the same bytes;
+//! - editing a model in place — [`GinsimModel::new`] builds an empty model, [`Variable::builder`]
+//!   builds a variable, [`GinsimModel::add_variable`] and [`GinsimModel::set_variable_name`]
+//!   change the graph, and writing saves everything back, including the entries and the ignored
+//!   content the model does not interpret;
 //! - the whole model: variables, edges with their effects, both kinds of update function,
 //!   annotations, styles, both layout representations, initial states and inputs;
 //! - the semantics of the rules: [`GinsimModel::update_function`] reads the update behaviour of a
@@ -44,10 +53,21 @@
 //!   model back gives the archive it came from and a conversion can report what it did not carry
 //!   over.
 //!
+//! # Writing, equality and the document type
+//!
+//! Two models are equal when everything they hold is equal — the structured graph, the ignored
+//! elements, the initial conditions, the document type declaration, and every archive entry
+//! except the bytes of the model document entry. The document is regenerated from the structured
+//! model on writing (whitespace between elements, attribute order and the formatting of the
+//! document are the writer's own; they are not model content), and reading what was written gives
+//! an equal model: for every model `m`, `read(write(m))` equals `m`.
+//!
+//! A written document declares its document type exactly as the model holds it — the identifier
+//! the file wrote — and a model built with [`GinsimModel::new`] declares the GINML 2.2
+//! identifier of the local table. No writing path resolves a document type or fetches anything.
+//!
 //! # What this crate does not support
 //!
-//! - writing an archive: the model holds everything a writer needs, and the writing arrives with
-//!   the editing API;
 //! - the conversion to and from other model formats: that is the business of
 //!   `biodivine-lib-io-logical`, whose `ginsim` feature brings this crate in.
 //!
@@ -125,12 +145,13 @@ mod model;
 mod options;
 mod semantics;
 mod types;
+mod write;
 
 pub use crate::archive::ArchiveEntry;
 pub use crate::dtd::{
     BundledGinmlDtds, DocumentType, DtdResolver, GinmlVersion, ResolvedDocumentType,
 };
-pub use crate::error::ReadError;
+pub use crate::error::{EditError, ReadError};
 pub use crate::ignored::{IgnoredChild, IgnoredElement};
 pub use crate::initial::{InitialCondition, InitialConditions, LevelAssignment};
 pub use crate::model::GinsimModel;
@@ -142,4 +163,5 @@ pub use crate::semantics::{ComparisonOperator, Condition, UpdateFunction, Update
 pub use crate::types::{
     Annotations, Edge, EdgeEffect, EdgeLayout, EdgeLayoutKind, ExpressionTerm, GinmlGraph,
     NodeLayout, NodeLayoutKind, NodeShapeGeometry, ParameterEntry, Sign, Style, Variable,
+    VariableBuilder,
 };

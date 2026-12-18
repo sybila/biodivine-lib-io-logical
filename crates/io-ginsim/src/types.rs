@@ -216,6 +216,98 @@ impl Variable {
     pub fn ignored(&self) -> &[IgnoredElement] {
         &self.ignored
     }
+
+    /// Starts building a new variable with this id.
+    ///
+    /// The builder cannot produce an invalid value: every method sets one part of the variable,
+    /// and [`build`](VariableBuilder::build) assembles the element with the attributes the
+    /// format gives it (`id` and `maxvalue` always, the others when set). A variable built this
+    /// way carries no rule, no annotations, no layout and no ignored content; add those by
+    /// editing the graph, or read them from a document that has them.
+    pub fn builder(id: impl Into<String>) -> VariableBuilder {
+        VariableBuilder {
+            id: id.into(),
+            name: None,
+            max_level: 1,
+            base_value: None,
+            is_input: false,
+        }
+    }
+}
+
+/// Builds a [`Variable`], one part at a time; see [`Variable::builder`].
+#[derive(Debug, Clone)]
+pub struct VariableBuilder {
+    id: String,
+    name: Option<String>,
+    max_level: u32,
+    base_value: Option<u32>,
+    is_input: bool,
+}
+
+impl VariableBuilder {
+    /// Sets the display name (`name` attribute) of the variable.
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Sets the highest level (`maxvalue` attribute) of the variable; the default is 1.
+    pub fn with_max_level(mut self, level: u32) -> Self {
+        self.max_level = level;
+        self
+    }
+
+    /// Sets the `basevalue` attribute of the variable.
+    pub fn with_base_value(mut self, value: u32) -> Self {
+        self.base_value = Some(value);
+        self
+    }
+
+    /// Marks the variable as an input (`input="true"`).
+    pub fn as_input(self) -> Self {
+        self.with_input(true)
+    }
+
+    fn with_input(mut self, is_input: bool) -> Self {
+        self.is_input = is_input;
+        self
+    }
+
+    /// Assembles the variable. It has no rule, no annotations, no layout and no ignored content,
+    /// and its attributes are the ones the format gives it, in the order the reader produces.
+    pub fn build(self) -> Variable {
+        let mut attributes: Vec<(String, String)> = vec![
+            ("id".to_string(), self.id.clone()),
+            ("maxvalue".to_string(), self.max_level.to_string()),
+        ];
+        if let Some(name) = &self.name {
+            attributes.push(("name".to_string(), name.clone()));
+        }
+        if let Some(base_value) = self.base_value {
+            attributes.push(("basevalue".to_string(), base_value.to_string()));
+        }
+        if self.is_input {
+            attributes.push(("input".to_string(), "true".to_string()));
+        }
+        attributes.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Variable {
+            id: self.id,
+            name: self.name,
+            max_level: self.max_level,
+            base_value: self.base_value,
+            is_input: self.is_input,
+            parameters: Vec::new(),
+            terms: Vec::new(),
+            annotations: Annotations::default(),
+            layout: NodeLayout {
+                kind: NodeLayoutKind::Empty,
+                attributes: Vec::new(),
+            },
+            attributes,
+            ignored: Vec::new(),
+        }
+    }
 }
 
 /// One `<parameter>` element of a node: the parameter-based encoding of an update function.
