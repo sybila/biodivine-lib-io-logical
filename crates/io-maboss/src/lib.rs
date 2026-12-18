@@ -48,6 +48,9 @@
 //!   `logic` attribute agrees with it, and names every parameter without a value and every rate
 //!   whose sign is not a number (see [`BndModel::derive_functions`] and [`ParameterValues`]
 //!   for the rules and their evidence);
+//! - the evaluation of a prepared expression — [`evaluate`] with [`EvalIssue`] — the meaning of
+//!   every operator of the format as the reference engine gives it, which a conversion uses to
+//!   read the rates state by state;
 //! - the whole content of both files: every declaration, every attribute, the comments, the
 //!   initial states including the groups, the schedules and the run settings;
 //! - round trips: for every model `m`, `parse(m.to_string())` equals `m` — only whitespace,
@@ -126,6 +129,7 @@ pub use crate::derive::{
     ParameterValues,
 };
 pub use crate::dialect::dialect;
+pub use crate::eval::{EvalIssue, evaluate};
 pub use crate::model::{ConfigPart, MaBoSSModel};
 pub use crate::runconfig::{
     IStateGroup, IStateTerm, NodeAttribute, NodeSchedule, ParameterAssignment, RunConfigElement,

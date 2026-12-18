@@ -24,7 +24,7 @@ use biodivine_lib_io_core::Expression;
 
 /// Why the evaluation of an expression did not produce a number.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum EvalIssue<'a> {
+pub enum EvalIssue<'a> {
     /// A leaf the caller's resolver does not hold: a name or a parameter.
     Leaf(&'a str),
     /// A call of a function: `f(a, b)` — the meaning of a user function is not part of a file.
@@ -43,12 +43,18 @@ pub(crate) enum EvalIssue<'a> {
 /// of a parameter. [`None`] — the leaf is not one the caller holds — is the
 /// [`EvalIssue::Leaf`] problem.
 ///
+/// This is the evaluation of a *prepared* expression — one whose parameters and aliases are
+/// resolved, like the function of a [`crate::DerivedNode`]: its leaves are the numbers, the two
+/// built-in calls `log` and `exp`, and the names the caller resolves. A conversion that
+/// reads the rates of a network evaluates the derived functions with it, so that the meaning of
+/// the operators is the engine's and only one.
+///
 /// # Errors
 ///
 /// Returns the [`EvalIssue`] that stopped the evaluation. The result of a successful evaluation
 /// is the number the expression denotes; it may be infinite or `NaN` (the arithmetic of the
 /// machine), and it is the caller's business to decide what such a number means.
-pub(crate) fn evaluate<'a>(
+pub fn evaluate<'a>(
     expr: &'a Expression,
     resolve: &dyn Fn(&str) -> Option<f64>,
 ) -> Result<f64, EvalIssue<'a>> {
