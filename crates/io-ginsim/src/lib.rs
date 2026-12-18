@@ -161,7 +161,7 @@ pub use crate::options::{
 };
 pub use crate::semantics::{ComparisonOperator, Condition, UpdateFunction, UpdateTerm};
 pub use crate::types::{
-    Annotations, Edge, EdgeEffect, EdgeLayout, EdgeLayoutKind, ExpressionTerm, GinmlGraph,
-    NodeLayout, NodeLayoutKind, NodeShapeGeometry, ParameterEntry, Sign, Style, Variable,
-    VariableBuilder,
+    Annotations, Edge, EdgeBuilder, EdgeEffect, EdgeLayout, EdgeLayoutKind, ExpressionTerm,
+    GinmlGraph, NodeLayout, NodeLayoutKind, NodeShapeGeometry, ParameterEntry, Sign, Style,
+    Variable, VariableBuilder,
 };
