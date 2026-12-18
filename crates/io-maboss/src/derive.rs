@@ -828,6 +828,15 @@ fn prepare(
         BuildBinary(&'a str),
         /// Build a conditional from its three operands on the result stack.
         BuildConditional,
+        /// Build a built-in call from its arguments on the result stack.
+        BuildCall {
+            /// The name of the function.
+            name: &'a str,
+            /// The number of arguments.
+            count: usize,
+            /// The span the call keeps.
+            span: Span,
+        },
     }
 
     let mut work: Vec<Work<'_>> = vec![Work::Enter(expr)];
@@ -881,12 +890,31 @@ fn prepare(
                         });
                     }
                 }
-                Expression::Call { name, .. } => {
-                    return Err(DerivationError::UnknownFunction {
-                        node: node.to_owned(),
-                        attribute: attribute.to_owned(),
-                        function: name.clone(),
-                    })
+                Expression::Call {
+                    name,
+                    arguments,
+                    span,
+                } => {
+                    // The two functions the reference implementation builds in
+                    // (`engine/src/BuiltinFunctions.cc`): `log(value[, base])` and
+                    // `exp(value[, base])`. Every other call is a function the user links into
+                    // the simulation at run time; its meaning is not in the file.
+                    if matches!(name.as_str(), "log" | "exp") && (1..=2).contains(&arguments.len()) {
+                        work.push(Work::BuildCall {
+                            name,
+                            count: arguments.len(),
+                            span: *span,
+                        });
+                        for argument in arguments.iter().rev() {
+                            work.push(Work::Enter(argument));
+                        }
+                    } else {
+                        return Err(DerivationError::UnknownFunction {
+                            node: node.to_owned(),
+                            attribute: attribute.to_owned(),
+                            function: name.clone(),
+                        });
+                    }
                 }
                 Expression::Prefix { operator, operand } => {
                     work.push(Work::BuildPrefix(operator));
@@ -950,6 +978,22 @@ fn prepare(
                 let on_true = out.pop().expect("an operand is on the stack");
                 let condition = out.pop().expect("an operand is on the stack");
                 out.push(Expression::conditional(condition, on_true, on_false));
+                produced += 1;
+                if produced > ALIAS_EXPANSION_LIMIT {
+                    return Err(too_large(node, attribute));
+                }
+            }
+            Work::BuildCall {
+                name,
+                count,
+                span,
+            } => {
+                let mut arguments = Vec::with_capacity(count);
+                for _ in 0..count {
+                    arguments.push(out.pop().expect("an argument is on the stack"));
+                }
+                arguments.reverse();
+                out.push(Expression::call(name, arguments, span));
                 produced += 1;
                 if produced > ALIAS_EXPANSION_LIMIT {
                     return Err(too_large(node, attribute));

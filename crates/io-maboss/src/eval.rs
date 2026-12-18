@@ -64,7 +64,23 @@ pub(crate) fn evaluate<'a>(
                 Expression::Identifier { name, .. } => {
                     values.push(resolve(name).ok_or(EvalIssue::Leaf(name))?)
                 }
-                Expression::Call { name, .. } => return Err(EvalIssue::Call(name)),
+                Expression::Call { name, arguments, .. } => {
+                    // The two functions the reference implementation builds in
+                    // (`engine/src/BuiltinFunctions.cc`): `log(value[, base])` and
+                    // `exp(value[, base])`. Every other call is a function the user links into
+                    // the simulation at run time, and its meaning is not in the file.
+                    if !matches!(name.as_str(), "log" | "exp") || !(1..=2).contains(&arguments.len())
+                    {
+                        return Err(EvalIssue::Call(name));
+                    }
+                    work.push(Step::BuildCall {
+                        name,
+                        count: arguments.len(),
+                    });
+                    for argument in arguments.iter().rev() {
+                        work.push(Step::Node(argument));
+                    }
+                }
                 Expression::Prefix { operator, operand } => {
                     work.push(Step::Prefix(operator));
                     work.push(Step::Node(operand));
@@ -103,6 +119,14 @@ pub(crate) fn evaluate<'a>(
                 let value = values.pop().expect("an operand is on the stack");
                 values.push(apply_prefix(operator, value).ok_or(EvalIssue::Operator(operator))?);
             }
+            Step::BuildCall { name, count, .. } => {
+                let mut args = Vec::with_capacity(count);
+                for _ in 0..count {
+                    args.push(values.pop().expect("the arguments are on the stack"));
+                }
+                args.reverse();
+                values.push(builtin(&name, &args).ok_or(EvalIssue::Call(&name))?);
+            }
         }
     }
 
@@ -124,6 +148,30 @@ enum Step<'a> {
     Binary(&'a str),
     /// One operand is on the value stack: apply this prefix operator to it.
     Prefix(&'a str),
+    /// The arguments of a built-in call are on the value stack: combine them.
+    BuildCall {
+        /// The name of the function.
+        name: &'a str,
+        /// The number of arguments.
+        count: usize,
+    },
+}
+
+/// The value of one of the two built-in functions of the reference implementation
+/// (`engine/src/BuiltinFunctions.cc`), or [`None`] when the name or the number of arguments is
+/// not one of them: `log(value)` is the natural logarithm, `log(value, base)` the logarithm to
+/// the base — `log(value) / log(base)` —, `exp(value)` the base-e exponential and
+/// `exp(value, base)` `exp(value * log(base))`. The domain errors are the ones of the machine:
+/// `log(0)` is an infinity, `log` of a negative number a `NaN`, as the C library the reference
+/// calls gives them.
+fn builtin(name: &str, args: &[f64]) -> Option<f64> {
+    match (name, args) {
+        ("log", [value]) => Some(value.ln()),
+        ("log", [value, base]) => Some(value.ln() / base.ln()),
+        ("exp", [value]) => Some(value.exp()),
+        ("exp", [value, base]) => Some((value * base.ln()).exp()),
+        _ => None,
+    }
 }
 
 /// The value of `left op right`, the meaning of the reference engine, or [`None`] when the

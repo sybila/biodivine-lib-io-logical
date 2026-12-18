@@ -216,6 +216,78 @@ fn a_call_of_a_function_is_an_error_naming_it() {
 }
 
 #[test]
+fn the_two_builtin_functions_are_evaluated_as_the_reference_evaluates_them() {
+    // `log` and `exp` are the two functions the reference implementation builds in
+    // (`engine/src/BuiltinFunctions.cc`): their values are numbers, and the derivation reads
+    // them. `log(8, 2)` is 3, `exp(0)` is 1: both rates fire, and the node becomes true.
+    let model = bnd(
+        "\
+node x { rate_up = log(8, 2); rate_down = 0; }
+",
+    );
+    let derivation = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect("the derivation");
+    let x = derivation.find("x").expect("the node");
+    let resolve = |leaf: &str| -> Option<f64> {
+        assert_eq!(leaf, "x");
+        Some(0.0)
+    };
+    assert_eq!(eval_core(x.function(), &resolve), 1.0, "log(8, 2) > 0 fires the rate");
+
+    let model = bnd("node x { rate_up = exp(0); rate_down = 0; }\n");
+    let derivation = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect("the derivation");
+    let x = derivation.find("x").expect("the node");
+    let resolve = |leaf: &str| -> Option<f64> {
+        assert_eq!(leaf, "x");
+        Some(0.0)
+    };
+    assert_eq!(eval_core(x.function(), &resolve), 1.0, "exp(0) > 0 fires the rate");
+
+    // The domain errors are the ones of the machine, and they make the rate undecidable: the
+    // error names it.
+    let model = bnd("node x { rate_up = log(0); rate_down = 0; }\n");
+    let error = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect_err("log(0) is an infinity");
+    assert!(
+        matches!(&error, DerivationError::RateNotDecidable { attribute, .. } if attribute == "rate_up"),
+        "the error names the rate: {error}"
+    );
+
+    let model = bnd("node x { rate_up = log(-1); rate_down = 0; }\n");
+    let error = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect_err("log of a negative number is a NaN");
+    assert!(
+        matches!(&error, DerivationError::RateNotDecidable { .. }),
+        "the error names it: {error}"
+    );
+
+    // A call that is not one of the two built-ins is a user function: the error names it.
+    let model = bnd("node x { rate_up = sqrt(4); rate_down = 0; }\n");
+    let error = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect_err("`sqrt` is not built in");
+    assert!(
+        matches!(&error, DerivationError::UnknownFunction { function, .. } if function == "sqrt"),
+        "the error names the function: {error}"
+    );
+
+    // The built-ins with the wrong number of arguments are not the built-ins either.
+    let model = bnd("node x { rate_up = log(1, 2, 3); rate_down = 0; }\n");
+    let error = model
+        .derive_functions(&ParameterValues::new(), &DerivationOptions::new())
+        .expect_err("log takes one or two arguments");
+    assert!(
+        matches!(&error, DerivationError::UnknownFunction { .. }),
+        "the error names it: {error}"
+    );
+}
+
+#[test]
 fn a_node_declared_twice_is_an_error_naming_it() {
     let model = bnd("node x { rate_up = 0; rate_down = 0; }\nnode x { rate_up = 1; }\n");
     let error = model

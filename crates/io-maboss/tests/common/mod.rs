@@ -241,7 +241,21 @@ pub fn eval_core(
             .unwrap_or_else(|| panic!("the derived expression holds a readable number: {text}")),
         Expression::Identifier { name, .. } => resolve(name)
             .unwrap_or_else(|| panic!("the resolver holds the leaf {name}")),
-        Expression::Call { name, .. } => panic!("a derived expression holds no call: {name}"),
+        Expression::Call { name, arguments, .. } => {
+            // The two functions the reference implementation builds in
+            // (`engine/src/BuiltinFunctions.cc`).
+            let mut args = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                args.push(eval_core(argument, resolve));
+            }
+            match (name.as_str(), args.as_slice()) {
+                ("log", [value]) => value.ln(),
+                ("log", [value, base]) => value.ln() / base.ln(),
+                ("exp", [value]) => value.exp(),
+                ("exp", [value, base]) => (value * base.ln()).exp(),
+                _ => panic!("a derived expression holds no such call: {name}"),
+            }
+        }
         Expression::Prefix { operator, operand } => {
             let value = eval_core(operand, resolve);
             match operator.as_str() {

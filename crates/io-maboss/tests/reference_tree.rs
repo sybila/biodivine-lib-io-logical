@@ -29,7 +29,9 @@
 
 use std::path::{Path, PathBuf};
 
-use biodivine_lib_io_maboss::{BndModel, RunConfigModel};
+use biodivine_lib_io_maboss::{
+    BndModel, DerivationError, DerivationOptions, ParameterValues, RunConfigModel, dialect,
+};
 
 /// The root of the reference tree, or a message that says how to set it. With `MABOSS_REQUIRE`
 /// set, the skip is a failure: a self-skipped acceptance test is not a passed test.
@@ -231,4 +233,191 @@ fn round_trip_cfg(model: &RunConfigModel, relative: &str) {
         "{relative}: the round trip changes the model"
     );
     assert_eq!(again.value().to_string(), written);
+}
+
+// ---------------------------------------------------------------------------
+// The derivation of the rates (G6.2): every .bnd file whose parameter values the tree
+// supplies derives, or is listed with its exact reason.
+// ---------------------------------------------------------------------------
+
+/// Derives the Boolean function of every node of every `.bnd` file of the tree, with the
+/// parameter values of the run configuration the tree holds beside it.
+///
+/// The pairing is the convention of the reference repository: a configuration whose name is
+/// the stem of the network — `<stem>.cfg`, `<stem>_runcfg.cfg` or `runcfg.cfg`, in that order —
+/// in the same directory. A network without one, or with a configuration that does not assign
+/// every parameter its rates read, is derived with the values the tree holds; the derivation
+/// then names the parameter it lacks (the reference implementation throws `symbol … is not
+/// defined` at run time).
+///
+/// The outcome of every file is asserted — 27 derived, 7 skipped, 11 named problems — so a
+/// change in the derivation that moves a file from one class to another fails here.
+#[test]
+fn every_derivable_bnd_file_derives() {
+    let Some(root) = reference_root() else { return };
+    let files = files_with_extension(&root, ".bnd");
+    assert!(files.len() >= 45, "the tree holds fewer .bnd files than MaBoSS 375ffadb");
+
+    let mut derived = 0usize;
+    let mut skipped = 0usize;
+    let mut problems: Vec<(String, DerivationError)> = Vec::new();
+    for path in &files {
+        let relative = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            skipped += 1; // the two copies of p53_Mdm2.bnd: not valid UTF-8
+            continue;
+        };
+        if relative.ends_with("-error.bnd") {
+            skipped += 1; // the five error fixtures of the reference
+            continue;
+        }
+        let model = BndModel::parse(&text)
+            .unwrap_or_else(|error| panic!("{relative}: the file parses: {error}"))
+            .into_value();
+        let values = companion_values(&root, path);
+        match model.derive_functions(&values, &DerivationOptions::new()) {
+            Ok(derivation) => {
+                // The derived functions hold the operators of the format; printing them is a
+                // smoke test that the trees are well-formed.
+                for node in derivation.nodes() {
+                    let _ = dialect().print_expression(node.function());
+                }
+                derived += 1;
+                println!("{relative}: derived {} function(s)", derivation.nodes().len());
+            }
+            Err(error) => {
+                println!("{relative}: NOT DERIVED: {error}");
+                problems.push((relative, error));
+            }
+        }
+    }
+    println!(
+        ".bnd files: {} derived, {} skipped (not valid UTF-8 or error fixtures), {} not derived (of {} found)",
+        derived, skipped, problems.len(), files.len()
+    );
+    assert_eq!(derived, 27, "the derived files are exactly the pinned list");
+    assert_eq!(skipped, 7, "the skipped files are the two Latin-1 copies and the five errors");
+    assert_eq!(problems.len(), 11, "the problems are exactly the pinned list");
+
+    // Every problem is one the reference itself would meet: a parameter its configurations do
+    // not assign (the reference throws `symbol … is not defined` at run time), or a call of a
+    // function the user links into the simulation — neither is one of the two built-ins
+    // (`engine/src/BuiltinFunctions.cc` builds only `log` and `exp`).
+    let expected: Vec<(&str, DerivationError)> = vec![
+        (
+            "engine/examples/Exact_matlab_test_ex2/example2_matlab.bnd",
+            DerivationError::MissingParameter {
+                node: "B".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "RuB".to_owned(),
+            },
+        ),
+        (
+            "engine/examples/Paper_examples/Four_cycle.bnd",
+            DerivationError::MissingParameter {
+                node: "T".to_owned(),
+                attribute: "rate_down".to_owned(),
+                parameter: "escape".to_owned(),
+            },
+        ),
+        (
+            "engine/examples/ToyModel/Four_cycle.bnd",
+            DerivationError::MissingParameter {
+                node: "T".to_owned(),
+                attribute: "rate_down".to_owned(),
+                parameter: "escape".to_owned(),
+            },
+        ),
+        (
+            "engine/examples/ex1.bnd",
+            DerivationError::MissingParameter {
+                node: "node_test2".to_owned(),
+                attribute: "rate_down".to_owned(),
+                parameter: "var1".to_owned(),
+            },
+        ),
+        (
+            "engine/examples/full_example.bnd",
+            DerivationError::MissingParameter {
+                node: "gene_B".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "gene_B_rate_up_coef".to_owned(),
+            },
+        ),
+        (
+            "engine/examples/rateTr/regulatorygraph_rateTr.bnd",
+            DerivationError::MissingParameter {
+                node: "mMDM2".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "TrRate".to_owned(),
+            },
+        ),
+        (
+            "engine/tests/cmaboss/models/sbml/cell_fate.bnd",
+            DerivationError::MissingParameter {
+                node: "FASL".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "u_FASL".to_owned(),
+            },
+        ),
+        (
+            "engine/tests/cmaboss/models/sizek/sizek.bnd",
+            DerivationError::MissingParameter {
+                node: "GF".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "u_GF".to_owned(),
+            },
+        ),
+        (
+            "engine/tests/maboss/sbml/cell_fate.bnd",
+            DerivationError::MissingParameter {
+                node: "FASL".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "u_FASL".to_owned(),
+            },
+        ),
+        (
+            "engine/tests/maboss/sizek/sizek.bnd",
+            DerivationError::MissingParameter {
+                node: "GF".to_owned(),
+                attribute: "rate_up".to_owned(),
+                parameter: "u_GF".to_owned(),
+            },
+        ),
+        (
+            "engine/tests/maboss/user_func/cellcycle.bnd",
+            DerivationError::UnknownFunction {
+                node: "Rb".to_owned(),
+                attribute: "rate_up".to_owned(),
+                function: "test".to_owned(),
+            },
+        ),
+    ];
+    let expected: std::collections::HashMap<&str, DerivationError> = expected.into_iter().collect();
+    assert_eq!(problems.len(), expected.len(), "the problems are exactly the pinned list");
+    for (path, error) in &problems {
+        let want = expected
+            .get(path.as_str())
+            .unwrap_or_else(|| panic!("unexpected problem: {path}: {error}"));
+        assert_eq!(error, want, "the problem of {path}");
+    }
+}
+
+/// The parameter values of the configuration the tree holds beside the `.bnd` file, by the
+/// convention of the reference repository; no values when there is none the derivation can
+/// read.
+fn companion_values(root: &std::path::Path, bnd: &std::path::Path) -> ParameterValues {
+    let stem = bnd.file_stem().and_then(|name| name.to_str()).unwrap_or("");
+    let dir = bnd.parent().unwrap_or(root);
+    for name in [format!("{stem}.cfg"), format!("{stem}_runcfg.cfg"), "runcfg.cfg".to_owned()] {
+        let candidate = dir.join(name);
+        if let Ok(text) = std::fs::read_to_string(&candidate) {
+            if let Ok(config) = RunConfigModel::parse(&text) {
+                if let Ok(values) = ParameterValues::from_config(config.value()) {
+                    return values;
+                }
+            }
+        }
+    }
+    ParameterValues::new()
 }
