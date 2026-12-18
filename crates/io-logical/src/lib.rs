@@ -294,6 +294,8 @@ pub mod booleannet;
 pub mod sbml;
 #[cfg(feature = "tabular-qual")]
 pub mod tabular_qual;
+#[cfg(feature = "ginsim")]
+pub mod ginsim;
 
 pub use crate::conversion::{
     Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
