@@ -81,6 +81,10 @@ pub(crate) struct ExprParser<'a> {
     text: &'a str,
     input: &'a TextInput,
     file: FileKind,
+    // The comments the expression skipped, in the order they were read: a comment can stand
+    // inside an expression, where the grammar gives it no place of its own; the structural
+    // parser keeps them after the declaration they came from.
+    comments: Vec<Tok>,
 }
 
 impl<'a> ExprParser<'a> {
@@ -91,18 +95,25 @@ impl<'a> ExprParser<'a> {
             text: input.text(),
             input,
             file,
+            comments: Vec::new(),
         }
+    }
+
+    /// The comments the parsed expression skipped, in file order.
+    pub(crate) fn comments(&self) -> &[Tok] {
+        &self.comments
     }
 
     /// Parses the expression that starts at `start` and ends per `stop`.
     ///
     /// Returns the outcome when the expression is complete, and every diagnostic it met when it
     /// is not; the diagnostics are never empty.
-    pub(crate) fn parse(&self, start: usize, stop: Stop) -> Result<ExprOutcome, Vec<Diagnostic>> {
+    pub(crate) fn parse(&mut self, start: usize, stop: Stop) -> Result<ExprOutcome, Vec<Diagnostic>> {
+        self.comments.clear();
         self.parse_inner(start, stop)
     }
 
-    fn parse_inner(&self, start: usize, stop: Stop) -> Result<ExprOutcome, Vec<Diagnostic>> {
+    fn parse_inner(&mut self, start: usize, stop: Stop) -> Result<ExprOutcome, Vec<Diagnostic>> {
         let mut operands: Vec<Expression> = Vec::new();
         let mut operators: Vec<OpItem> = Vec::new();
         // One argument list per open call, in the order the calls opened.
@@ -120,8 +131,16 @@ impl<'a> ExprParser<'a> {
                 break;
             }
             let tok = &self.toks[i];
+            // In the shorthand mode the next declaration starts here: `node` and
+            // `SINGLE_EXPRESSION` begin a declaration just like a name does.
+            if stop == Stop::Shorthand
+                && matches!(tok.kind, TokKind::NodeKw | TokKind::SingleExprKw)
+            {
+                break;
+            }
             match tok.kind {
                 TokKind::CommentLine | TokKind::CommentBlock | TokKind::CommentHash => {
+                    self.comments.push(*tok);
                     i += 1;
                     continue;
                 }
@@ -182,7 +201,7 @@ impl<'a> ExprParser<'a> {
                                 return Err(self.too_deep(tok.span()));
                             }
                             operators.push(OpItem::Call {
-                                name: tok.start,
+                                name: i,
                                 base: operands.len(),
                             });
                             call_args.push(Vec::new());
@@ -382,6 +401,8 @@ impl<'a> ExprParser<'a> {
                                 ) {
                                     return Err(diagnostics);
                                 }
+                                // The `)` closes this one call; nothing else closes with it.
+                                closed = true;
                             }
                             Some(OpItem::Paren) => {
                                 operators.pop();

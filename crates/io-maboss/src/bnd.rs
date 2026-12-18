@@ -556,6 +556,10 @@ impl<'a> BndParser<'a> {
     fn parse(&mut self) -> Result<Vec<Element>, ParseError> {
         let mut elements: Vec<Element> = Vec::new();
         while self.i < self.toks.len() {
+            // Every round of the loop reads at least one token: a handler that fails reports its
+            // problem and recovers, and a recovery that stands still is moved forward, so that a
+            // broken file terminates with its diagnostics instead of looping.
+            let before = self.i;
             let tok = self.toks[self.i];
             match tok.kind {
                 TokKind::CommentLine | TokKind::CommentBlock | TokKind::CommentHash => {
@@ -589,6 +593,9 @@ impl<'a> BndParser<'a> {
                     ));
                     self.recover_top_level();
                 }
+            }
+            if self.i <= before {
+                self.i = before + 1;
             }
         }
         if self.diagnostics.is_empty() {
@@ -669,10 +676,11 @@ impl<'a> BndParser<'a> {
                 value
             }
             Some(_) => {
-                let parser = ExprParser::new(self.toks, self.input, FileKind::Network);
+                let mut parser = ExprParser::new(self.toks, self.input, FileKind::Network);
                 match parser.parse(self.i, Stop::Semicolon) {
                     Ok(outcome) => {
                         self.i = outcome.end;
+                        self.collect_comments(&parser);
                         match outcome.expression {
                             Some(expression) => AttributeValue::Expression(expression),
                             None => {
@@ -690,6 +698,7 @@ impl<'a> BndParser<'a> {
                         }
                     }
                     Err(diagnostics) => {
+                        self.collect_comments(&parser);
                         self.diagnostics.extend(diagnostics);
                         return;
                     }
@@ -747,15 +756,17 @@ impl<'a> BndParser<'a> {
         };
         self.i += 2;
         self.skip_comments();
-        let parser = ExprParser::new(self.toks, self.input, FileKind::Network);
+        let mut parser = ExprParser::new(self.toks, self.input, FileKind::Network);
         let outcome = match parser.parse(self.i, Stop::Shorthand) {
             Ok(outcome) => outcome,
             Err(diagnostics) => {
+                self.collect_comments(&parser);
                 self.diagnostics.extend(diagnostics);
                 self.recover_top_level();
                 return;
             }
         };
+        self.collect_comments(&parser);
         self.i = outcome.end;
         let Some(logic) = outcome.expression else {
             // The parser returns a tree exactly when it records no problem.
@@ -793,15 +804,17 @@ impl<'a> BndParser<'a> {
     /// `SINGLE_EXPRESSION expr ;`.
     fn parse_single_expression(&mut self, elements: &mut Vec<Element>) {
         self.skip_comments();
-        let parser = ExprParser::new(self.toks, self.input, FileKind::Network);
+        let mut parser = ExprParser::new(self.toks, self.input, FileKind::Network);
         let outcome = match parser.parse(self.i, Stop::Semicolon) {
             Ok(outcome) => outcome,
             Err(diagnostics) => {
+                self.collect_comments(&parser);
                 self.diagnostics.extend(diagnostics);
                 self.recover_top_level();
                 return;
             }
         };
+        self.collect_comments(&parser);
         self.i = outcome.end;
         let Some(expression) = outcome.expression else {
             self.recover_top_level();
@@ -814,6 +827,15 @@ impl<'a> BndParser<'a> {
         }
         self.i += 1;
         elements.push(Element::SingleExpression(SingleExpression { expression }));
+    }
+
+    /// Keeps the comments an expression skipped: they join the pending comments, after the
+    /// declaration they came from.
+    fn collect_comments(&mut self, parser: &ExprParser<'_>) {
+        for tok in parser.comments() {
+            let comment = self.comment_of(*tok);
+            self.pending.push(comment);
+        }
     }
 
     /// The comment token as a [`Comment`] of the model: the kind of the token says which syntax

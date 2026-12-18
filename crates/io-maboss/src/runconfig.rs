@@ -537,6 +537,10 @@ impl<'a> CfgParser<'a> {
     fn parse(&mut self) -> Result<Vec<RunConfigElement>, ParseError> {
         let mut elements: Vec<RunConfigElement> = Vec::new();
         while self.i < self.toks.len() {
+            // Every round of the loop reads at least one token: a handler that fails reports its
+            // problem and recovers, and a recovery that stands still is moved forward, so that a
+            // broken file terminates with its diagnostics instead of looping.
+            let before = self.i;
             let tok = self.toks[self.i];
             match tok.kind {
                 TokKind::CommentLine | TokKind::CommentBlock => {
@@ -572,6 +576,9 @@ impl<'a> CfgParser<'a> {
                     ));
                     self.recover();
                 }
+            }
+            if self.i <= before {
+                self.i = before + 1;
             }
         }
         if self.diagnostics.is_empty() {
@@ -912,14 +919,16 @@ impl<'a> CfgParser<'a> {
             TokKind::OpenParen => {
                 // The matching `)`, then the expression inside it.
                 let close = self.matching_close_paren()?;
-                let parser = ExprParser::new(self.toks, self.input, FileKind::Configuration);
+                let mut parser = ExprParser::new(self.toks, self.input, FileKind::Configuration);
                 let outcome = match parser.parse(self.i + 1, Stop::Index(close)) {
                     Ok(outcome) => outcome,
                     Err(diagnostics) => {
+                        self.collect_comments(&parser);
                         self.diagnostics.extend(diagnostics);
                         return None;
                     }
                 };
+                self.collect_comments(&parser);
                 self.i = outcome.end;
                 let expression = outcome.expression?;
                 self.i += 1; // the `)`
@@ -934,14 +943,16 @@ impl<'a> CfgParser<'a> {
 
     /// Parses an expression value that ends at `;`, reporting the diagnostics of the expression.
     fn parse_expression_value(&mut self, stop: Stop, what: &str) -> Option<Expression> {
-        let parser = ExprParser::new(self.toks, self.input, FileKind::Configuration);
+        let mut parser = ExprParser::new(self.toks, self.input, FileKind::Configuration);
         let outcome = match parser.parse(self.i, stop) {
             Ok(outcome) => outcome,
             Err(diagnostics) => {
+                self.collect_comments(&parser);
                 self.diagnostics.extend(diagnostics);
                 return None;
             }
         };
+        self.collect_comments(&parser);
         self.i = outcome.end;
         match outcome.expression {
             Some(expression) => Some(expression),
@@ -971,6 +982,15 @@ impl<'a> CfgParser<'a> {
         }
         self.report_end();
         None
+    }
+
+    /// Keeps the comments an expression skipped: they join the pending comments, after the
+    /// declaration they came from.
+    fn collect_comments(&mut self, parser: &ExprParser<'_>) {
+        for tok in parser.comments() {
+            let comment = self.comment_of(*tok);
+            self.pending.push(comment);
+        }
     }
 
     /// The comment token as a [`Comment`] of the model.
