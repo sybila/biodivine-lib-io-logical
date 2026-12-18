@@ -529,27 +529,28 @@ impl BndModel {
                     // The zero tests: every rate of the node evaluates to a finite number.
                     evaluate_rates(node.name, prepared_node, &names, &state)?;
                     // The comparison, when the attribute can be evaluated in this state.
-                    if comparison == LogicComparison::Agrees {
-                        if let (Some(function), Some(logic)) =
-                            (prepared_node.function.as_ref(), prepared_node.logic.as_ref())
-                        {
-                            let derived = evaluate_tree(function, &names, &state);
-                            let declared = evaluate_tree(logic, &names, &state);
-                            match (derived, declared) {
-                                (Ok(derived), Ok(declared)) => {
-                                    if (derived != 0.0) != (declared != 0.0) {
-                                        comparison = LogicComparison::Disagrees;
-                                        break;
-                                    }
-                                }
-                                // A problem with the attribute alone leaves the comparison
-                                // undecided; the derived function evaluates the same rates the
-                                // zero tests ran, so a problem with it cannot happen — the arm
-                                // keeps the match total.
-                                _ => {
-                                    comparison = LogicComparison::NotDecided;
+                    if comparison == LogicComparison::Agrees
+                        && let (Some(function), Some(logic)) = (
+                            prepared_node.function.as_ref(),
+                            prepared_node.logic.as_ref(),
+                        )
+                    {
+                        let derived = evaluate_tree(function, &names, &state);
+                        let declared = evaluate_tree(logic, &names, &state);
+                        match (derived, declared) {
+                            (Ok(derived), Ok(declared)) => {
+                                if (derived != 0.0) != (declared != 0.0) {
+                                    comparison = LogicComparison::Disagrees;
                                     break;
                                 }
+                            }
+                            // A problem with the attribute alone leaves the comparison
+                            // undecided; the derived function evaluates the same rates the
+                            // zero tests ran, so a problem with it cannot happen — the arm
+                            // keeps the match total.
+                            _ => {
+                                comparison = LogicComparison::NotDecided;
+                                break;
                             }
                         }
                     }
@@ -1083,6 +1084,11 @@ fn evaluate_rates(
     Ok(())
 }
 
+/// The number a Boolean holds: 1 or 0, the way the C cast `(bool)` gives it back.
+fn flag(value: bool) -> f64 {
+    f64::from(u8::from(value))
+}
+
 /// Evaluates a prepared expression — one whose parameters and aliases are resolved — in a
 /// state: every leaf but a number is the name of a node, and its value is the state of the
 /// node.
@@ -1095,6 +1101,6 @@ fn evaluate_tree<'e>(
         names
             .iter()
             .position(|name| *name == leaf)
-            .map(|position| state[position] as u8 as f64)
+            .map(|position| flag(state[position]))
     })
 }

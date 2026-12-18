@@ -26,7 +26,7 @@ use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_maboss::{
     DerivationOptions, DynamicsSource, LogicComparison, MaBoSSModel, ParameterValues,
 };
-use common::eval_core;
+use common::{eval_core, flag};
 
 /// The fixture: the reference model and its run configuration, verbatim.
 fn fixture() -> MaBoSSModel {
@@ -83,7 +83,7 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
         nodes
             .iter()
             .position(|name| name == leaf)
-            .map(|at| bits[at] as u8 as f64)
+            .map(|at| flag(bits[at]))
     };
     let derived = eval_core(p53.function(), &state);
     assert_eq!(derived, 1.0, "the rates keep `p53` true in this state");
@@ -131,13 +131,13 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
                     nodes
                         .iter()
                         .position(|name| name == inner)
-                        .map(|at| bits[at] as u8 as f64)
+                        .map(|at| flag(bits[at]))
                 }));
             }
             nodes
                 .iter()
                 .position(|name| name == leaf)
-                .map(|at| bits[at] as u8 as f64)
+                .map(|at| flag(bits[at]))
         };
         let up = eval_core(rates_up, &resolve);
         let down = eval_core(rates_down, &resolve);
@@ -146,7 +146,7 @@ fn test_s4_the_derived_function_follows_the_rates_and_reports_the_disagreement()
             nodes
                 .iter()
                 .position(|name| name == leaf)
-                .map(|at| bits[at] as u8 as f64)
+                .map(|at| flag(bits[at]))
         };
         let derived = eval_core(p53.function(), &resolve_fn);
         assert_eq!(
@@ -186,7 +186,7 @@ fn test_s4_a_node_without_a_logic_attribute_is_not_an_error() {
             nodes
                 .iter()
                 .position(|name| name == leaf)
-                .map(|at| bits[at] as u8 as f64)
+                .map(|at| flag(bits[at]))
         };
         let value = eval_core(mdm2n.function(), &resolve);
         assert!(value == 0.0 || value == 1.0, "the function is Boolean");

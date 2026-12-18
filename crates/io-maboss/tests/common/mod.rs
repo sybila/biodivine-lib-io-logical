@@ -1,3 +1,8 @@
+// Every test binary of this directory compiles this module, and each one uses only the part it
+// needs: the generator for the randomized test, the evaluators for the comparisons, the model
+// shapes for the generator. The unused part is dead code in the binaries that do not use it.
+#![allow(dead_code)]
+
 //! The shared helpers of the derivation tests: a fixed-seed generator and an independent
 //! evaluation of the MaBoSS expression semantics.
 //!
@@ -29,14 +34,15 @@ impl Rng {
     /// A value below `limit` (never zero).
     pub fn below(&mut self, limit: usize) -> usize {
         assert!(limit > 0);
-        (self.next() % limit as u64) as usize
+        let limit = u64::try_from(limit).expect("a usize fits in a u64");
+        usize::try_from(self.next() % limit).expect("the remainder fits in a usize")
     }
 
-    /// A value in the range `low..=high` of positive numbers, one decimal place.
+    /// A value in the range `low..=high`, one decimal place: the generator picks one of a
+    /// thousand steps of the range.
     pub fn number(&mut self, low: f64, high: f64) -> f64 {
-        let span = (high - low) * 10.0;
-        let steps = span as u64 + 1;
-        let value = low + (self.next() % steps) as f64 / 10.0;
+        let step = u32::try_from(self.next() % 1000).expect("below 1000 fits in a u32");
+        let value = low + f64::from(step) * (high - low) / 1000.0;
         (value * 10.0).round() / 10.0
     }
 }
@@ -175,7 +181,7 @@ impl Tree {
         resolve: &dyn Fn(&str) -> Option<&'t Tree>,
     ) -> f64 {
         match self {
-            Tree::Node(name) => (*state.get(name).unwrap_or_else(|| panic!("the state holds {name}"))) as u8 as f64,
+            Tree::Node(name) => flag(*state.get(name).unwrap_or_else(|| panic!("the state holds {name}"))),
             Tree::Param(name) => *params
                 .get(name)
                 .unwrap_or_else(|| panic!("the values hold {name}")),
@@ -184,26 +190,26 @@ impl Tree {
                 target.eval(state, params, resolve)
             }
             Tree::Num(value) => *value,
-            Tree::Not(inner) => (inner.eval(state, params, resolve) == 0.0) as u8 as f64,
+            Tree::Not(inner) => flag(inner.eval(state, params, resolve) == 0.0),
             Tree::And(left, right) => {
-                (left.eval(state, params, resolve) != 0.0 && right.eval(state, params, resolve) != 0.0) as u8 as f64
+                flag(left.eval(state, params, resolve) != 0.0 && right.eval(state, params, resolve) != 0.0)
             }
             Tree::Or(left, right) => {
-                (left.eval(state, params, resolve) != 0.0 || right.eval(state, params, resolve) != 0.0) as u8 as f64
+                flag(left.eval(state, params, resolve) != 0.0 || right.eval(state, params, resolve) != 0.0)
             }
             Tree::Xor(left, right) => {
-                ((left.eval(state, params, resolve) != 0.0) ^ (right.eval(state, params, resolve) != 0.0)) as u8 as f64
+                flag((left.eval(state, params, resolve) != 0.0) ^ (right.eval(state, params, resolve) != 0.0))
             }
             Tree::Add(left, right) => left.eval(state, params, resolve) + right.eval(state, params, resolve),
             Tree::Sub(left, right) => left.eval(state, params, resolve) - right.eval(state, params, resolve),
             Tree::Mul(left, right) => left.eval(state, params, resolve) * right.eval(state, params, resolve),
             Tree::Div(left, right) => left.eval(state, params, resolve) / right.eval(state, params, resolve),
-            Tree::Lt(left, right) => (left.eval(state, params, resolve) < right.eval(state, params, resolve)) as u8 as f64,
-            Tree::Gt(left, right) => (left.eval(state, params, resolve) > right.eval(state, params, resolve)) as u8 as f64,
-            Tree::Le(left, right) => (left.eval(state, params, resolve) <= right.eval(state, params, resolve)) as u8 as f64,
-            Tree::Ge(left, right) => (left.eval(state, params, resolve) >= right.eval(state, params, resolve)) as u8 as f64,
-            Tree::Eq(left, right) => (left.eval(state, params, resolve) == right.eval(state, params, resolve)) as u8 as f64,
-            Tree::Ne(left, right) => (left.eval(state, params, resolve) != right.eval(state, params, resolve)) as u8 as f64,
+            Tree::Lt(left, right) => flag(left.eval(state, params, resolve) < right.eval(state, params, resolve)),
+            Tree::Gt(left, right) => flag(left.eval(state, params, resolve) > right.eval(state, params, resolve)),
+            Tree::Le(left, right) => flag(left.eval(state, params, resolve) <= right.eval(state, params, resolve)),
+            Tree::Ge(left, right) => flag(left.eval(state, params, resolve) >= right.eval(state, params, resolve)),
+            Tree::Eq(left, right) => flag(left.eval(state, params, resolve) == right.eval(state, params, resolve)),
+            Tree::Ne(left, right) => flag(left.eval(state, params, resolve) != right.eval(state, params, resolve)),
             Tree::Cond(condition, on_true, on_false) => {
                 if condition.eval(state, params, resolve) != 0.0 {
                     on_true.eval(state, params, resolve)
@@ -213,6 +219,11 @@ impl Tree {
             }
         }
     }
+}
+
+/// The number a Boolean holds: 1 or 0, the way the C cast `(bool)` gives it back.
+pub fn flag(value: bool) -> f64 {
+    f64::from(u8::from(value))
 }
 
 /// A number as the `.bnd` file writes it.
@@ -259,7 +270,7 @@ pub fn eval_core(
         Expression::Prefix { operator, operand } => {
             let value = eval_core(operand, resolve);
             match operator.as_str() {
-                "!" => (value == 0.0) as u8 as f64,
+                "!" => flag(value == 0.0),
                 "-" => -value,
                 "+" => value,
                 other => panic!("the operator table holds {other}"),
@@ -277,15 +288,15 @@ pub fn eval_core(
                 "-" => left - right,
                 "*" => left * right,
                 "/" => left / right,
-                "==" => (left == right) as u8 as f64,
-                "!=" => (left != right) as u8 as f64,
-                "<" => (left < right) as u8 as f64,
-                "<=" => (left <= right) as u8 as f64,
-                ">" => (left > right) as u8 as f64,
-                ">=" => (left >= right) as u8 as f64,
-                "&" => (left != 0.0 && right != 0.0) as u8 as f64,
-                "|" => (left != 0.0 || right != 0.0) as u8 as f64,
-                "^" => ((left != 0.0) ^ (right != 0.0)) as u8 as f64,
+                "==" => flag(left == right),
+                "!=" => flag(left != right),
+                "<" => flag(left < right),
+                "<=" => flag(left <= right),
+                ">" => flag(left > right),
+                ">=" => flag(left >= right),
+                "&" => flag(left != 0.0 && right != 0.0),
+                "|" => flag(left != 0.0 || right != 0.0),
+                "^" => flag((left != 0.0) ^ (right != 0.0)),
                 other => panic!("the operator table holds {other}"),
             }
         }

@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use biodivine_lib_io_maboss::{
     BndModel, DerivationOptions, DynamicsSource, LogicComparison, ParameterValues,
 };
-use common::{GeneratedNode, Rng, Tree, eval_core};
+use common::{GeneratedNode, Rng, Tree, eval_core, flag};
 
 /// The number of generated models checked.
 const MODELS: usize = 200;
@@ -46,7 +46,7 @@ fn the_derived_functions_match_a_direct_evaluation_of_the_rates_in_every_state()
 struct Model {
     bnd: String,
     nodes: Vec<GeneratedNode>,
-    params: HashMap<String, f64>,
+    params: Vec<(String, f64)>,
 }
 
 /// Generates one small model: two to four nodes, two or three parameters, every shape the
@@ -61,20 +61,14 @@ fn random_model(rng: &mut Rng) -> Model {
     let params: Vec<String> = (0..param_count)
         .map(|index| format!("p{index}"))
         .collect();
-    let values: HashMap<String, f64> = params
+    let values: Vec<(String, f64)> = params
         .iter()
-        .map(|name| {
-            (
-                name.clone(),
-                rng.number(0.1, 5.0),
-            )
-        })
+        .map(|name| (name.clone(), rng.number(0.1, 5.0)))
         .collect();
 
     let nodes: Vec<GeneratedNode> = names
         .iter()
-        .enumerate()
-        .map(|(_, name)| random_node(rng, name, &names, &params))
+        .map(|name| random_node(rng, name, &names, &params))
         .collect();
 
     let mut bnd = String::new();
@@ -255,6 +249,7 @@ fn check_model(model: &Model, round: usize) {
     for (name, value) in &model.params {
         values.insert(name.clone(), *value);
     }
+    let params: HashMap<String, f64> = model.params.iter().cloned().collect();
     let derivation = bnd
         .derive_functions(&values, &DerivationOptions::new())
         .unwrap_or_else(|error| panic!("round {round}: the derivation succeeds: {error}\n{}", model.bnd));
@@ -301,8 +296,6 @@ fn check_model(model: &Model, round: usize) {
                 .enumerate()
                 .map(|(at, name)| ((*name).to_owned(), (step >> at) & 1 == 1))
                 .collect();
-            let params = &model.params;
-
             // The rates the engine evaluates: the attribute, or the logic fallback, or 0.
             let up = rate_value(
                 generated.attribute("rate_up"),
@@ -310,7 +303,7 @@ fn check_model(model: &Model, round: usize) {
                 generated.attribute("logic"),
                 true,
                 &state,
-                params,
+                &params,
                 &resolve,
             );
             let down = rate_value(
@@ -319,7 +312,7 @@ fn check_model(model: &Model, round: usize) {
                 generated.attribute("logic"),
                 false,
                 &state,
-                params,
+                &params,
                 &resolve,
             );
 
@@ -331,7 +324,7 @@ fn check_model(model: &Model, round: usize) {
                 names
                     .iter()
                     .position(|name| *name == leaf)
-                    .map(|at| state[names[at]] as u8 as f64)
+                    .map(|at| flag(state[names[at]]))
             };
             let derived_value = eval_core(derived.function(), &resolve_leaf);
             assert_eq!(
@@ -345,7 +338,7 @@ fn check_model(model: &Model, round: usize) {
             // The comparison with the `logic` attribute.
             if let Some(logic) = generated.attribute("logic") {
                 has_logic = true;
-                let logic_value = logic.eval(&state, params, &resolve);
+                let logic_value = logic.eval(&state, &params, &resolve);
                 if (logic_value != 0.0) != expected {
                     agrees = false;
                 }

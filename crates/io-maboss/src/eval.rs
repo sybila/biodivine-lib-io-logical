@@ -125,7 +125,7 @@ pub(crate) fn evaluate<'a>(
                     args.push(values.pop().expect("the arguments are on the stack"));
                 }
                 args.reverse();
-                values.push(builtin(&name, &args).ok_or(EvalIssue::Call(&name))?);
+                values.push(builtin(name, &args).ok_or(EvalIssue::Call(name))?);
             }
         }
     }
@@ -174,6 +174,11 @@ fn builtin(name: &str, args: &[f64]) -> Option<f64> {
     }
 }
 
+/// The number a Boolean holds: 1 or 0, the way the C cast `(bool)` gives it back.
+fn flag(value: bool) -> f64 {
+    f64::from(u8::from(value))
+}
+
 /// The value of `left op right`, the meaning of the reference engine, or [`None`] when the
 /// operator table does not know `op`.
 fn apply_binary(operator: &str, left: f64, right: f64) -> Option<f64> {
@@ -183,17 +188,17 @@ fn apply_binary(operator: &str, left: f64, right: f64) -> Option<f64> {
         "*" => left * right,
         // The IEEE 754 division: an infinity or a NaN on a zero divisor, never a trap.
         "/" => left / right,
-        "==" => (left == right) as u8 as f64,
-        "!=" => (left != right) as u8 as f64,
-        "<" => (left < right) as u8 as f64,
-        "<=" => (left <= right) as u8 as f64,
-        ">" => (left > right) as u8 as f64,
-        ">=" => (left >= right) as u8 as f64,
+        "==" => flag(left == right),
+        "!=" => flag(left != right),
+        "<" => flag(left < right),
+        "<=" => flag(left <= right),
+        ">" => flag(left > right),
+        ">=" => flag(left >= right),
         // The Boolean operators cast their operands with the C `(bool)`: anything but the
         // number 0 holds, a negative number and a NaN too.
-        "&" => (left != 0.0 && right != 0.0) as u8 as f64,
-        "|" => (left != 0.0 || right != 0.0) as u8 as f64,
-        "^" => ((left != 0.0) ^ (right != 0.0)) as u8 as f64,
+        "&" => flag(left != 0.0 && right != 0.0),
+        "|" => flag(left != 0.0 || right != 0.0),
+        "^" => flag((left != 0.0) ^ (right != 0.0)),
         _ => return None,
     })
 }
@@ -201,7 +206,7 @@ fn apply_binary(operator: &str, left: f64, right: f64) -> Option<f64> {
 /// The value of `op value`, or [`None`] when the operator table does not know `op`.
 fn apply_prefix(operator: &str, value: f64) -> Option<f64> {
     Some(match operator {
-        "!" => (value == 0.0) as u8 as f64,
+        "!" => flag(value == 0.0),
         "-" => -value,
         "+" => value,
         _ => return None,

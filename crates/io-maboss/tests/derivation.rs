@@ -15,7 +15,7 @@ use biodivine_lib_io_maboss::{
     BndModel, DerivationError, DerivationOptions, DerivedNode, DynamicsSource, LogicComparison,
     ParameterValues, dialect,
 };
-use common::eval_core;
+use common::{eval_core, flag};
 
 /// Parses a `.bnd` fixture, failing with the diagnostics.
 fn bnd(text: &str) -> BndModel {
@@ -379,7 +379,7 @@ node x {
             names
                 .iter()
                 .position(|name| *name == leaf)
-                .map(|at| bits[at] as u8 as f64)
+                .map(|at| flag(bits[at]))
         };
         eval_core(function, &resolve) != 0.0
     };
@@ -496,8 +496,8 @@ fn a_logic_alone_node_follows_its_logic() {
         let bits = vec![(step & 1) == 1, (step >> 1) & 1 == 1]; // x, y
         let resolve = |leaf: &str| -> Option<f64> {
             match leaf {
-                "x" => Some(bits[0] as u8 as f64),
-                "y" => Some(bits[1] as u8 as f64),
+                "x" => Some(flag(bits[0])),
+                "y" => Some(flag(bits[1])),
                 "$k" => Some(1.0),
                 other => panic!("the leaf {other}"),
             }
@@ -524,10 +524,10 @@ fn a_negative_rate_does_not_enable_its_transition() {
     let x = derivation.find("x").expect("the node");
     // next(x) = (!x & false) | (x & true) = x: the node never becomes true.
     for step in 0..2usize {
-        let bits = vec![(step & 1) == 1];
+        let bits = [(step & 1) == 1];
         let resolve = |leaf: &str| -> Option<f64> {
             assert_eq!(leaf, "x");
-            Some(bits[0] as u8 as f64)
+            Some(flag(bits[0]))
         };
         assert_eq!(eval_core(x.function(), &resolve) != 0.0, bits[0]);
     }
@@ -554,7 +554,7 @@ node x {
     for step in 0..2usize {
         let resolve = |leaf: &str| -> Option<f64> {
             assert_eq!(leaf, "x");
-            Some((step & 1) as u8 as f64)
+            Some(flag((step & 1) == 1))
         };
         assert_eq!(eval_core(x.function(), &resolve) != 0.0, (step & 1) == 1);
     }
@@ -577,7 +577,7 @@ node x {
         assert_eq!(leaf, "x");
         Some(0.0)
     };
-    assert_eq!(eval_core(x.function(), &resolve) != 0.0, true);
+    assert!(eval_core(x.function(), &resolve) != 0.0);
 }
 
 #[test]

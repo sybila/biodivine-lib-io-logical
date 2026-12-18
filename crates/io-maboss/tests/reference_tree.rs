@@ -411,12 +411,11 @@ fn companion_values(root: &std::path::Path, bnd: &std::path::Path) -> ParameterV
     let dir = bnd.parent().unwrap_or(root);
     for name in [format!("{stem}.cfg"), format!("{stem}_runcfg.cfg"), "runcfg.cfg".to_owned()] {
         let candidate = dir.join(name);
-        if let Ok(text) = std::fs::read_to_string(&candidate) {
-            if let Ok(config) = RunConfigModel::parse(&text) {
-                if let Ok(values) = ParameterValues::from_config(config.value()) {
-                    return values;
-                }
-            }
+        if let Ok(text) = std::fs::read_to_string(&candidate)
+            && let Ok(config) = RunConfigModel::parse(&text)
+            && let Ok(values) = ParameterValues::from_config(config.value())
+        {
+            return values;
         }
     }
     ParameterValues::new()
