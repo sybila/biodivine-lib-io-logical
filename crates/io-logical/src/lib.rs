@@ -295,6 +295,8 @@ pub mod bnet;
 pub mod booleannet;
 #[cfg(feature = "ginsim")]
 pub mod ginsim;
+#[cfg(feature = "maboss")]
+pub mod maboss;
 #[cfg(feature = "sbml")]
 pub mod sbml;
 #[cfg(feature = "tabular-qual")]
