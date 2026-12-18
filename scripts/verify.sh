@@ -135,6 +135,24 @@ run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features 
 run cargo test -p biodivine-lib-io-logical --features ginsim,sbml --release
 run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features ginsim,sbml --release --test ginsim_corpus -- --nocapture
 
+# MaBoSS: the model crate and its reference-tree suite. The crate is a workspace member, so the
+# gates above already lint, build and test it; the gates below make its feature wiring explicit
+# (the `maboss` feature of `biodivine-lib-io-logical` must lint on its own, or the feature could
+# silently become a surface that compiles to nothing) and run the acceptance test against the
+# reference implementation. That suite reads every `.bnd` and `.cfg` file of the MaBoSS reference
+# repository and asserts that each one parses and round trips, or is one of the files it lists
+# with its exact reason (the two copies of `p53_Mdm2.bnd` that are not valid UTF-8, the four
+# error fixtures the reference itself refuses, the three configuration files of the population
+# models). A self-skipped acceptance test is not a passed test, so this gate runs it with
+# `MABOSS_REQUIRE=1`, which turns the skip into a failure, and it requires the tree: it reads
+# `BIODIVINE_MABOSS`, defaulting to the clone `notes/setup.sh` makes at `/sandbox/reference/MaBoSS`
+# (the reference repository lives outside this workspace; the choice is recorded in the run's
+# `decisions.md`). The suite asserts the file counts (at least 45 `.bnd` and 76 `.cfg`), so a run
+# that finds none fails. `--nocapture` so the per-tree counts are in the log.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features maboss --all-targets -- -D warnings
+run cargo test -p biodivine-lib-io-maboss
+run env MABOSS_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-maboss --test reference_tree -- --nocapture
+
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
     run cargo "+$MSRV" check --workspace --all-targets
@@ -147,6 +165,9 @@ if rustc "+$MSRV" --version >/dev/null 2>&1; then
     # `parking_lot`/`quick-xml`/`cancel-this`, and `zip`); the `--all-features` run above already
     # builds it through the `ginsim` feature, and this one builds it directly.
     run cargo "+$MSRV" check -p biodivine-lib-io-ginsim --all-targets
+    # The MaBoSS crate builds on 1.95.0: it has no dependencies beyond the shared expression
+    # layer, and its expression parser is a loop over explicit stacks on every toolchain.
+    run cargo "+$MSRV" check -p biodivine-lib-io-maboss --all-targets
 else
     printf '\n!!! toolchain %s is not installed: cannot verify the declared MSRV\n' "$MSRV"
     failures=$((failures + 1))

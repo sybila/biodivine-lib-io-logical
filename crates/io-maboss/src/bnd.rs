@@ -355,11 +355,7 @@ pub struct ShorthandNode {
 impl ShorthandNode {
     /// A compact declaration of the node called `name` whose logic is `logic`, written without
     /// the optional semicolon.
-    pub fn new(
-        name: impl Into<String>,
-        logic: Expression,
-        separator: ShorthandSeparator,
-    ) -> Self {
+    pub fn new(name: impl Into<String>, logic: Expression, separator: ShorthandSeparator) -> Self {
         Self {
             name: name.into(),
             logic,
@@ -419,9 +415,9 @@ fn write_element(f: &mut fmt::Formatter<'_>, element: &Element) -> fmt::Result {
         Element::Comment(comment) => write!(f, "{comment}"),
         Element::Node(node) => {
             if node.items.is_empty() {
-                write!(f, "node {} {{}}\n", node.name)
+                writeln!(f, "node {} {{}}", node.name)
             } else {
-                write!(f, "node {} {{\n", node.name)?;
+                writeln!(f, "node {} {{", node.name)?;
                 for item in &node.items {
                     match item {
                         NodeItem::Attribute(attribute) => {
@@ -432,7 +428,7 @@ fn write_element(f: &mut fmt::Formatter<'_>, element: &Element) -> fmt::Result {
                         NodeItem::Comment(comment) => write!(f, "    {comment}")?,
                     }
                 }
-                write!(f, "}}\n")
+                writeln!(f, "}}")
             }
         }
         Element::Shorthand(node) => {
@@ -444,9 +440,9 @@ fn write_element(f: &mut fmt::Formatter<'_>, element: &Element) -> fmt::Result {
                 Terminator::Semicolon => ";",
                 Terminator::Absent => "",
             };
-            write!(
+            writeln!(
                 f,
-                "{} {} {}{}\n",
+                "{} {} {}{}",
                 node.name,
                 separator,
                 cached().print_expression(node.logic()),
@@ -454,9 +450,9 @@ fn write_element(f: &mut fmt::Formatter<'_>, element: &Element) -> fmt::Result {
             )
         }
         Element::SingleExpression(single) => {
-            write!(
+            writeln!(
                 f,
-                "SINGLE_EXPRESSION {};\n",
+                "SINGLE_EXPRESSION {};",
                 cached().print_expression(single.expression())
             )
         }
@@ -613,7 +609,11 @@ impl<'a> BndParser<'a> {
             return;
         };
         self.skip_comments();
-        if self.toks.get(self.i).is_none_or(|tok| tok.kind != TokKind::OpenBrace) {
+        if self
+            .toks
+            .get(self.i)
+            .is_none_or(|tok| tok.kind != TokKind::OpenBrace)
+        {
             self.report_expected(&format!("`{{` after the name of the node `{name}`"));
             self.recover_top_level();
             return;
@@ -714,7 +714,11 @@ impl<'a> BndParser<'a> {
             }
         };
         self.skip_comments();
-        if self.toks.get(self.i).is_none_or(|tok| tok.kind != TokKind::Semicolon) {
+        if self
+            .toks
+            .get(self.i)
+            .is_none_or(|tok| tok.kind != TokKind::Semicolon)
+        {
             self.report_expected(&format!(
                 "`;` after the value of the attribute `{name}` of the node `{node}`"
             ));
@@ -820,7 +824,11 @@ impl<'a> BndParser<'a> {
             self.recover_top_level();
             return;
         };
-        if self.toks.get(self.i).is_none_or(|tok| tok.kind != TokKind::Semicolon) {
+        if self
+            .toks
+            .get(self.i)
+            .is_none_or(|tok| tok.kind != TokKind::Semicolon)
+        {
             self.report_expected("`;` after the expression of a SINGLE_EXPRESSION declaration");
             self.recover_top_level();
             return;
@@ -923,7 +931,7 @@ impl<'a> BndParser<'a> {
                         .get(self.i + 1)
                         .is_some_and(|next| next.kind == TokKind::Equal) =>
                 {
-                    return
+                    return;
                 }
                 _ => self.i += 1,
             }

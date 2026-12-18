@@ -421,21 +421,21 @@ impl IStateGroup {
 fn write_element(f: &mut fmt::Formatter<'_>, element: &RunConfigElement) -> fmt::Result {
     match element {
         RunConfigElement::Comment(comment) => write!(f, "{comment}"),
-        RunConfigElement::Parameter(parameter) => write!(
+        RunConfigElement::Parameter(parameter) => writeln!(
             f,
-            "${} = {};\n",
+            "${} = {};",
             parameter.name,
             crate::dialect::cached().print_expression(&parameter.expression)
         ),
-        RunConfigElement::Setting(setting) => write!(
+        RunConfigElement::Setting(setting) => writeln!(
             f,
-            "{} = {};\n",
+            "{} = {};",
             setting.key,
             crate::dialect::cached().print_expression(&setting.expression)
         ),
-        RunConfigElement::NodeAttribute(attribute) => write!(
+        RunConfigElement::NodeAttribute(attribute) => writeln!(
             f,
-            "{}.{} = {};\n",
+            "{}.{} = {};",
             attribute.node,
             attribute.attribute,
             crate::dialect::cached().print_expression(&attribute.expression)
@@ -597,7 +597,9 @@ impl<'a> CfgParser<'a> {
             self.recover();
             return;
         }
-        let Some(expression) = self.parse_expression_value(Stop::Semicolon, &format!("the parameter `{name}`")) else {
+        let Some(expression) =
+            self.parse_expression_value(Stop::Semicolon, &format!("the parameter `{name}`"))
+        else {
             self.recover();
             return;
         };
@@ -619,14 +621,16 @@ impl<'a> CfgParser<'a> {
         let name = tok.text(self.text).to_owned();
         let next = self.toks.get(self.i + 1).map(|tok| tok.kind);
         if name == "custom_pop_output" && next == Some(TokKind::Equal) {
-            self.diagnostics.push(self.error(
-                tok.span(),
-                "population-model",
-                "the declaration `custom_pop_output = …` is the output expression of a \
+            self.diagnostics.push(
+                self.error(
+                    tok.span(),
+                    "population-model",
+                    "the declaration `custom_pop_output = …` is the output expression of a \
                  population model; this format reader reads Boolean models and rejects \
                  population models"
-                    .to_owned(),
-            ));
+                        .to_owned(),
+                ),
+            );
             self.recover();
             return;
         }
@@ -644,7 +648,9 @@ impl<'a> CfgParser<'a> {
             self.recover();
             return;
         }
-        let Some(expression) = self.parse_expression_value(Stop::Semicolon, &format!("the setting `{name}`")) else {
+        let Some(expression) =
+            self.parse_expression_value(Stop::Semicolon, &format!("the setting `{name}`"))
+        else {
             self.recover();
             return;
         };
@@ -669,9 +675,7 @@ impl<'a> CfgParser<'a> {
             return;
         };
         if attr_tok.kind != TokKind::Ident {
-            self.report_expected(&format!(
-                "the name of an attribute after `{node}.`"
-            ));
+            self.report_expected(&format!("the name of an attribute after `{node}.`"));
             self.recover();
             return;
         }
@@ -697,9 +701,10 @@ impl<'a> CfgParser<'a> {
             self.parse_schedule(elements, &node, &attribute);
             return;
         }
-        let Some(expression) =
-            self.parse_expression_value(Stop::Semicolon, &format!("the value of `{node}.{attribute}`"))
-        else {
+        let Some(expression) = self.parse_expression_value(
+            Stop::Semicolon,
+            &format!("the value of `{node}.{attribute}`"),
+        ) else {
             self.recover();
             return;
         };
@@ -716,7 +721,12 @@ impl<'a> CfgParser<'a> {
     }
 
     /// `time: expr, time: expr, … ;`, the value of a schedule.
-    fn parse_schedule(&mut self, elements: &mut Vec<RunConfigElement>, node: &str, attribute: &str) {
+    fn parse_schedule(
+        &mut self,
+        elements: &mut Vec<RunConfigElement>,
+        node: &str,
+        attribute: &str,
+    ) {
         let mut entries: Vec<ScheduleEntry> = Vec::new();
         loop {
             self.skip_comments();
@@ -731,7 +741,8 @@ impl<'a> CfgParser<'a> {
             let time = tok.text(self.text).to_owned();
             self.i += 1;
             self.skip_comments();
-            if !self.toks
+            if !self
+                .toks
                 .get(self.i)
                 .is_some_and(|tok| tok.kind == TokKind::Colon)
             {
@@ -739,8 +750,8 @@ impl<'a> CfgParser<'a> {
                 return;
             }
             self.i += 1;
-            let Some(expression) =
-                self.parse_expression_value(Stop::CommaOrSemicolon, &"the value of a schedule entry")
+            let Some(expression) = self
+                .parse_expression_value(Stop::CommaOrSemicolon, "the value of a schedule entry")
             else {
                 return;
             };
@@ -799,7 +810,11 @@ impl<'a> CfgParser<'a> {
             }
         }
         self.skip_comments();
-        if !self.toks.get(self.i).is_some_and(|tok| tok.kind == TokKind::Dot) {
+        if !self
+            .toks
+            .get(self.i)
+            .is_some_and(|tok| tok.kind == TokKind::Dot)
+        {
             self.report_expected("`.` after the node group");
             self.recover();
             return;
@@ -836,12 +851,15 @@ impl<'a> CfgParser<'a> {
         let mut terms: Vec<IStateTerm> = Vec::new();
         loop {
             self.skip_comments();
-            let Some(base) = self.parse_primary(&format!("an entry of the initial-state group"))
-            else {
+            let Some(base) = self.parse_primary("an entry of the initial-state group") else {
                 return;
             };
             self.skip_comments();
-            if !self.toks.get(self.i).is_some_and(|tok| tok.kind == TokKind::OpenBracket) {
+            if !self
+                .toks
+                .get(self.i)
+                .is_some_and(|tok| tok.kind == TokKind::OpenBracket)
+            {
                 self.report_expected("`[` after the base of an entry of the initial-state group");
                 return;
             }

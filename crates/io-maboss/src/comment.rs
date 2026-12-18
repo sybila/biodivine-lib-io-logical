@@ -93,9 +93,9 @@ impl Display for Comment {
     /// beginning of a line, which every kind of comment requires or allows.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
-            CommentKind::Line => write!(f, "//{}\n", self.text),
-            CommentKind::Block => write!(f, "/*{}*/\n", self.text),
-            CommentKind::Hash => write!(f, "#{}\n", self.text),
+            CommentKind::Line => writeln!(f, "//{}", self.text),
+            CommentKind::Block => writeln!(f, "/*{}*/", self.text),
+            CommentKind::Hash => writeln!(f, "#{}", self.text),
         }
     }
 }

@@ -29,7 +29,7 @@
 
 use std::path::{Path, PathBuf};
 
-use biodivine_lib_io_maboss::{BndModel, MaBoSSModel, RunConfigModel};
+use biodivine_lib_io_maboss::{BndModel, RunConfigModel};
 
 /// The root of the reference tree, or a message that says how to set it. With `MABOSS_REQUIRE`
 /// set, the skip is a failure: a self-skipped acceptance test is not a passed test.
@@ -90,9 +90,13 @@ fn every_bnd_file_parses_and_round_trips() {
     let mut not_utf8 = 0usize;
     let mut refused = 0usize;
     for path in &files {
-        let relative = path.strip_prefix(&root).unwrap_or(path).display().to_string();
-        let bytes = std::fs::read(path)
-            .unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let bytes =
+            std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
         let Ok(text) = String::from_utf8(bytes.clone()) else {
             // The two copies of p53_Mdm2.bnd hold a Latin-1 byte inside a comment; the test
             // documents them, it does not pretend to read them.
@@ -107,8 +111,7 @@ fn every_bnd_file_parses_and_round_trips() {
         {
             // The error fixtures of the reference repository: MaBoSS refuses them and its test
             // suite asserts it; this parser refuses them too.
-            let error = BndModel::parse(&text)
-                .expect_err("the error fixture must be refused");
+            let error = BndModel::parse(&text).expect_err("the error fixture must be refused");
             assert!(
                 !error.diagnostics().is_empty(),
                 "{relative}: the refusal carries no diagnostic"
@@ -120,8 +123,7 @@ fn every_bnd_file_parses_and_round_trips() {
             );
             continue;
         }
-        let model = BndModel::parse(&text)
-            .unwrap_or_else(|error| panic!("{relative}: {}", error));
+        let model = BndModel::parse(&text).unwrap_or_else(|error| panic!("{relative}: {error}"));
         assert!(
             model.warnings().is_empty(),
             "{relative}: the parse carries warnings"
@@ -132,7 +134,10 @@ fn every_bnd_file_parses_and_round_trips() {
     println!(
         ".bnd files: {} parsed and round-tripped, {} refused as the reference refuses them, \
          {} not valid UTF-8 (of {} found)",
-        parsed, refused, not_utf8, files.len()
+        parsed,
+        refused,
+        not_utf8,
+        files.len()
     );
     assert_eq!(
         parsed + refused + not_utf8,
@@ -155,9 +160,13 @@ fn every_cfg_file_parses_and_round_trips() {
     let mut parsed = 0usize;
     let mut population = 0usize;
     for path in &files {
-        let relative = path.strip_prefix(&root).unwrap_or(path).display().to_string();
-        let bytes = std::fs::read(path)
-            .unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let bytes =
+            std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
         let text = String::from_utf8(bytes)
             .unwrap_or_else(|_| panic!("{relative}: the reference .cfg files are all UTF-8"));
         match RunConfigModel::parse(&text) {
@@ -177,9 +186,7 @@ fn every_cfg_file_parses_and_round_trips() {
                         .diagnostics()
                         .iter()
                         .all(|diagnostic| diagnostic.code() == "population-model"),
-                    "{relative}: refused with a diagnostic that is not population-model: \
-                     {}",
-                    error
+                    "{relative}: refused with a diagnostic that is not population-model: {error}"
                 );
                 population += 1;
                 println!("{relative}: refused as a population model, as it is one");
@@ -203,7 +210,7 @@ fn every_cfg_file_parses_and_round_trips() {
 fn round_trip_bnd(model: &BndModel, relative: &str) {
     let written = model.to_string();
     let again = BndModel::parse(&written)
-        .unwrap_or_else(|error| panic!("{relative}: the writing does not parse back: {}", error));
+        .unwrap_or_else(|error| panic!("{relative}: the writing does not parse back: {error}"));
     assert_eq!(
         *again.value(),
         *model,
@@ -217,7 +224,7 @@ fn round_trip_bnd(model: &BndModel, relative: &str) {
 fn round_trip_cfg(model: &RunConfigModel, relative: &str) {
     let written = model.to_string();
     let again = RunConfigModel::parse(&written)
-        .unwrap_or_else(|error| panic!("{relative}: the writing does not parse back: {}", error));
+        .unwrap_or_else(|error| panic!("{relative}: the writing does not parse back: {error}"));
     assert_eq!(
         *again.value(),
         *model,

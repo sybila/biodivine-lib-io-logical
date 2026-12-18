@@ -23,7 +23,7 @@
 
 use biodivine_lib_io_core::{Diagnostic, Expression, Severity, Span, TextInput};
 
-use crate::dialect::{FileKind, NESTING_LIMIT, canonical_binary, canonical_prefix, cached};
+use crate::dialect::{FileKind, NESTING_LIMIT, cached, canonical_binary, canonical_prefix};
 use crate::lexer::{Tok, TokKind};
 
 /// Where an expression ends.
@@ -108,7 +108,11 @@ impl<'a> ExprParser<'a> {
     ///
     /// Returns the outcome when the expression is complete, and every diagnostic it met when it
     /// is not; the diagnostics are never empty.
-    pub(crate) fn parse(&mut self, start: usize, stop: Stop) -> Result<ExprOutcome, Vec<Diagnostic>> {
+    pub(crate) fn parse(
+        &mut self,
+        start: usize,
+        stop: Stop,
+    ) -> Result<ExprOutcome, Vec<Diagnostic>> {
         self.comments.clear();
         self.parse_inner(start, stop)
     }
@@ -410,12 +414,15 @@ impl<'a> ExprParser<'a> {
                                 closed = true;
                             }
                             Some(OpItem::Question) => {
-                                diagnostics.push(self.error(
-                                    tok.span(),
-                                    "unexpected-token",
-                                    "the conditional is missing its `:`; the `)` ends the \
-                                     expression".into(),
-                                ));
+                                diagnostics.push(
+                                    self.error(
+                                        tok.span(),
+                                        "unexpected-token",
+                                        "the conditional is missing its `:`; the `)` ends the \
+                                     expression"
+                                            .into(),
+                                    ),
+                                );
                                 return Err(diagnostics);
                             }
                             Some(OpItem::Bin(symbol)) | Some(OpItem::Pre(symbol)) => {
@@ -475,11 +482,7 @@ impl<'a> ExprParser<'a> {
         while let Some(top) = operators.last() {
             match top {
                 OpItem::Colon => {
-                    if !self.combine_conditionals(
-                        &mut operands,
-                        &mut operators,
-                        &mut diagnostics,
-                    ) {
+                    if !self.combine_conditionals(&mut operands, &mut operators, &mut diagnostics) {
                         return Err(diagnostics);
                     }
                 }
@@ -513,8 +516,10 @@ impl<'a> ExprParser<'a> {
                     diagnostics.push(self.error(
                         Span::new(0, self.text.len()),
                         "unexpected-end-of-input",
-                        format!("the operator `{symbol}` is missing an operand; the expression \
-                                 ends here"),
+                        format!(
+                            "the operator `{symbol}` is missing an operand; the expression \
+                                 ends here"
+                        ),
                     ));
                     return Err(diagnostics);
                 }
@@ -699,15 +704,14 @@ impl<'a> ExprParser<'a> {
     ) -> bool {
         operators.pop();
         match (operands.pop(), operands.pop(), operands.pop()) {
-            (Some(on_false), Some(on_true), Some(condition)) => operands.push(Expression::conditional(
-                condition, on_true, on_false,
-            )),
+            (Some(on_false), Some(on_true), Some(condition)) => {
+                operands.push(Expression::conditional(condition, on_true, on_false))
+            }
             _ => {
                 diagnostics.push(self.error(
                     Span::new(0, self.text.len()),
                     "unexpected-end-of-input",
-                    "the conditional is missing its condition, its two branches or its `:`"
-                        .into(),
+                    "the conditional is missing its condition, its two branches or its `:`".into(),
                 ));
                 return false;
             }
@@ -720,7 +724,7 @@ impl<'a> ExprParser<'a> {
         &self,
         operands: &mut Vec<Expression>,
         operators: &mut Vec<OpItem>,
-        call_args: &mut Vec<Vec<Expression>>,
+        call_args: &mut [Vec<Expression>],
         diagnostics: &mut Vec<Diagnostic>,
         comma: &Tok,
     ) -> bool {
@@ -806,7 +810,9 @@ impl<'a> ExprParser<'a> {
             ));
             return false;
         }
-        let mut arguments = call_args.pop().expect("a Call marker has its argument list");
+        let mut arguments = call_args
+            .pop()
+            .expect("a Call marker has its argument list");
         arguments.push(argument.into_iter().next().expect("one expression"));
         let name = self.toks[name].text(self.text).to_owned();
         operands.push(Expression::call(name, arguments, close.span()));
@@ -850,15 +856,21 @@ fn stopped(tok: &Tok, stop: Stop) -> bool {
 /// Whether a conditional, a parenthesis or a call is open: the expression stands inside a
 /// grouping construct, and a new declaration cannot start here.
 fn has_barrier(operators: &[OpItem]) -> bool {
-    operators
-        .iter()
-        .any(|op| matches!(op, OpItem::Question | OpItem::Colon | OpItem::Paren | OpItem::Call { .. }))
+    operators.iter().any(|op| {
+        matches!(
+            op,
+            OpItem::Question | OpItem::Colon | OpItem::Paren | OpItem::Call { .. }
+        )
+    })
 }
 
 /// The precedence and the associativity of the canonical operator `symbol`, from the dialect of
 /// the format.
 fn precedence_of(symbol: &str) -> Option<(u8, bool)> {
-    cached()
-        .find_operator(symbol)
-        .map(|op| (op.precedence(), op.associativity() == biodivine_lib_io_core::Associativity::Left))
+    cached().find_operator(symbol).map(|op| {
+        (
+            op.precedence(),
+            op.associativity() == biodivine_lib_io_core::Associativity::Left,
+        )
+    })
 }

@@ -7,8 +7,8 @@
 
 use biodivine_lib_io_core::{Expression, Span};
 use biodivine_lib_io_maboss::{
-    AttributeValue, BndModel, Comment, CommentKind, Element, MaBoSSModel, NodeItem, RunConfigModel,
-    RunConfigElement, ShorthandSeparator, Terminator,
+    AttributeValue, BndModel, Comment, CommentKind, Element, MaBoSSModel, NodeItem,
+    RunConfigElement, RunConfigModel, ShorthandSeparator, Terminator,
 };
 
 /// The identifier of the tree tests: a name at an arbitrary span.
@@ -43,7 +43,10 @@ where
     let model = parse(text);
     let written = model.to_string();
     let again = parse(&written);
-    assert_eq!(again, model, "the round trip changes the model; written:\n{written}");
+    assert_eq!(
+        again, model,
+        "the round trip changes the model; written:\n{written}"
+    );
     assert_eq!(again.to_string(), written, "printing is not stable");
     model
 }
@@ -138,7 +141,10 @@ node A {
 ";
     let model = assert_round_trip(parse_bnd, text);
     let elements = model.elements();
-    assert_eq!(elements[0], Element::Comment(Comment::line(" a line comment")));
+    assert_eq!(
+        elements[0],
+        Element::Comment(Comment::line(" a line comment"))
+    );
     assert_eq!(elements[1], Element::Comment(Comment::block(" a block ")));
     let node = match &elements[2] {
         Element::Node(node) => node,
@@ -146,9 +152,18 @@ node A {
     };
     // The comment inside the block is an item of the block, between the two attributes.
     assert!(matches!(node.items()[0], NodeItem::Attribute(_)));
-    assert_eq!(node.items()[1], NodeItem::Comment(Comment::line(" after the attribute")));
-    assert_eq!(node.items()[2], NodeItem::Comment(Comment::block(" inside ")));
-    assert_eq!(elements[3], Element::Comment(Comment::hash(" a hash comment")));
+    assert_eq!(
+        node.items()[1],
+        NodeItem::Comment(Comment::line(" after the attribute"))
+    );
+    assert_eq!(
+        node.items()[2],
+        NodeItem::Comment(Comment::block(" inside "))
+    );
+    assert_eq!(
+        elements[3],
+        Element::Comment(Comment::hash(" a hash comment"))
+    );
     assert_eq!(model.elements().len(), 4);
 }
 
@@ -303,11 +318,7 @@ fn the_precedence_and_the_associativity_follow_the_grammar() {
         // The middle branch is a whole expression.
         (
             "a ? b & c : d",
-            Expression::conditional(
-                id("a"),
-                Expression::infix(id("b"), "&", id("c")),
-                id("d"),
-            ),
+            Expression::conditional(id("a"), Expression::infix(id("b"), "&", id("c")), id("d")),
         ),
     ];
     for (text, expected) in cases {
@@ -380,7 +391,10 @@ fn a_call_keeps_its_name_and_its_arguments() {
 fn a_deep_chain_of_operators_is_an_ordinary_input() {
     // A chain of a hundred thousand operators parses, prints, compares and drops without
     // touching the stack beyond the loops of the parser and of the printer.
-    let chain = (0..100_000).map(|_| "a | a").collect::<Vec<_>>().join(" | ");
+    let chain = (0..100_000)
+        .map(|_| "a | a")
+        .collect::<Vec<_>>()
+        .join(" | ");
     let text = format!("node N {{ rate_up = {chain}; }}\n");
     let model = parse_bnd(&text);
     let written = model.to_string();
@@ -392,7 +406,10 @@ fn a_deep_chain_of_operators_is_an_ordinary_input() {
         conditional = Expression::conditional(id("c"), id("t"), conditional);
     }
     let mut node = biodivine_lib_io_maboss::NodeDecl::new("N");
-    node.add_attribute(biodivine_lib_io_maboss::Attribute::expression("rate_up", conditional));
+    node.add_attribute(biodivine_lib_io_maboss::Attribute::expression(
+        "rate_up",
+        conditional,
+    ));
     let mut model = BndModel::new();
     model.add_element(Element::Node(node));
     let written = model.to_string();
@@ -423,11 +440,14 @@ D.schedule = 20:0.1, 40:0.9;
 ;
 // trailing comment
 ";
-    let model = assert_round_trip(parse_cfg, &text);
+    let model = assert_round_trip(parse_cfg, text);
     assert_eq!(model.parameters().count(), 2);
     assert_eq!(model.parameters().next().expect("the first").name(), "rate");
     assert_eq!(model.run_settings().count(), 2);
-    assert_eq!(model.run_settings().next().expect("the first").key(), "max_time");
+    assert_eq!(
+        model.run_settings().next().expect("the first").key(),
+        "max_time"
+    );
     assert_eq!(model.node_attributes().count(), 3);
     assert_eq!(model.schedules().count(), 1);
     assert_eq!(model.istate_groups().count(), 2);
@@ -442,10 +462,12 @@ D.schedule = 20:0.1, 40:0.9;
     assert_eq!(group.terms().len(), 2);
     assert_eq!(group.terms()[0].levels().len(), 1);
     // The empty declaration and the comment are elements like any other.
-    assert!(model
-        .elements()
-        .iter()
-        .any(|element| matches!(element, RunConfigElement::Empty)));
+    assert!(
+        model
+            .elements()
+            .iter()
+            .any(|element| matches!(element, RunConfigElement::Empty))
+    );
     assert!(model.elements().iter().any(|element| matches!(
         element,
         RunConfigElement::Comment(comment) if comment.kind() == CommentKind::Line
@@ -462,7 +484,7 @@ y = TRUE;
 z = FALSE;
 A.istate = !B < 1 ? -2 * 3.5 : 4 / 2 ^ 5;
 ";
-    let model = assert_round_trip(parse_cfg, &text);
+    let model = assert_round_trip(parse_cfg, text);
     let parameter = model.parameters().next().expect("the parameter");
     assert_eq!(parameter.expression(), &lit("0x1p3"));
     let settings: Vec<_> = model.run_settings().collect();
@@ -538,35 +560,35 @@ fn a_single_bnd_text_is_a_model_without_configurations() {
 #[test]
 fn the_parts_of_a_reading_are_checked() {
     // No .bnd part.
-    let error = MaBoSSModel::read_parts([(
-        "one.cfg".to_owned(),
-        "A.istate = 1;\n".to_owned(),
-    )])
-    .expect_err("a model holds a .bnd file");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "missing-bnd-part"));
+    let error = MaBoSSModel::read_parts([("one.cfg".to_owned(), "A.istate = 1;\n".to_owned())])
+        .expect_err("a model holds a .bnd file");
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "missing-bnd-part")
+    );
     // Two .bnd parts.
     let error = MaBoSSModel::read_parts([
         ("a.bnd".to_owned(), "node A {}\n".to_owned()),
         ("b.bnd".to_owned(), "node B {}\n".to_owned()),
     ])
     .expect_err("a model holds one .bnd file");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "multiple-bnd-parts"));
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "multiple-bnd-parts")
+    );
     // A part that is neither.
-    let error = MaBoSSModel::read_parts([(
-        "notes.txt".to_owned(),
-        "hello\n".to_owned(),
-    )])
-    .expect_err("a part is a .bnd or a .cfg");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "unexpected-part"));
+    let error = MaBoSSModel::read_parts([("notes.txt".to_owned(), "hello\n".to_owned())])
+        .expect_err("a part is a .bnd or a .cfg");
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "unexpected-part")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -606,10 +628,12 @@ fn a_population_configuration_is_rejected_with_its_own_code() {
 
     let custom = "custom_pop_output = #cell(DC) > 0 ? 1 : 0;\n";
     let error = RunConfigModel::parse(custom).expect_err("a population model is rejected");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .all(|d| d.code() == "population-model"));
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .all(|d| d.code() == "population-model")
+    );
 
     let cell = "$x = #cell(A) * 2;\n";
     let error = RunConfigModel::parse(cell).expect_err("a population model is rejected");
@@ -676,23 +700,30 @@ fn a_crlf_file_round_trips() {
     let model = assert_round_trip(parse_bnd, text);
     assert_eq!(model.nodes().count(), 1);
     // The comment keeps its text; the line ends of the writing are the writing's own.
-    assert_eq!(model.elements()[0], Element::Comment(Comment::line(" a line\r")));
+    assert_eq!(
+        model.elements()[0],
+        Element::Comment(Comment::line(" a line\r"))
+    );
 }
 
 #[test]
 fn an_unterminated_string_and_comment_are_reported() {
     let error = BndModel::parse("node A { description = \"open; }\n")
         .expect_err("the string is not closed");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "unterminated-string"));
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "unterminated-string")
+    );
     let error = BndModel::parse("node A { rate_up = 1; }\n/* open\n")
         .expect_err("the comment is not closed");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "unterminated-comment"));
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "unterminated-comment")
+    );
 }
 
 #[test]
@@ -700,10 +731,12 @@ fn an_operator_the_format_does_not_write_is_reported() {
     // A `.cfg` file has the single-character operators only: `&&` is two ands, and the grammar
     // of the configuration has no `&` at all.
     let error = RunConfigModel::parse("A.istate = 1 && 2;\n").expect_err("the operators");
-    assert!(error
-        .diagnostics()
-        .iter()
-        .any(|d| d.code() == "unexpected-token"));
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "unexpected-token")
+    );
     // In a `.bnd` file `&&` is the and of the format.
     let model = parse_bnd("node A { rate_up = 1 && 2; }\n");
     assert_eq!(
@@ -716,18 +749,20 @@ fn an_operator_the_format_does_not_write_is_reported() {
 fn the_attribute_value_types_are_typed() {
     let model = parse_bnd("node A { description = \"text\"; rate_up = 1; }\n");
     let node = model.find_node("A").expect("the node");
-    assert!(node
-        .attribute("description")
-        .expect("description")
-        .value()
-        .as_text()
-        .is_some());
-    assert!(node
-        .attribute("rate_up")
-        .expect("rate_up")
-        .value()
-        .as_expression()
-        .is_some());
+    assert!(
+        node.attribute("description")
+            .expect("description")
+            .value()
+            .as_text()
+            .is_some()
+    );
+    assert!(
+        node.attribute("rate_up")
+            .expect("rate_up")
+            .value()
+            .as_expression()
+            .is_some()
+    );
     assert_eq!(
         node.attribute("rate_up")
             .expect("rate_up")
@@ -735,5 +770,8 @@ fn the_attribute_value_types_are_typed() {
             .as_expression(),
         Some(&lit("1"))
     );
-    assert_eq!(node.attribute("description").expect("d").value(), &AttributeValue::Text("text".into()));
+    assert_eq!(
+        node.attribute("description").expect("d").value(),
+        &AttributeValue::Text("text".into())
+    );
 }

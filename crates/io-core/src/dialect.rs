@@ -639,8 +639,7 @@ impl DialectBuilder {
     /// operator symbol is empty or contains whitespace or the punctuation `(`, `)` or `,`, or
     /// when two declared functions share a name or a name is empty.
     pub fn build(self) -> Result<Dialect, DialectError> {
-        let mut seen_symbols: Vec<(&str, OperatorKind)> =
-            Vec::with_capacity(self.operators.len());
+        let mut seen_symbols: Vec<(&str, OperatorKind)> = Vec::with_capacity(self.operators.len());
         for operator in &self.operators {
             let symbol = operator.symbol();
             if symbol.is_empty() {

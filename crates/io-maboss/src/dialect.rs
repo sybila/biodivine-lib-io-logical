@@ -66,18 +66,7 @@ impl FileKind {
         match self {
             FileKind::Network => matches!(
                 symbol,
-                "|" | "&"
-                    | "^"
-                    | "=="
-                    | "!="
-                    | "<="
-                    | ">="
-                    | "<"
-                    | ">"
-                    | "+"
-                    | "-"
-                    | "*"
-                    | "/"
+                "|" | "&" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/"
             ),
             FileKind::Configuration => matches!(symbol, "^" | "<" | ">" | "+" | "-" | "*" | "/"),
         }

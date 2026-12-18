@@ -190,7 +190,12 @@ pub(crate) fn lex(input: &TextInput, file: FileKind) -> (Vec<Tok>, Vec<Diagnosti
                 match token {
                     Ok(tok) => toks.push(tok),
                     Err((tok, message)) => {
-                        errors.push(error(input, "unexpected-end-of-input", tok.span(), &message));
+                        errors.push(error(
+                            input,
+                            "unexpected-end-of-input",
+                            tok.span(),
+                            &message,
+                        ));
                         toks.push(tok);
                     }
                 }
@@ -304,7 +309,12 @@ pub(crate) fn lex(input: &TextInput, file: FileKind) -> (Vec<Tok>, Vec<Diagnosti
         }
 
         // A number.
-        if c.is_ascii_digit() || (c == '.' && text[i + 1..].chars().next().is_some_and(|n| n.is_ascii_digit()))
+        if c.is_ascii_digit()
+            || (c == '.'
+                && text[i + 1..]
+                    .chars()
+                    .next()
+                    .is_some_and(|n| n.is_ascii_digit()))
         {
             let end = number_end(text, i, file);
             toks.push(Tok {
@@ -411,7 +421,11 @@ fn population_marker(
     // The word after the `#`: `CELL` in any case in a `.bnd` file, `cell` exactly in a `.cfg`
     // file.
     let word_len = match file {
-        FileKind::Network if text[i + 1..].len() >= 4 && text[i + 1..i + 5].eq_ignore_ascii_case("CELL") => 4,
+        FileKind::Network
+            if text[i + 1..].len() >= 4 && text[i + 1..i + 5].eq_ignore_ascii_case("CELL") =>
+        {
+            4
+        }
         FileKind::Configuration if text[i + 1..].starts_with("cell") => 4,
         _ => return None,
     };
@@ -499,13 +513,8 @@ fn number_end(text: &str, start: usize, file: FileKind) -> usize {
 
     // The hexadecimal float form of a `.cfg` file: `0x` hex digits and at most one `.`, then `p`,
     // an optional sign and digits.
-    if file == FileKind::Configuration
-        && bytes.get(i) == Some(&b'0')
-        && bytes.get(i + 1) == Some(&b'x')
-    {
-        if let Some(end) = hex_float_end(text, i) {
-            return end;
-        }
+    if let Some(end) = hex_float_end(text, i, file) {
+        return end;
     }
 
     // The digits before the fraction and the dot.
@@ -538,9 +547,16 @@ fn number_end(text: &str, start: usize, file: FileKind) -> usize {
     i
 }
 
-/// The end of a hexadecimal float at `start`, or [`None`] when the text is not one.
-fn hex_float_end(text: &str, start: usize) -> Option<usize> {
+/// The end of a hexadecimal float at `start`, or [`None`] when the text is not one. Only a
+/// `.cfg` file reads them; in a `.bnd` file `0x1` is the number 0 followed by an identifier.
+fn hex_float_end(text: &str, start: usize, file: FileKind) -> Option<usize> {
+    if file != FileKind::Configuration {
+        return None;
+    }
     let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'0') || bytes.get(start + 1) != Some(&b'x') {
+        return None;
+    }
     let mut i = start + 2;
     let mut hex_digits = 0usize;
     while i < text.len() && bytes[i].is_ascii_hexdigit() {
@@ -668,10 +684,15 @@ mod tests {
         );
         // In a `.cfg` file: `true` and `false` are numbers in any case of the four letters, and
         // no word is a logical operator.
-        assert_eq!(kinds("true False TrUe", FileKind::Configuration)[1].1, "False");
-        assert!(kinds("true", FileKind::Configuration)
-            .iter()
-            .all(|(kind, _)| *kind == TokKind::Number));
+        assert_eq!(
+            kinds("true False TrUe", FileKind::Configuration)[1].1,
+            "False"
+        );
+        assert!(
+            kinds("true", FileKind::Configuration)
+                .iter()
+                .all(|(kind, _)| *kind == TokKind::Number)
+        );
         assert_eq!(kinds("and", FileKind::Configuration)[0].0, TokKind::Ident);
     }
 
@@ -740,9 +761,10 @@ mod tests {
     #[test]
     fn the_population_markers_of_both_files_are_one_token() {
         let got = kinds("rate_up = #CELL(A, B) * 2;", FileKind::Network);
-        assert!(got.iter().any(|(kind, text)| {
-            *kind == TokKind::Population && text == "#CELL(A, B)"
-        }));
+        assert!(
+            got.iter()
+                .any(|(kind, text)| { *kind == TokKind::Population && text == "#CELL(A, B)" })
+        );
         // The word is matched in any case in a `.bnd` file, mid-line; at the beginning of a line
         // the `#` opens a hash comment, as the reference lexer's longest match gives.
         let got = kinds("x = #cell(A);", FileKind::Network);
@@ -751,9 +773,10 @@ mod tests {
         assert_eq!(got[0].0, TokKind::CommentHash);
         // In a `.cfg` file the marker is exactly `#cell`, and a line-initial `#` is no comment.
         let got = kinds("#cell(A -- B);", FileKind::Configuration);
-        assert!(got.iter().any(|(kind, text)| {
-            *kind == TokKind::Population && text == "#cell(A -- B)"
-        }));
+        assert!(
+            got.iter()
+                .any(|(kind, text)| { *kind == TokKind::Population && text == "#cell(A -- B)" })
+        );
         let input = TextInput::new("#CELL(A);");
         let (toks, errors) = lex(&input, FileKind::Configuration);
         assert!(errors.is_empty());
@@ -783,8 +806,9 @@ mod tests {
     fn an_unknown_character_is_a_one_character_operator_token() {
         // The catch-all rule of both reference lexers.
         let got = kinds("a % b", FileKind::Network);
-        assert!(got.iter().any(|(kind, text)| {
-            *kind == TokKind::Op && text == "%"
-        }));
+        assert!(
+            got.iter()
+                .any(|(kind, text)| { *kind == TokKind::Op && text == "%" })
+        );
     }
 }
