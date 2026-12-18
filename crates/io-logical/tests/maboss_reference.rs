@@ -18,21 +18,21 @@
 //! crate, one step further):
 //!
 //! - **24 convert**: the network reads with the configuration the tree holds beside it, and
-//!     every node becomes a variable — the counts are asserted per file;
+//!   every node becomes a variable — the counts are asserted per file;
 //! - **3 give `rate-call-not-expressible`**: the three copies of `cellcycle.bnd` whose `Rb`
-//!     reads `log(1.0, 2)` in its `rate_up` — the reference interprets `log`, and the common
-//!     model holds only uninterpreted calls;
+//!   reads `log(1.0, 2)` in its `rate_up` — the reference interprets `log`, and the common
+//!   model holds only uninterpreted calls;
 //! - **11 give the error the derivation names**: ten parameters the configurations beside them
-//!     do not assign (the `cell_fate` and `sizek` test configurations are templates that assign
-//!     no parameter at all; `Four_cycle` ×2, `ex1`, `full_example`, `rateTr` and
-//!     `example2_matlab` have no configuration), and one user function (`user_func/cellcycle.bnd`
-//!     calls `test`, which the user links into the simulation at run time);
+//!   do not assign (the `cell_fate` and `sizek` test configurations are templates that assign
+//!   no parameter at all; `Four_cycle` ×2, `ex1`, `full_example`, `rateTr` and
+//!   `example2_matlab` have no configuration), and one user function (`user_func/cellcycle.bnd`
+//!   calls `test`, which the user links into the simulation at run time);
 //! - **5 are refused as the reference refuses them**: the five `*-error.bnd` fixtures, whose
-//!     `logic;` item or unclosed parenthesis the reference's own test suite asserts MaBoSS
-//!     throws on;
+//!   `logic;` item or unclosed parenthesis the reference's own test suite asserts MaBoSS
+//!   throws on;
 //! - **2 are not valid UTF-8**: the two Latin-1 copies of `p53_Mdm2.bnd`, listed with their
-//!     reason (a `0xC9` byte inside a `//` comment); the reference implementation reads bytes
-//!     and does not mind, and the text API of the converter requires UTF-8.
+//!   reason (a `0xC9` byte inside a `//` comment); the reference implementation reads bytes
+//!   and does not mind, and the text API of the converter requires UTF-8.
 //!
 //! The pairing of a network with its configuration is the convention of the reference
 //! repository: `<stem>.cfg`, `<stem>_runcfg.cfg` or `runcfg.cfg` in the same directory, in that
