@@ -35,6 +35,10 @@
 //!   archive size and the document depth that [`ReadOptions`] raises;
 //! - the whole model: variables, edges with their effects, both kinds of update function,
 //!   annotations, styles, both layout representations, initial states and inputs;
+//! - the semantics of the rules: [`GinsimModel::update_function`] reads the update behaviour of a
+//!   variable into an [`UpdateFunction`] — ordered terms over conditions on levels — from the
+//!   expression rules, from the parameter entries, or from both, by the rule the format's own
+//!   behaviour establishes; `docs/ginsim-semantics.md` documents the semantics with its evidence;
 //! - everything else the archive holds, kept as it was: every entry as bytes, and the elements
 //!   inside the document that the model does not interpret as ignored content, so that writing a
 //!   model back gives the archive it came from and a conversion can report what it did not carry
@@ -44,8 +48,6 @@
 //!
 //! - writing an archive: the model holds everything a writer needs, and the writing arrives with
 //!   the editing API;
-//! - the semantics of the rules: the expressions are kept as text and the parameter entries as
-//!   written; reading them into functions is the business of whoever gives the model semantics;
 //! - the conversion to and from other model formats: that is the business of
 //!   `biodivine-lib-io-logical`, whose `ginsim` feature brings this crate in.
 //!
@@ -91,6 +93,22 @@
 //! - `malformed-initial-assignment` — a token of an initial state is not a variable name and a
 //!   level separated by `;`; the token stays in the condition as written.
 //!
+//! The functions that read the semantics of the rules
+//! ([`GinsimModel::update_function`] and its two single-source companions) fail with a
+//! [`biodivine_lib_io_core::ParseError`] holding every diagnostic they met:
+//!
+//! - `unknown-variable` — a reference names a variable the graph does not define;
+//! - `ambiguous-edge-reference` — a reference matches more than one edge, or an interaction of a
+//!   parameter entry matches more than one edge; the edge it names is not determined;
+//! - `invalid-reference` — a reference is malformed: a colon with no level, or a level that does
+//!   not fit in 32 bits;
+//! - `unexpected-constant` — an expression holds a number; the expressions of the format have no
+//!   constants;
+//! - `unresolvable-interaction` — an interaction of a parameter entry matches neither an edge id
+//!   nor a pair of variables the graph holds;
+//! - `no-update-rule` — the variable carries neither expression rules nor parameter entries, so
+//!   it has no update function to read.
+//!
 //! # Example
 //!
 //! See [`GinsimModel`], which reads a small archive held in memory.
@@ -105,6 +123,7 @@ mod ignored;
 mod initial;
 mod model;
 mod options;
+mod semantics;
 mod types;
 
 pub use crate::archive::ArchiveEntry;
@@ -119,6 +138,7 @@ pub use crate::options::{
     DEFAULT_MAX_DOCUMENT_DEPTH, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_ENTRY_BYTES,
     DEFAULT_MAX_TOTAL_BYTES, ReadOptions,
 };
+pub use crate::semantics::{ComparisonOperator, Condition, UpdateFunction, UpdateTerm};
 pub use crate::types::{
     Annotations, Edge, EdgeEffect, EdgeLayout, EdgeLayoutKind, ExpressionTerm, GinmlGraph,
     NodeLayout, NodeLayoutKind, NodeShapeGeometry, ParameterEntry, Sign, Style, Variable,

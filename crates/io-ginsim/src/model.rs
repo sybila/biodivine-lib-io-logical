@@ -10,6 +10,7 @@ use crate::document::{self, DocumentWalk};
 use crate::error::ReadError;
 use crate::initial::{InitialCondition, InitialConditions, LevelAssignment};
 use crate::options::ReadOptions;
+use crate::semantics::UpdateFunction;
 use crate::types::GinmlGraph;
 
 /// The entry that holds the model document in the archives GINsim writes.
@@ -242,6 +243,43 @@ impl GinsimModel {
     /// The document type declaration the model document carried, and how reading resolved it.
     pub fn document_type(&self) -> &crate::dtd::DocumentType {
         &self.document_type
+    }
+
+    /// The update function of the variable with this id, from the rules the file gives it.
+    ///
+    /// A variable that carries both encodings of the update function — expression rules and
+    /// parameter entries — gets the level-wise maximum of the two functions, the rule the
+    /// format's own behaviour establishes (see `docs/ginsim-semantics.md`);
+    /// [`expression_update_function`](Self::expression_update_function) and
+    /// [`parameter_update_function`](Self::parameter_update_function) read the two encodings
+    /// apart.
+    ///
+    /// Fails with a [`ParseError`] holding every problem of the rules: a reference the graph does
+    /// not determine, an interaction that matches no edge, a variable with no update rule at all.
+    pub fn update_function(&self, variable: &str) -> Result<UpdateFunction, ParseError> {
+        crate::semantics::update_function(&self.graph, variable)
+    }
+
+    /// The update function of the variable with this id from its expression rules alone, or
+    /// [`None`] when it carries no expression rule.
+    ///
+    /// Fails as [`update_function`](Self::update_function) does, for the expressions alone.
+    pub fn expression_update_function(
+        &self,
+        variable: &str,
+    ) -> Result<Option<UpdateFunction>, ParseError> {
+        crate::semantics::expression_update_function(&self.graph, variable)
+    }
+
+    /// The update function of the variable with this id from its parameter entries alone, or
+    /// [`None`] when it carries no parameter entry.
+    ///
+    /// Fails as [`update_function`](Self::update_function) does, for the entries alone.
+    pub fn parameter_update_function(
+        &self,
+        variable: &str,
+    ) -> Result<Option<UpdateFunction>, ParseError> {
+        crate::semantics::parameter_update_function(&self.graph, variable)
     }
 }
 
