@@ -90,8 +90,9 @@ run env TABULARQUAL_REQUIRE=1 cargo test -p biodivine-lib-io-tabular-qual --feat
 # failure. Unlike the corpus suites of `biodivine-lib-io-logical` (which skip with a printed
 # message when `BIODIVINE_CORPUS` is unset), this gate therefore requires the corpus: run
 # `BIODIVINE_CORPUS=... make verify`. In release: the walk reads 86 archives and re-reads every
-# entry of each.
-run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-ginsim --release
+# entry of each. `--nocapture` so the counts the corpus walk reports (models read, the shapes it
+# asserts, the warned models) are in the log.
+run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-ginsim --release -- --nocapture
 
 # --- tests ------------------------------------------------------------------------------------
 run cargo test --workspace --release
