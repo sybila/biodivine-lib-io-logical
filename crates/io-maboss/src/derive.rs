@@ -667,8 +667,8 @@ fn last_expression<'a>(decl: &'a NodeDecl, name: &str) -> Option<&'a Expression>
             NodeItem::Attribute(attribute) => Some(attribute),
             _ => None,
         })
-        .find(|attribute| attribute.name() == name)
-        .and_then(|attribute| attribute.value().as_expression())
+        .filter(|attribute| attribute.name() == name)
+        .find_map(|attribute| attribute.value().as_expression())
 }
 
 /// The prepared node: the source of its dynamics, the effective rates and the function, with
