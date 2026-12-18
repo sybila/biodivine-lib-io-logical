@@ -729,16 +729,24 @@ fn prepare_node(
         }
     }
 
-    // The fallback rate of the engine: the `logic` attribute standing in for a missing rate.
-    // It needs the prepared logic, so a logic the derivation cannot prepare fails here when a
-    // rate is missing and the fallback stands in.
-    let fallback = |on_true: &str, on_false: &str| -> Result<Expression, DerivationError> {
-        let prepared = logic.clone().ok_or_else(|| {
-            logic_error
-                .clone()
-                .unwrap_or_else(|| unreachable!("a declared logic was prepared above"))
-        })?;
-        Ok(Expression::conditional(prepared, literal(on_true), literal(on_false)))
+    // The fallback rate of the engine, per rate: a rate the file does not write reads the
+    // `logic` attribute — `(L != 0) ? 1 : 0` upward, `(L != 0) ? 0 : 1` downward — and with no
+    // logic either, the number 0. The fallback needs the prepared logic, so a logic the
+    // derivation cannot prepare fails here when a rate is missing and the fallback stands in:
+    // the reference engine evaluates the attribute then, and throws.
+    let fallback = |on_true: &str, on_false: &str| -> Result<Option<Expression>, DerivationError> {
+        match logic.clone() {
+            Some(prepared) => Ok(Some(Expression::conditional(
+                prepared,
+                literal(on_true),
+                literal(on_false),
+            ))),
+            None if source == DynamicsSource::Rates => Ok(Some(literal("0"))),
+            None if source == DynamicsSource::Logic => Err(logic_error.clone().unwrap_or_else(|| {
+                unreachable!("a declared logic was prepared above")
+            })),
+            None => Ok(None),
+        }
     };
 
     let rate_up = match node.attributes.expression("rate_up") {
@@ -750,13 +758,7 @@ fn prepare_node(
             values,
             &node.attributes,
         )?),
-        // The engine's fallback: `(L != 0) ? 1 : 0` — written as the conditional the engine
-        // evaluates, so the `> 0` test of the function reads as the rate it is.
-        None if source == DynamicsSource::Logic => Some(fallback("1", "0")?),
-        // A rate the file does not write, with no logic to fall back on: the number 0, the
-        // rate the engine gives (`Node::getRateUp`).
-        None if source == DynamicsSource::Rates => Some(literal("0")),
-        None => None,
+        None => fallback("1", "0")?,
     };
     let rate_down = match node.attributes.expression("rate_down") {
         Some(rate) => Some(prepare(
@@ -767,9 +769,7 @@ fn prepare_node(
             values,
             &node.attributes,
         )?),
-        None if source == DynamicsSource::Logic => Some(fallback("0", "1")?),
-        None if source == DynamicsSource::Rates => Some(literal("0")),
-        None => None,
+        None => fallback("0", "1")?,
     };
 
     // next(x) = (!x & rate_up > 0) | (x & !(rate_down > 0))
