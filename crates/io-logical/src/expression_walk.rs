@@ -32,6 +32,9 @@ use crate::condition::{ComparisonOperator, Condition};
 use crate::conversion::ReportEntry;
 use crate::name::{Level, VariableName};
 
+// The expression-to-condition walk belongs to the three Boolean text formats; the
+// condition-to-expression build below is shared with the MaBoSS converter.
+#[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 /// One decision a format makes about a node of its expression tree.
 ///
 /// Each method returns the [`Condition`] the node means, or an `Err` with the [`ReportEntry`] of
@@ -62,6 +65,7 @@ pub(crate) trait NodeHandler {
 }
 
 /// One unit of work for the iterative walk.
+#[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 enum Task<'a> {
     /// Visit a node of the expression tree.
     Visit(&'a Expression),
@@ -85,6 +89,7 @@ enum Task<'a> {
 /// as safe as a short one. When a handler returns an error, the error is collected and a
 /// placeholder [`Condition::False`] stands in for that node, so the walk continues and reports
 /// every problem rather than only the first.
+#[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
 pub(crate) fn walk<H: NodeHandler + ?Sized>(
     root: &Expression,
     handler: &mut H,
@@ -196,6 +201,12 @@ pub(crate) fn walk<H: NodeHandler + ?Sized>(
 // The reverse direction: build an expression tree from a condition.
 // ---------------------------------------------------------------------------
 
+#[cfg(any(
+    feature = "aeon",
+    feature = "bnet",
+    feature = "booleannet",
+    feature = "maboss"
+))]
 /// One decision a format makes about a node of a [`Condition`] when writing it out.
 ///
 /// Each method returns the [`Expression`] the node becomes in the target format, or an `Err`
@@ -236,6 +247,12 @@ pub(crate) trait ConditionBuilder {
 }
 
 /// One unit of work for the condition-to-expression build.
+#[cfg(any(
+    feature = "aeon",
+    feature = "bnet",
+    feature = "booleannet",
+    feature = "maboss"
+))]
 enum BuildTask<'a> {
     /// Visit a node of the condition tree.
     Visit(&'a Condition),
@@ -266,6 +283,12 @@ enum BuildTask<'a> {
 /// The build is post-order over an explicit stack, so a condition a hundred thousand operators
 /// deep is as safe as a short one. A problem substitutes a placeholder expression and the build
 /// carries on, so a caller sees every problem at once.
+#[cfg(any(
+    feature = "aeon",
+    feature = "bnet",
+    feature = "booleannet",
+    feature = "maboss"
+))]
 pub(crate) fn build_condition<B: ConditionBuilder + ?Sized>(
     condition: &Condition,
     builder: &mut B,
@@ -387,6 +410,12 @@ pub(crate) fn build_condition<B: ConditionBuilder + ?Sized>(
 }
 
 /// Pops `count` freshly built expressions off the output stack, in source order.
+#[cfg(any(
+    feature = "aeon",
+    feature = "bnet",
+    feature = "booleannet",
+    feature = "maboss"
+))]
 fn take_expressions(built: &mut Vec<Expression>, count: usize) -> Vec<Expression> {
     let mut parts = Vec::with_capacity(count);
     for _ in 0..count {

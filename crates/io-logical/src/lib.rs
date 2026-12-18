@@ -275,7 +275,12 @@ mod variable;
 
 // The expression walk is used only by the format converters, so it exists only when at least one
 // of them does.
-#[cfg(any(feature = "aeon", feature = "bnet", feature = "booleannet"))]
+#[cfg(any(
+    feature = "aeon",
+    feature = "bnet",
+    feature = "booleannet",
+    feature = "maboss"
+))]
 mod expression_walk;
 
 // The RDF annotation mapping is used by the SBML and the TabularQual converters.

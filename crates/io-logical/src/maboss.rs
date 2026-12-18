@@ -1244,7 +1244,6 @@ pub fn from_logical(
 ) -> Result<Conversion<MaBoSSModel>, ConversionError> {
     let mut report: Vec<ReportEntry> = Vec::new();
     let mut errors: Vec<ReportEntry> = Vec::new();
-
     // The format is Boolean: every level the common model holds must be `0` or `1`. The
     // multi-valued-to-Boolean encoding is not applied here.
     for variable in model.variables() {
@@ -1394,10 +1393,10 @@ pub fn from_logical(
                 default_level,
             } => selects_level_one(terms, *default_level),
         };
-        let mut builder = ExpressionBuilder {
-            errors: &mut errors,
-        };
-        let logic = builder.condition(&condition);
+        let mut builder = MabossBuilder;
+        let (logic, build_errors) =
+            crate::expression_walk::build_condition(&condition, &mut builder);
+        errors.extend(build_errors);
         let mut declaration = NodeDecl::new(text);
         declaration.add_attribute(Attribute::expression("logic", logic));
         declaration.add_attribute(Attribute::expression(
@@ -1482,64 +1481,56 @@ fn multi_level(name: &VariableName) -> ReportEntry {
 }
 
 /// The levels of one condition: every comparison above `1` is the error `multi-level-variable`.
+/// The walk is a loop over an explicit stack: a condition can be a chain of a hundred thousand
+/// operators, and no code path may overflow the stack.
 fn check_condition_levels(
     condition: &Condition,
     name: &VariableName,
     errors: &mut Vec<ReportEntry>,
 ) {
-    match condition {
-        Condition::True | Condition::False => {}
-        Condition::Comparison { level, .. } => {
-            if level.value() > 1 {
-                errors.push(multi_level(name));
+    let mut stack: Vec<&Condition> = vec![condition];
+    while let Some(node) = stack.pop() {
+        match node {
+            Condition::True | Condition::False => {}
+            Condition::Comparison { level, .. } => {
+                if level.value() > 1 {
+                    errors.push(multi_level(name));
+                }
             }
-        }
-        Condition::And(children) | Condition::Or(children) => {
-            for child in children {
-                check_condition_levels(child, name, errors);
-            }
-        }
-        Condition::Not(inner) => check_condition_levels(inner, name, errors),
-        Condition::Call { arguments, .. } => {
-            for argument in arguments {
-                check_condition_levels(argument, name, errors);
-            }
+            Condition::And(children) | Condition::Or(children) => stack.extend(children.iter()),
+            Condition::Not(inner) => stack.push(inner),
+            Condition::Call { arguments, .. } => stack.extend(arguments.iter()),
         }
     }
 }
 
 /// The names of one condition: a comparison over a variable the model does not define is the
-/// error `unknown-variable`.
+/// error `unknown-variable`. The walk is a loop over an explicit stack, as above.
 fn check_condition_names(
     condition: &Condition,
     name: &VariableName,
     model: &LogicalModel,
     errors: &mut Vec<ReportEntry>,
 ) {
-    match condition {
-        Condition::True | Condition::False => {}
-        Condition::Comparison { variable, .. } => {
-            if model.find_variable(variable).is_none() {
-                errors.push(entry(
-                    "unknown-variable",
-                    Some(name.clone()),
-                    format!(
-                        "the condition of `{name}` compares the level of `{variable}`, which \
-                         the model does not define"
-                    ),
-                ));
+    let mut stack: Vec<&Condition> = vec![condition];
+    while let Some(node) = stack.pop() {
+        match node {
+            Condition::True | Condition::False => {}
+            Condition::Comparison { variable, .. } => {
+                if model.find_variable(variable).is_none() {
+                    errors.push(entry(
+                        "unknown-variable",
+                        Some(name.clone()),
+                        format!(
+                            "the condition of `{name}` compares the level of `{variable}`, which \
+                             the model does not define"
+                        ),
+                    ));
+                }
             }
-        }
-        Condition::And(children) | Condition::Or(children) => {
-            for child in children {
-                check_condition_names(child, name, model, errors);
-            }
-        }
-        Condition::Not(inner) => check_condition_names(inner, name, model, errors),
-        Condition::Call { arguments, .. } => {
-            for argument in arguments {
-                check_condition_names(argument, name, model, errors);
-            }
+            Condition::And(children) | Condition::Or(children) => stack.extend(children.iter()),
+            Condition::Not(inner) => stack.push(inner),
+            Condition::Call { arguments, .. } => stack.extend(arguments.iter()),
         }
     }
 }
@@ -1568,62 +1559,30 @@ fn selects_level_one(terms: &[Term], default_level: Level) -> Condition {
     Condition::Or(alternatives)
 }
 
-/// Builds the expression of the format from a condition of the common model.
-struct ExpressionBuilder<'a> {
-    errors: &'a mut Vec<ReportEntry>,
-}
+/// Builds the expression of the format from a condition of the common model, with the shared
+/// condition-to-expression walk: the walk is a loop over an explicit stack, so a condition a
+/// hundred thousand operators deep is as safe as a short one.
+struct MabossBuilder;
 
-impl ExpressionBuilder<'_> {
-    /// The condition as an expression of the format: the Boolean operators of the grammar, the
-    /// nodes as their names, and the constants `1` and `0`.
-    fn condition(&mut self, condition: &Condition) -> Expression {
-        match condition {
-            Condition::True => Expression::literal("1", Span::new(0, 0)),
-            Condition::False => Expression::literal("0", Span::new(0, 0)),
-            Condition::Comparison {
-                variable,
-                operator,
-                level,
-            } => self.comparison(variable, *operator, *level),
-            Condition::And(children) => {
-                let parts: Vec<Expression> =
-                    children.iter().map(|child| self.condition(child)).collect();
-                fold(&parts, "&")
-            }
-            Condition::Or(children) => {
-                let parts: Vec<Expression> =
-                    children.iter().map(|child| self.condition(child)).collect();
-                fold(&parts, "|")
-            }
-            Condition::Not(inner) => {
-                let inner = self.condition(inner);
-                Expression::prefix("!", inner)
-            }
-            Condition::Call { function, .. } => {
-                self.errors.push(entry(
-                    "call-not-expressible",
-                    None,
-                    format!(
-                        "the condition calls the uninterpreted function `{function}`, which the \
-                         MaBoSS format has no syntax for: its calls are the functions a user \
-                         links into the simulation at run time"
-                    ),
-                ));
-                Expression::literal("0", Span::new(0, 0))
-            }
-        }
+impl crate::expression_walk::ConditionBuilder for MabossBuilder {
+    fn build_true(&mut self) -> Result<Expression, ReportEntry> {
+        Ok(Expression::literal("1", Span::new(0, 0)))
     }
 
-    /// One comparison of a Boolean variable: the values are `0` and `1`, so every comparison is
-    /// one of the four Boolean functions of the variable — constant, the variable, its negation.
-    fn comparison(
+    fn build_false(&mut self) -> Result<Expression, ReportEntry> {
+        Ok(Expression::literal("0", Span::new(0, 0)))
+    }
+
+    fn build_comparison(
         &mut self,
         variable: &VariableName,
         operator: ComparisonOperator,
         level: Level,
-    ) -> Expression {
+    ) -> Result<Expression, ReportEntry> {
+        // The variable is Boolean (the levels above `1` were refused before the build), so the
+        // comparison is one of the four Boolean functions of it: constant, the variable itself,
+        // or its negation — decided by the value the comparison gives at `0` and at `1`.
         let bound = i64::from(level.value());
-        // The value the comparison gives at `0` and at `1`.
         let holds = |value: i64| match operator {
             ComparisonOperator::Less => value < bound,
             ComparisonOperator::LessOrEqual => value <= bound,
@@ -1631,31 +1590,56 @@ impl ExpressionBuilder<'_> {
             ComparisonOperator::GreaterOrEqual => value >= bound,
             ComparisonOperator::Greater => value > bound,
         };
-        match (holds(0), holds(1)) {
+        let name = || Expression::identifier(variable.as_str().to_owned(), Span::new(0, 0));
+        Ok(match (holds(0), holds(1)) {
             (false, false) => Expression::literal("0", Span::new(0, 0)),
             (true, true) => Expression::literal("1", Span::new(0, 0)),
-            (false, true) => Expression::identifier(variable.as_str().to_owned(), Span::new(0, 0)),
-            (true, false) => Expression::prefix(
-                "!",
-                Expression::identifier(variable.as_str().to_owned(), Span::new(0, 0)),
+            (false, true) => name(),
+            (true, false) => Expression::prefix("!", name()),
+        })
+    }
+
+    fn build_not(&mut self, operand: Expression) -> Result<Expression, ReportEntry> {
+        Ok(Expression::prefix("!", operand))
+    }
+
+    fn build_and(&mut self, parts: Vec<Expression>) -> Result<Expression, ReportEntry> {
+        Ok(fold(parts, "&"))
+    }
+
+    fn build_or(&mut self, parts: Vec<Expression>) -> Result<Expression, ReportEntry> {
+        Ok(fold(parts, "|"))
+    }
+
+    fn build_call(
+        &mut self,
+        name: &str,
+        _arguments: Vec<Expression>,
+    ) -> Result<Expression, ReportEntry> {
+        Err(entry(
+            "call-not-expressible",
+            None,
+            format!(
+                "the condition calls the uninterpreted function `{name}`, which the MaBoSS \
+                 format has no syntax for: its calls are the functions a user links into the \
+                 simulation at run time"
             ),
-        }
+        ))
     }
 }
 
-/// Folds the parts of an `And` or an `Or` into one expression, left to right.
-fn fold(parts: &[Expression], operator: &str) -> Expression {
-    match parts.len() {
-        0 => Expression::literal(if operator == "&" { "1" } else { "0" }, Span::new(0, 0)),
-        1 => parts[0].clone(),
-        _ => {
-            let mut result = parts[0].clone();
-            for part in &parts[1..] {
-                result = Expression::infix(result.clone(), operator, part.clone());
-            }
-            result
-        }
+/// Folds the parts of an `And` or an `Or` into one expression, left to right. The parts are
+/// moved, not cloned: a right-associative chain is a binary tree a hundred thousand deep, and
+/// cloning the accumulated expression at every step would be quadratic in its length.
+fn fold(parts: Vec<Expression>, operator: &str) -> Expression {
+    let mut parts = parts.into_iter();
+    let Some(mut result) = parts.next() else {
+        return Expression::literal(if operator == "&" { "1" } else { "0" }, Span::new(0, 0));
+    };
+    for part in parts {
+        result = Expression::infix(result, operator, part);
     }
+    result
 }
 
 /// Whether `name` is an identifier a `.bnd` file holds for a node: it starts with a letter or
