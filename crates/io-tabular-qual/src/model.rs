@@ -83,7 +83,7 @@ use crate::sheets::{
 /// - `invalid-sheet-name` — a sheet name the format cannot write;
 /// - `invalid-file-name` — a part name [`TabularQualModel::read_parts`] cannot use;
 /// - `too-many-rows`, `part-too-large`, `too-many-sheets`, `worksheet-too-large` — the input
-///   crosses a limit of [`ReadOptions`] (rows of one sheet, bytes of one CSV part, number of
+///   crosses a limit of [`crate::ReadOptions`] (rows of one sheet, bytes of one CSV part, number of
 ///   sheets, cells of one worksheet); the limits are generous and raisable;
 /// - `unknown-species` — a rule, a target or an interaction names something that is not a
 ///   species of the Species sheet;
@@ -263,7 +263,7 @@ impl TabularQualModel {
 
     /// Reads a model from `(file name, CSV text)` pairs, with the resource limits of `options`.
     ///
-    /// See [`TabularQualModel::read_parts`]; the limits of [`ReadOptions`] bound the size of the
+    /// See [`TabularQualModel::read_parts`]; the limits of [`crate::ReadOptions`] bound the size of the
     /// input a reading accepts, and a part that crosses one is reported
     /// (`too-many-rows`, `part-too-large`, `too-many-sheets`).
     pub fn read_parts_with(
@@ -472,7 +472,7 @@ impl TabularQualModel {
     /// The Species sheet, mutably, when the model holds one.
     ///
     /// This is the edit side of the read accessors: the entries of the sheet change in place
-    /// through [`SpeciesSheet::entry_mut`], without removing and re-adding the sheet.
+    /// through [`crate::SpeciesSheet::entry_mut`], without removing and re-adding the sheet.
     pub fn species_sheet_mut(&mut self) -> Option<&mut species_sheet::SpeciesSheet> {
         self.find_sheet_mut("Species")
             .and_then(Sheet::as_species_mut)
@@ -481,7 +481,7 @@ impl TabularQualModel {
     /// The Transitions sheet, mutably, when the model holds one.
     ///
     /// This is the edit side of the read accessors: the rules of the sheet change in place
-    /// through [`TransitionsSheet::entry_mut`], without removing and re-adding the sheet.
+    /// through [`crate::TransitionsSheet::entry_mut`], without removing and re-adding the sheet.
     pub fn transitions_sheet_mut(&mut self) -> Option<&mut transitions_sheet::TransitionsSheet> {
         self.find_sheet_mut("Transitions")
             .and_then(Sheet::as_transitions_mut)

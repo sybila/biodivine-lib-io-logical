@@ -173,7 +173,7 @@ impl BndModel {
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::IndexOutOfRange`] when there is no such declaration.
+    /// Returns [`crate::ModelError::IndexOutOfRange`] when there is no such declaration.
     pub fn remove_element(&mut self, index: usize) -> Result<Element, crate::ModelError> {
         if index >= self.elements.len() {
             return Err(crate::ModelError::IndexOutOfRange {
@@ -308,7 +308,7 @@ impl NodeDecl {
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::IndexOutOfRange`] when there is no such item.
+    /// Returns [`crate::ModelError::IndexOutOfRange`] when there is no such item.
     pub fn remove_item(&mut self, index: usize) -> Result<NodeItem, crate::ModelError> {
         if index >= self.items.len() {
             return Err(crate::ModelError::IndexOutOfRange {
