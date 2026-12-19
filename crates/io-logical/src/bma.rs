@@ -1506,14 +1506,23 @@ fn update_function_formula(
 
     // The disjoint conditions: each conjoined with the negation of every earlier condition, so
     // that the first matching term of the common model and the value of the formula agree in
-    // every state.
+    // every state. The negation is one running disjunction of the ORIGINAL conditions: a term
+    // holds first exactly when it holds and no earlier condition holds, and negating the
+    // disjointed conditions instead would embed every earlier condition inside every later one,
+    // doubling the size per term — a function of a few dozen terms would write a formula of
+    // gigabytes.
     let mut disjoint: Vec<Condition> = Vec::with_capacity(terms.len());
+    let mut earlier: Option<Condition> = None;
     for term in terms {
         let mut parts = vec![term.condition().clone()];
-        if !disjoint.is_empty() {
-            parts.push(Condition::Not(Box::new(Condition::or(disjoint.clone()))));
+        if let Some(previous) = &earlier {
+            parts.push(Condition::Not(Box::new(previous.clone())));
         }
         disjoint.push(Condition::and(parts));
+        earlier = Some(match earlier {
+            Some(previous) => Condition::or(vec![previous, term.condition().clone()]),
+            None => term.condition().clone(),
+        });
     }
 
     // The indicator expression of every disjoint condition.

@@ -1130,3 +1130,66 @@ fn the_ids_map_of_a_written_model_covers_every_variable() {
         );
     }
 }
+
+/// A function of many terms writes a formula of many terms, not of an exponential: the disjoint
+/// conditions are conjoined with one running disjunction of the original conditions, because
+/// negating the disjointed conditions instead embeds every earlier condition inside every later
+/// one and doubles the size per term — a function of 24 terms would otherwise write a formula of
+/// hundreds of megabytes (the ginsim models of the corpus, whose merged functions hold up to a
+/// few dozen terms, hit this).
+#[test]
+fn a_function_of_many_terms_writes_a_formula_of_many_terms() {
+    let mut model = LogicalModel::new();
+    let target = name("t");
+    model.add_variable(Variable::new(target.clone())).unwrap();
+    // The terms cycle through four regulators: the construction that blows up is syntactic (the
+    // disjoint conditions double per term), and four regulators keep the function table the
+    // reading enumerates small.
+    let mut terms = Vec::new();
+    for index in 0..4 {
+        model
+            .add_variable(Variable::new(name(&format!("v{index}"))))
+            .unwrap();
+    }
+    for index in 0..24 {
+        let regulator = name(&format!("v{}", index % 4));
+        terms.push(Term::new(
+            Level::new(1),
+            Condition::comparison(regulator, ComparisonOperator::GreaterOrEqual, Level::new(1)),
+        ));
+    }
+    model
+        .set_update_function(
+            &target,
+            UpdateFunction::Specified {
+                terms,
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    let conversion =
+        bma::from_logical(&model, &ConversionOptions::default()).expect("the model writes");
+    let json = conversion
+        .value()
+        .to_json_string()
+        .expect("the model writes as JSON");
+    // The written model is small: 24 indicators over 24 regulators, with one shared negation of
+    // a 24-way disjunction in each. An exponential construction would write hundreds of
+    // megabytes here.
+    assert!(
+        json.len() < 200_000,
+        "the written JSON holds {} bytes — the formula grew with the number of terms, not \
+         exponentially",
+        json.len()
+    );
+
+    let read_back = BmaModel::from_json_string(&json).expect("the JSON reads");
+    let reread = bma::to_logical(&read_back).expect("the written model reads");
+    let difference = functions_equal(&model, reread.value()).expect("the models are comparable");
+    assert!(
+        difference.is_none(),
+        "the round trip differs at `{}`",
+        difference.unwrap_or_default()
+    );
+}
