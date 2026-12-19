@@ -186,23 +186,46 @@ pub enum Dynamics {
     Allow,
 }
 
+/// What a conversion does with the *inputs* of the model — the variables whose update function
+/// is unknown because nothing regulates them. The set is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum InputHandling {
+    /// Write every input with its identity update function, and report `input-as-identity`
+    /// where the identity stands in for a place the format has none. This is the default, and
+    /// the only handling every target format supports.
+    #[default]
+    Identity,
+    /// Leave the update function out where the target format can represent an input without one:
+    /// MaBoSS writes the input as a node declaration with no attributes (its derivation reads
+    /// such a node as an input), and GINsim writes it with its `input` flag and no rule (which
+    /// is what GINsim conversions do under [`InputHandling::Identity`] as well — the flag is the
+    /// format's own encoding of an input). A target format that needs one function per variable
+    /// (`.bnet`, BooleanNet, SBML-qual, TabularQual, BMA, `.aeon` for an input nothing
+    /// references) keeps the identity function: the option cannot change what those formats can
+    /// say, and the conversion is not a failure over it.
+    Omit,
+}
+
 /// The options of a conversion. Options structs grow through `with_*` methods and can never be
 /// constructed with missing fields; the default is the strictest behaviour.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{ConversionOptions, Dynamics, Renaming};
+/// use biodivine_lib_io_logical::{ConversionOptions, Dynamics, InputHandling, Renaming};
 ///
 /// let options = ConversionOptions::new()
 ///     .with_renaming(Renaming::Allow)
-///     .with_dynamics(Dynamics::Allow);
+///     .with_dynamics(Dynamics::Allow)
+///     .with_input_handling(InputHandling::Omit);
 /// assert_eq!(options.renaming(), Renaming::Allow);
 /// assert_eq!(options.dynamics(), Dynamics::Allow);
+/// assert_eq!(options.input_handling(), InputHandling::Omit);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ConversionOptions {
     renaming: Renaming,
     dynamics: Dynamics,
+    input_handling: InputHandling,
 }
 
 impl Default for ConversionOptions {
@@ -210,6 +233,7 @@ impl Default for ConversionOptions {
         ConversionOptions {
             renaming: Renaming::Refuse,
             dynamics: Dynamics::Forbid,
+            input_handling: InputHandling::Identity,
         }
     }
 }
@@ -229,6 +253,17 @@ impl ConversionOptions {
     /// What to do when the conversion would change the dynamics of the model.
     pub fn dynamics(&self) -> Dynamics {
         self.dynamics
+    }
+
+    /// What to do with the inputs of the model.
+    pub fn input_handling(&self) -> InputHandling {
+        self.input_handling
+    }
+
+    /// Sets what to do with the inputs of the model.
+    pub fn with_input_handling(mut self, input_handling: InputHandling) -> Self {
+        self.input_handling = input_handling;
+        self
     }
 
     /// Sets what to do with names the target cannot express.

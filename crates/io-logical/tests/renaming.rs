@@ -100,7 +100,7 @@ fn test_d7_d8_names_rename_injectively_without_collision() {
     let mapping: Vec<(String, String)> = rewriting
         .mapping()
         .iter()
-        .map(|c| (c.from().to_string(), c.to().to_string()))
+        .map(|c| (c.source().to_string(), c.target().to_string()))
         .collect();
     assert_eq!(mapping.len(), 3);
     let to: Vec<&str> = rewriting
@@ -123,21 +123,21 @@ fn test_d7_d8_names_rename_injectively_without_collision() {
     let renamed = rewriting
         .mapping()
         .iter()
-        .find(|c| c.from().as_str() == "1")
+        .find(|c| c.source().as_str() == "1")
         .expect("`1` was renamed");
-    assert_ne!(renamed.to().as_str(), "_1");
-    assert!(is_valid(renamed.to().as_str()));
+    assert_ne!(renamed.target().as_str(), "_1");
+    assert!(is_valid(renamed.target().as_str()));
     assert!(
         rewriting
             .mapping()
             .iter()
-            .any(|c| c.from().as_str() == "β" && is_valid(c.to().as_str()))
+            .any(|c| c.source().as_str() == "β" && is_valid(c.target().as_str()))
     );
     assert!(
         rewriting
             .mapping()
             .iter()
-            .any(|c| c.from().as_str() == "a{1}" && is_valid(c.to().as_str()))
+            .any(|c| c.source().as_str() == "a{1}" && is_valid(c.target().as_str()))
     );
 
     // The mapping is in the report, one `renamed` entry per changed name, naming the variable.
@@ -151,7 +151,7 @@ fn test_d7_d8_names_rename_injectively_without_collision() {
     // References were rewritten too: the condition and the regulation now use the new names.
     let ok = rewriting.model().find_variable(&name("ok")).unwrap();
     let terms = ok.update_function().terms().unwrap();
-    let renamed_one = renamed.to();
+    let renamed_one = renamed.target();
     assert!(matches!(
         &terms[0].condition(),
         Condition::Comparison { variable, .. } if variable == renamed_one

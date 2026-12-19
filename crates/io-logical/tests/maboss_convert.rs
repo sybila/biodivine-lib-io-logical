@@ -1028,3 +1028,46 @@ fn a_chain_of_a_hundred_thousand_operators_survives_both_directions() {
         .into_value();
     assert!(back.find_variable(&x).is_some());
 }
+
+#[test]
+fn input_handling_omit_writes_the_node_without_attributes() {
+    use biodivine_lib_io_logical::InputHandling;
+
+    let model = two_variable_model();
+    let options = ConversionOptions::new().with_input_handling(InputHandling::Omit);
+    let written = maboss::from_logical(&model, &options)
+        .expect("the model expresses in MaBoSS")
+        .into_value();
+    // `a` is an input; under Omit the format's own encoding stands: a node with no attributes.
+    let network = written.network();
+    let a = network.find_node("a").expect("the node a");
+    assert!(
+        a.attributes().next().is_none(),
+        "the input node must hold no attributes: {:?}",
+        a.items()
+    );
+    let reread = MaBoSSModel::read_parts(written.write_parts())
+        .expect("the written parts read")
+        .into_value();
+    let back = maboss::to_logical(&reread)
+        .expect("the written model converts")
+        .into_value();
+    functions_agree(&model, &back);
+    // The input reads back as an input: unknown function, nothing regulating it.
+    let a_back = back
+        .find_variable(&VariableName::new("a").unwrap())
+        .unwrap();
+    assert!(back.is_input(a_back.identifier()));
+    // The identity handling is unchanged: the input gets the identity function.
+    let identity = maboss::from_logical(&model, &ConversionOptions::default())
+        .expect("the model expresses in MaBoSS")
+        .into_value();
+    assert!(
+        identity
+            .network()
+            .find_node("a")
+            .expect("the node a")
+            .attribute("logic")
+            .is_some()
+    );
+}

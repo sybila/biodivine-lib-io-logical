@@ -58,9 +58,9 @@
 //! the same function: with `$u_x = $d_x = 1`, `rate_up > 0` holds exactly when the logic does
 //! and `rate_down > 0` exactly when it does not, and `(!x & rate_up > 0) | (x & !(rate_down >
 //! 0))` is the logic itself. An input is written with the identity function, the encoding of
-//! `.bnet` and BooleanNet (a MaBoSS node with no rates and no logic would read back as an
-//! input, but the identity is the format's own way of saying a variable never changes, and it
-//! is what the other Boolean formats write). **The format is Boolean**: a variable, term,
+//! `.bnet` and BooleanNet; under [`InputHandling::Omit`] it is written with the format's own
+//! encoding instead — a node declaration with no attributes, which the derivation reads as an
+//! input — and nothing is reported, because nothing is dropped. **The format is Boolean**: a variable, term,
 //! default or comparison above level `1` is the error `multi-level-variable`; the
 //! multi-valued-to-Boolean encoding is not applied here. A condition that calls an
 //! uninterpreted function is the error `call-not-expressible`; a condition that names a
@@ -269,7 +269,9 @@ use biodivine_lib_io_maboss::{
 };
 
 use crate::condition::{ComparisonOperator, Condition};
-use crate::conversion::{Conversion, ConversionOptions, ConversionReport, Renaming, ReportEntry};
+use crate::conversion::{
+    Conversion, ConversionOptions, ConversionReport, InputHandling, Renaming, ReportEntry,
+};
 use crate::error::ConversionError;
 use crate::logical_model::LogicalModel;
 use crate::name::{Level, VariableName};
@@ -1323,9 +1325,14 @@ pub fn from_logical(
     }
 
     // An input is written with the identity function, the encoding of the other Boolean
-    // formats: every node of a network has a function.
+    // formats: every node of a network has a function. Under `InputHandling::Omit` the format's
+    // own encoding stands instead: a node declaration with no attributes, which the derivation
+    // reads as an input (its function is the identity).
+    let omit_inputs = options.input_handling() == InputHandling::Omit;
     let mut with_identities = working.clone();
-    with_identities.turn_inputs_into_identities();
+    if !omit_inputs {
+        with_identities.turn_inputs_into_identities();
+    }
 
     let mut network = BndModel::new();
     let mut config = RunConfigModel::new();
@@ -1368,6 +1375,12 @@ pub fn from_logical(
         }
 
         let condition = match variable.update_function() {
+            UpdateFunction::Unknown if omit_inputs && working.is_input(name) => {
+                // The format's own encoding of an input: a node with no attributes, which the
+                // derivation reads as an input. Nothing is dropped, so nothing is reported.
+                network.add_element(Element::Node(NodeDecl::new(text)));
+                continue;
+            }
             UpdateFunction::Unknown => {
                 // After `turn_inputs_into_identities` the only variables left without a function
                 // are partially specified ones, and every node of a network has a function.

@@ -29,24 +29,24 @@ const MAX_ATTEMPTS: usize = 10_000;
 ///     )
 ///     .unwrap();
 /// let change = &rewriting.mapping()[0];
-/// assert_eq!(change.from().as_str(), "a b");
-/// assert_eq!(change.to().as_str(), "a_b");
+/// assert_eq!(change.source().as_str(), "a b");
+/// assert_eq!(change.target().as_str(), "a_b");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NameChange {
-    from: VariableName,
-    to: VariableName,
+    source: VariableName,
+    target: VariableName,
 }
 
 impl NameChange {
-    /// The name before the rewriting.
-    pub fn from(&self) -> &VariableName {
-        &self.from
+    /// The name before the rewriting: the source of the change.
+    pub fn source(&self) -> &VariableName {
+        &self.source
     }
 
     /// The name after the rewriting.
-    pub fn to(&self) -> &VariableName {
-        &self.to
+    pub fn target(&self) -> &VariableName {
+        &self.target
     }
 }
 
@@ -211,14 +211,14 @@ impl LogicalModel {
             .iter()
             .map(|(from, to)| {
                 Ok(NameChange {
-                    from: to_name(from.clone())?,
-                    to: to_name(to.clone())?,
+                    source: to_name(from.clone())?,
+                    target: to_name(to.clone())?,
                 })
             })
             .collect::<Result<_, RenamingError>>()?;
         let replacements: HashMap<String, VariableName> = mapping
             .iter()
-            .map(|change| (change.from.to_string(), change.to.clone()))
+            .map(|change| (change.source.to_string(), change.target.clone()))
             .collect();
 
         // The rewrite itself: identifiers, condition references and regulation endpoints.
@@ -250,10 +250,10 @@ impl LogicalModel {
             .map(|change| {
                 ReportEntry::new(
                     "renamed",
-                    Some(change.from.clone()),
+                    Some(change.source.clone()),
                     format!(
                         "the name `{}` cannot be expressed in the target and was renamed to `{}`",
-                        change.from, change.to
+                        change.source, change.target
                     ),
                 )
             })

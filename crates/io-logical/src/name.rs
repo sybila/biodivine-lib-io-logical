@@ -109,6 +109,10 @@ impl fmt::Display for Level {
 /// for example the row of a table that lists the variables. It is a distinct type from
 /// [`Level`], so the two can never be mixed up.
 ///
+/// This `Position` is a variable's *place in an order*. It is a different concept from the
+/// `Position` of `biodivine-lib-io-core`, which is a line-and-column location in a file that a
+/// diagnostic reports; the two never meet in one signature.
+///
 /// ```
 /// use biodivine_lib_io_logical::Position;
 ///

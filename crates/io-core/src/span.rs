@@ -6,6 +6,10 @@ use std::fmt::{self, Display};
 /// first character of a line has column 1, whatever its byte length. This is the column reported
 /// by diagnostics and by the Python bindings.
 ///
+/// This `Position` is the *location in a file* that a diagnostic reports. It is a different
+/// concept from the `Position` of `biodivine-lib-io-logical`, which is a variable's place in a
+/// linear order defined by its source; the two never meet in one signature.
+///
 /// ```
 /// use biodivine_lib_io_core::Position;
 ///

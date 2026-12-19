@@ -73,6 +73,13 @@
 //! conversion that succeeded. The per-format modules list the same codes in their own
 //! documentation.
 //!
+//! Input handling: [`ConversionOptions::with_input_handling`] chooses between the identity
+//! encoding of an input and leaving its update function out. MaBoSS writes an input as a node
+//! declaration with no attributes under [`InputHandling::Omit`], and GINsim writes its `input`
+//! flag under both handlings (the flag is the format's own encoding); the other formats need one
+//! function per variable and keep the identity under both, which the module documentation of
+//! each says.
+//!
 //! Shared by the three Boolean formats:
 //!
 //! - `multi-level-variable` *(error)* — a variable, term, default or comparison level above `1`,
@@ -99,7 +106,8 @@
 //!   [`LogicalModel::rename_invalid_names`].
 //! - `comments-dropped` *(entry)* — a comment, which the common model does not hold.
 //! - `initial-level-dropped`, `position-dropped`, `display-name-dropped`,
-//!   `variable-annotations-dropped` *(entry)* — variable metadata the target cannot write.
+//!   `variable-annotations-dropped`, `model-annotations-dropped` *(entry)* — variable and model
+//!   metadata the target cannot write.
 //!
 //! `.aeon` only:
 //!
@@ -187,6 +195,63 @@
 //!   model-level annotation whose qualifier has no field of the Model sheet; `isDerivedFrom`
 //!   annotations that the two `Origin_*` fields cannot keep apart; an interaction whose `Sign` is
 //!   outside the controlled vocabulary.
+//!
+//! GINsim only:
+//!
+//! - `duplicate-variable`, `level-out-of-range`, `unknown-variable`, `invalid-name`,
+//!   `name-not-expressible`, `renaming-failed`, `terms-not-ordered`,
+//!   `default-level-not-expressible`, `missing-update-rule`,
+//!   `initial-states-not-representable`, `initial-inputs-not-representable`,
+//!   `malformed-initial-assignment`, `initial-level-out-of-range` *(error)* — a problem of the
+//!   reading or of the written model that changes which level a state selects, or that the
+//!   common model cannot hold; `to_logical` and `from_logical` refuse them.
+//! - `both-encoding-merged`, `input-rule-dropped`, `initial-state-name-dropped`,
+//!   `edge-range-dropped`, `edge-effects-dropped`, `edge-annotation-dropped`,
+//!   `edge-layout-dropped`, `node-layout-dropped`, `node-style-dropped`, `edge-style-dropped`,
+//!   `graph-identity-dropped`, `document-type-dropped`, `variable-attribute-dropped`,
+//!   `annotation-attribute-dropped`, `ignored-content`, `non-model-archive-entry`,
+//!   `regulation-threshold-dropped`, `essentiality-dropped`, `constant-condition`,
+//!   `terms-reordered`, `default-level-expressed-as-term`, `renamed`,
+//!   `annotation-unexpressible`, `unknown-model-qualifier`, `model-annotation-unexpressible`
+//!   *(entry)* — content the common model has no place for, and the rewrites the dynamics
+//!   options may ask for; the GINsim module documentation explains each.
+//!
+//! MaBoSS only:
+//!
+//! - `missing-parameter`, `unknown-alias`, `alias-cycle`, `unknown-node`, `unknown-function`,
+//!   `rate-not-decidable`, `alias-expansion-too-large`, `duplicate-node`,
+//!   `unresolvable-parameter`, `rate-call-not-expressible`,
+//!   `function-state-space-too-large`, `function-evaluation-too-large`,
+//!   `expression-evaluation-failed` *(error)* — the rates of a node do not derive a Boolean
+//!   function under the parameter values of the configuration, or the derived function is
+//!   outside what the written rates can hold; `to_logical` refuses them, each naming its node.
+//!   The codes come from `DerivationError::code` of the `biodivine-lib-io-maboss` crate.
+//! - `rates-dropped`, `logic-disagrees`, `logic-comparison-undecided`,
+//!   `element-not-expressible`, `config-content-dropped`, `operator-expanded` *(entry)* — the
+//!   rates the common model holds as a function and not as rates, a `logic` attribute that
+//!   disagrees with them, declarations and run settings the conversion does not carry.
+//! - `multi-level-variable`, `invalid-name`, `unknown-variable`, `update-function-missing`,
+//!   `call-not-expressible` *(error; `from_logical`)*, and the shared codes `renamed`,
+//!   `regulation-not-expressible`, `initial-level-dropped`, `position-dropped`,
+//!   `display-name-dropped`, `variable-annotations-dropped`,
+//!   `model-annotations-dropped` *(entry)* — as in the other converters.
+//!
+//! BMA only:
+//!
+//! - `invalid-range`, `duplicate-variable-id`, `invalid-formula`, `unknown-variable`,
+//!   `function-table-too-large`, `table-evaluation-failed`, `too-many-variables`,
+//!   `update-function-missing`, `call-not-expressible`, `level-out-of-range` *(error)* — a model
+//!   whose function table cannot be read within the limits of
+//!   `BmaImportOptions`, or a condition the written BMA functions cannot hold.
+//! - `formula-too-deep`, `formula-not-expressible`, `too-many-variables` *(error; `from_logical`)*
+//!   — a written formula the format's parser refuses.
+//! - `renamed`, `range-shifted`, `one-level-per-step`, `constant-variable`,
+//!   `default-update-function`, `invalid-sign`, `input-as-identity`, `threshold-dropped`,
+//!   `essentiality-dropped`, `regulation-not-expressible`, `initial-level-dropped`,
+//!   `position-dropped`, `display-name-dropped`, `variable-annotations-dropped`,
+//!   `model-annotations-dropped`, `layout-dropped`, `model-metadata-dropped`,
+//!   `model-name-dropped` *(entry)* — the shifts and the content the common model has no place
+//!   for; the BMA module documentation explains each.
 //!
 //! # What a Boolean conversion does with what it cannot express
 //!
@@ -311,7 +376,7 @@ pub mod sbml;
 pub mod tabular_qual;
 
 pub use crate::conversion::{
-    Conversion, ConversionOptions, ConversionReport, Dynamics, Renaming, ReportEntry,
+    Conversion, ConversionOptions, ConversionReport, Dynamics, InputHandling, Renaming, ReportEntry,
 };
 pub use crate::error::{ConversionError, LevelContext, ModelError, RenamingError};
 pub use crate::format::ModelFormat;

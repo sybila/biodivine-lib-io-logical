@@ -1142,7 +1142,10 @@ fn analyze_formula(
     references.sort_unstable();
     references.dedup();
     let root = operands.pop();
-    debug_assert!(
+    // The analysis leaves exactly one value per formula. The frames mirror the tree they walk,
+    // so no file can break this; a breach is a bug of this function, and a release build must
+    // not silently answer with a wrong result, so it fails loudly in every build.
+    assert!(
         operands.is_empty(),
         "the analysis leaves one value per formula"
     );

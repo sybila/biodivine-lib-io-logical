@@ -17,6 +17,15 @@ use std::path::Path;
 /// A model file format this library can read and write.
 ///
 /// The set grows as formats are added; match it with a wildcard arm.
+///
+/// # Scope
+///
+/// The variants are the three text Boolean formats (`.aeon`, `.bnet`, BooleanNet), which the
+/// workspace's text-format goals delivered together with detection. The other formats of the
+/// workspace — TabularQual, GINsim, MaBoSS, SBML-qual and BMA — have converters but no variant
+/// and no content detection here yet; detection for them (a `.zginml` is a zip with a GINsim
+/// doctype, a workbook a zip with `[Content_Types].xml`, …) arrives with the `biodivine.convert`
+/// entry point of the Python bindings, which picks formats from files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ModelFormat {
