@@ -185,6 +185,17 @@ run env BMA_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features bma,aeon
 run bash -c '! cargo tree -p biodivine-lib-io-logical --features bma | grep -q param-bn'
 run bash -c '! cargo tree -p biodivine-lib-io-logical | grep -q param-bn'
 
+# The conversion matrix: every ordered pair of the eight formats over the stratified cohorts of
+# real models (the corpus's Boolean subset, all 51 multi-valued SBML models, all GINsim models,
+# the MaBoSS reference models that convert), with the update functions checked after every
+# conversion round and every refusal asserted by its code. It needs every feature at once, the
+# corpus and the MaBoSS reference tree; `CONVERSION_MATRIX_REQUIRE=1` turns a self-skip into a
+# failure, so the gate proves execution. In release: the matrix is the heaviest suite of this
+# repository (the round trips re-derive every model and the comparisons walk deep conditions);
+# the measured runtimes per cohort are recorded in the run's notes. `--nocapture` so the
+# per-pair tally is in the log.
+run env CONVERSION_MATRIX_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-logical --all-features --release --test conversion_matrix -- --nocapture
+
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
     run cargo "+$MSRV" check --workspace --all-targets
