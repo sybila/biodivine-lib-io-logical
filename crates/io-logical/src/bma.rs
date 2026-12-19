@@ -227,9 +227,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use biodivine_lib_io_bma::{
     BmaLayout, BmaModel, BmaNetwork, BmaRelationship, BmaVariable, RelationshipType,
-    update_function::{
-        AggregateFn, ArithOp, BmaExpressionNodeData, BmaUpdateFunction, Literal,
-    },
+    update_function::{AggregateFn, ArithOp, BmaExpressionNodeData, BmaUpdateFunction, Literal},
 };
 
 use crate::condition::{ComparisonOperator, Condition};
@@ -451,8 +449,14 @@ pub fn to_logical_with(
         read_variable
             .set_max_level(Level::new(high - low))
             .expect("the range is not constant, so the width is at least 1");
-        let update_function =
-            import_update_function(&model.network, variable, &names, options, &mut errors, &mut report);
+        let update_function = import_update_function(
+            &model.network,
+            variable,
+            &names,
+            options,
+            &mut errors,
+            &mut report,
+        );
         read_variable
             .set_update_function(update_function)
             .expect("the terms are at levels the variable holds");
@@ -509,8 +513,7 @@ pub fn to_logical_with(
                 ),
             ));
         }
-        if let Err(error) =
-            logical.add_regulation(Regulation::new(source, target).with_sign(sign))
+        if let Err(error) = logical.add_regulation(Regulation::new(source, target).with_sign(sign))
         {
             errors.push(entry(
                 "unknown-variable",
@@ -628,10 +631,7 @@ fn import_names(
             };
             report.push(entry(
                 "renamed",
-                Some(
-                    VariableName::new(chosen.clone())
-                        .expect("the generated name is not empty"),
-                ),
+                Some(VariableName::new(chosen.clone()).expect("the generated name is not empty")),
                 reason,
             ));
         }
@@ -643,7 +643,10 @@ fn import_names(
                 errors.push(entry(
                     "renamed",
                     None,
-                    format!("the name generated for the variable id {} is empty", variable.id),
+                    format!(
+                        "the name generated for the variable id {} is empty",
+                        variable.id
+                    ),
                 ));
             }
         }
@@ -718,18 +721,18 @@ fn import_update_function(
     }
 
     // The node-by-node reading, when it applies: a Boolean target and a formula in the fragment.
-    if variable.range == (0, 1) {
-        if let Some((selects_one, _)) = info.symbolic {
-            let terms = if matches!(selects_one, Condition::False) {
-                Vec::new()
-            } else {
-                vec![Term::new(Level::new(1), selects_one)]
-            };
-            return UpdateFunction::Specified {
-                terms,
-                default_level: Level::new(0),
-            };
-        }
+    if variable.range == (0, 1)
+        && let Some((selects_one, _)) = info.symbolic
+    {
+        let terms = if matches!(selects_one, Condition::False) {
+            Vec::new()
+        } else {
+            vec![Term::new(Level::new(1), selects_one)]
+        };
+        return UpdateFunction::Specified {
+            terms,
+            default_level: Level::new(0),
+        };
     }
 
     // The evaluation reading: every combination of the values of the mentioned variables.
@@ -839,8 +842,7 @@ fn import_update_function(
     }
     let mut terms: Vec<Term> = Vec::new();
     for logical in (1..=highest).rev() {
-        let rows_at_level =
-            &per_level[usize::try_from(logical).expect("a BMA level fits a usize")];
+        let rows_at_level = &per_level[usize::try_from(logical).expect("a BMA level fits a usize")];
         if rows_at_level.is_empty() {
             continue;
         }
@@ -880,19 +882,17 @@ fn default_update_function(network: &BmaNetwork, var_id: u32) -> BmaUpdateFuncti
         if ids.is_empty() {
             BmaUpdateFunction::mk_constant(0)
         } else {
-            let args: Vec<BmaUpdateFunction> =
-                ids.iter().map(|id| BmaUpdateFunction::mk_variable(*id)).collect();
+            let args: Vec<BmaUpdateFunction> = ids
+                .iter()
+                .map(|id| BmaUpdateFunction::mk_variable(*id))
+                .collect();
             BmaUpdateFunction::mk_aggregation(AggregateFn::Avg, &args)
         }
     };
     if activators.is_empty() && inhibitors.is_empty() {
         return BmaUpdateFunction::mk_constant(0);
     }
-    BmaUpdateFunction::mk_arithmetic(
-        ArithOp::Minus,
-        &average(&activators),
-        &average(&inhibitors),
-    )
+    BmaUpdateFunction::mk_arithmetic(ArithOp::Minus, &average(&activators), &average(&inhibitors))
 }
 
 /// What the iterative analysis of one formula found: the variables it mentions (sorted), how
@@ -934,10 +934,7 @@ fn analyze_formula(
     ranges: &HashMap<u32, (u32, u32)>,
     names: &HashMap<u32, VariableName>,
 ) -> FormulaInfo {
-    let mut stack: Vec<AnalysisFrame<'_>> = vec![AnalysisFrame::Visit {
-        function,
-        depth: 1,
-    }];
+    let mut stack: Vec<AnalysisFrame<'_>> = vec![AnalysisFrame::Visit { function, depth: 1 }];
     // The operand stack: the `(>= 1/2, <= 1/2)` pair of every completed subtree, or `None` for a
     // subtree the fragment does not cover.
     let mut operands: Vec<Option<(Condition, Condition)>> = Vec::new();
@@ -973,7 +970,7 @@ fn analyze_formula(
                                         } else {
                                             Condition::False
                                         },
-                                        if low <= 0 {
+                                        if low == 0 {
                                             Condition::True
                                         } else {
                                             Condition::False
@@ -985,7 +982,7 @@ fn analyze_formula(
                                         Condition::comparison(
                                             name.clone(),
                                             ComparisonOperator::GreaterOrEqual,
-                                            Level::new((width + 1) / 2),
+                                            Level::new(width.div_ceil(2)),
                                         ),
                                         Condition::comparison(
                                             name.clone(),
@@ -1097,8 +1094,9 @@ fn analyze_formula(
                 }
             }
             AnalysisFrame::Combine { kind, count } => {
-                let taken: Vec<Option<(Condition, Condition)>> =
-                    operands.drain(operands.len().saturating_sub(count)..).collect();
+                let taken: Vec<Option<(Condition, Condition)>> = operands
+                    .drain(operands.len().saturating_sub(count)..)
+                    .collect();
                 let complete = taken.len() == count && taken.iter().all(Option::is_some);
                 if !complete {
                     operands.push(None);
@@ -1114,14 +1112,14 @@ fn analyze_formula(
                             values.iter().map(|(selects, _)| selects.clone()).collect();
                         let at_most: Vec<Condition> =
                             values.iter().map(|(_, at_most)| at_most.clone()).collect();
-                        (Condition::and(selects), Condition::or(at_most))
+                        (collapse(selects, true), collapse(at_most, false))
                     }
                     CombineKind::Max => {
                         let selects: Vec<Condition> =
                             values.iter().map(|(selects, _)| selects.clone()).collect();
                         let at_most: Vec<Condition> =
                             values.iter().map(|(_, at_most)| at_most.clone()).collect();
-                        (Condition::or(selects), Condition::and(at_most))
+                        (collapse(selects, false), collapse(at_most, true))
                     }
                     CombineKind::SubtractFromOne => {
                         let (selects, at_most) = values
@@ -1143,13 +1141,33 @@ fn analyze_formula(
     references.sort_unstable();
     references.dedup();
     let root = operands.pop();
-    debug_assert!(operands.is_empty(), "the analysis leaves one value per formula");
+    debug_assert!(
+        operands.is_empty(),
+        "the analysis leaves one value per formula"
+    );
     let symbolic = if symbolic { root.flatten() } else { None };
     FormulaInfo {
         references,
         depth,
         unknown_ids,
         symbolic,
+    }
+}
+
+/// The conjunction (`is_and`) or the disjunction of `conditions`, without the repetition a
+/// formula like `max(var(0), var(0))` would otherwise write: when every operand is the same
+/// condition, the combination is that condition.
+fn collapse(conditions: Vec<Condition>, is_and: bool) -> Condition {
+    if conditions.len() > 1 && conditions.iter().all(|other| other == &conditions[0]) {
+        return conditions
+            .into_iter()
+            .next()
+            .expect("the list has one element");
+    }
+    if is_and {
+        Condition::and(conditions)
+    } else {
+        Condition::or(conditions)
     }
 }
 
@@ -1169,9 +1187,7 @@ fn evaluate_table(
     let spans: Vec<usize> = sources
         .iter()
         .map(|source| {
-            usize::try_from(source.range.1 - source.range.0)
-                .expect("a BMA range fits a usize")
-                + 1
+            usize::try_from(source.range.1 - source.range.0).expect("a BMA range fits a usize") + 1
         })
         .collect();
     let mut index = vec![0usize; spans.len()];
@@ -1357,9 +1373,8 @@ pub fn from_logical(
                 "formula-too-deep",
                 Some(name.clone()),
                 format!(
-                    "the formula of the variable nests {nesting} groups, above the {} the BMA \
-                     format's parser reads",
-                    MAX_FORMULA_NESTING_DEPTH
+                    "the formula of the variable nests {nesting} groups, above the \
+                     {MAX_FORMULA_NESTING_DEPTH} the BMA format's parser reads"
                 ),
             ));
             continue;
@@ -1370,9 +1385,7 @@ pub fn from_logical(
                 errors.push(entry(
                     "formula-not-expressible",
                     Some(name.clone()),
-                    format!(
-                        "the formula the conversion wrote does not read back: {error}"
-                    ),
+                    format!("the formula the conversion wrote does not read back: {error}"),
                 ));
                 continue;
             }
@@ -1559,7 +1572,10 @@ fn max_paren_nesting(formula: &str) -> usize {
 enum EmitFrame {
     Condition(Condition),
     /// Combine the `count` operands on the operand stack with `min` or `max`.
-    Combine { name: &'static str, count: usize },
+    Combine {
+        name: &'static str,
+        count: usize,
+    },
     /// `1 - operand`.
     SubtractFromOne,
 }
@@ -1588,13 +1604,7 @@ fn condition_indicator(
                     level,
                 } => {
                     match comparison_indicator(
-                        variable,
-                        operator,
-                        level,
-                        ids,
-                        model,
-                        target_max,
-                        errors,
+                        variable, operator, level, ids, model, target_max, errors,
                     ) {
                         Ok(formula) => operands.push(formula),
                         Err(error) => {

@@ -105,12 +105,7 @@ fn a_function_table_over_the_limit_is_an_error_naming_its_size() {
             boolean(1, "a", "0"),
             boolean(2, "b", "0"),
             boolean(3, "c", "0"),
-            BmaVariable::new(
-                4,
-                "y",
-                (0, 1),
-                Some(arithmetic_formula().clone()),
-            ),
+            BmaVariable::new(4, "y", (0, 1), Some(arithmetic_formula().clone())),
         ],
         Vec::new(),
     );
@@ -160,7 +155,10 @@ fn raising_the_limit_lets_the_same_table_be_read() {
     assert_eq!(terms[0].level(), Level::new(1));
     // The condition is the disjunction of the seven rows that select level 1.
     let Condition::Or(rows) = &terms[0].condition() else {
-        panic!("the condition is the disjunction of the rows: {:?}", terms[0].condition());
+        panic!(
+            "the condition is the disjunction of the rows: {:?}",
+            terms[0].condition()
+        );
     };
     assert_eq!(rows.len(), 7);
     assert_eq!(conversion.report().entries().len(), 0);
@@ -340,6 +338,48 @@ fn a_range_that_does_not_start_at_zero_is_shifted_and_reported() {
 }
 
 #[test]
+fn the_node_by_node_route_reads_a_regulator_whose_range_does_not_start_at_zero() {
+    // The target `y` is Boolean and the formula is in the fragment, so the reading is node by
+    // node — and the regulator `x` holds 2, 3, 4. The normalization maps the range 2..4 into
+    // 0..1, so `x >= 3` in the levels of the format is `x >= 1` in the levels of the common
+    // model, and the condition of the term is the comparison of the shifted level.
+    let model = model(
+        vec![
+            BmaVariable::new(0, "x", (2, 4), None),
+            BmaVariable::new(
+                1,
+                "y",
+                (0, 1),
+                Some(
+                    BmaUpdateFunction::try_from("max(var(0), var(0))").expect("the fixture parses"),
+                ),
+            ),
+        ],
+        Vec::new(),
+    );
+    let conversion = bma::to_logical(&model).expect("the model is read");
+    let y = conversion.value().find_variable(&name("y")).unwrap();
+    let terms = y.update_function().terms().expect("y has a function");
+    assert_eq!(terms.len(), 1);
+    assert_eq!(terms[0].level(), Level::new(1));
+    // `max(x, x)` selects 1 exactly when the normalized `x` is at least 1/2 — the shifted level
+    // 1 of `x`, its middle.
+    assert!(matches!(
+        &terms[0].condition(),
+        Condition::Comparison { variable, operator: ComparisonOperator::GreaterOrEqual, level }
+            if variable.as_str() == "x" && *level == Level::new(1)
+    ));
+    let shifted: Vec<&_> = conversion
+        .report()
+        .entries()
+        .iter()
+        .filter(|entry| entry.code() == "range-shifted")
+        .collect();
+    assert_eq!(shifted.len(), 1);
+    assert_eq!(shifted[0].variable(), Some(&name("x")));
+}
+
+#[test]
 fn a_multivalued_variable_reports_the_one_level_at_a_time_behaviour() {
     let model = model(
         vec![
@@ -399,7 +439,11 @@ fn empty_and_repeated_names_are_rewritten_injectively_and_reported() {
     sorted.sort();
     let mut distinct: Vec<&String> = sorted.iter().collect();
     distinct.dedup();
-    assert_eq!(distinct.len(), names.len(), "the names are distinct: {names:?}");
+    assert_eq!(
+        distinct.len(),
+        names.len(),
+        "the names are distinct: {names:?}"
+    );
     assert!(names.contains(&"a".to_string()));
     assert!(names.iter().any(|n| n == "a_2"));
 
@@ -419,14 +463,15 @@ fn empty_and_repeated_names_are_rewritten_injectively_and_reported() {
 
 #[test]
 fn a_constant_variable_is_reported_and_held_at_level_zero() {
-    let model = model(
-        vec![BmaVariable::new(0, "k", (3, 3), None)],
-        Vec::new(),
-    );
+    let model = model(vec![BmaVariable::new(0, "k", (3, 3), None)], Vec::new());
     let conversion = bma::to_logical(&model).expect("the constant is read");
     let k = conversion.value().find_variable(&name("k")).unwrap();
     assert_eq!(k.max_level(), Level::new(0));
-    assert!(k.update_function().terms().is_some_and(|terms| terms.is_empty()));
+    assert!(
+        k.update_function()
+            .terms()
+            .is_some_and(|terms| terms.is_empty())
+    );
     let entries: Vec<&_> = conversion
         .report()
         .entries()
@@ -488,9 +533,18 @@ fn relationships_become_regulations_and_an_unknown_type_keeps_an_unknown_sign() 
     let conversion = bma::to_logical(&model).expect("the relationships are read");
     let regulations = conversion.value().regulations();
     assert_eq!(regulations.len(), 3);
-    assert_eq!(regulations[0].sign(), biodivine_lib_io_logical::Sign::Positive);
-    assert_eq!(regulations[1].sign(), biodivine_lib_io_logical::Sign::Negative);
-    assert_eq!(regulations[2].sign(), biodivine_lib_io_logical::Sign::Unknown);
+    assert_eq!(
+        regulations[0].sign(),
+        biodivine_lib_io_logical::Sign::Positive
+    );
+    assert_eq!(
+        regulations[1].sign(),
+        biodivine_lib_io_logical::Sign::Negative
+    );
+    assert_eq!(
+        regulations[2].sign(),
+        biodivine_lib_io_logical::Sign::Unknown
+    );
     let entries: Vec<&_> = conversion
         .report()
         .entries()
@@ -514,9 +568,10 @@ fn boolean_model() -> LogicalModel {
     model.add_variable(b_variable).unwrap();
     model.add_variable(Variable::new(c.clone())).unwrap();
     model
-        .add_regulation(biodivine_lib_io_logical::Regulation::new(a, b.clone()).with_sign(
-            biodivine_lib_io_logical::Sign::Positive,
-        ))
+        .add_regulation(
+            biodivine_lib_io_logical::Regulation::new(a, b.clone())
+                .with_sign(biodivine_lib_io_logical::Sign::Positive),
+        )
         .unwrap();
     model
         .set_update_function(
@@ -565,15 +620,25 @@ fn a_boolean_model_writes_and_reads_back_with_equal_functions() {
         .filter(|entry| entry.code() == "input-as-identity")
         .collect();
     assert_eq!(inputs.len(), 2);
-    assert!(inputs.iter().any(|entry| entry.variable() == Some(&name("a"))));
-    assert!(inputs.iter().any(|entry| entry.variable() == Some(&name("c"))));
+    assert!(
+        inputs
+            .iter()
+            .any(|entry| entry.variable() == Some(&name("a")))
+    );
+    assert!(
+        inputs
+            .iter()
+            .any(|entry| entry.variable() == Some(&name("c")))
+    );
 
     // The formula of `b` is arithmetic, and it reads back as the function the model states.
-    let json = conversion.value().to_json_string().expect("the model writes as JSON");
+    let json = conversion
+        .value()
+        .to_json_string()
+        .expect("the model writes as JSON");
     let read_back = BmaModel::from_json_string(&json).expect("the JSON reads");
     let reread = bma::to_logical(&read_back).expect("the written model reads");
-    let difference =
-        functions_equal(&model, reread.value()).expect("the models are comparable");
+    let difference = functions_equal(&model, reread.value()).expect("the models are comparable");
     assert!(
         difference.is_none(),
         "the round trip differs at `{}`",
@@ -613,7 +678,10 @@ fn a_multivalued_model_writes_and_reads_back_with_equal_functions() {
                     ),
                     Term::new(
                         Level::new(2),
-                        Condition::and(vec![ge(a.clone()), Condition::Not(Box::new(ge(b.clone())))]),
+                        Condition::and(vec![
+                            ge(a.clone()),
+                            Condition::Not(Box::new(ge(b.clone()))),
+                        ]),
                     ),
                     Term::new(Level::new(1), ge(c.clone())),
                 ],
@@ -635,7 +703,10 @@ fn a_multivalued_model_writes_and_reads_back_with_equal_functions() {
     assert_eq!(one_level.len(), 1);
     assert_eq!(one_level[0].variable(), Some(&y));
 
-    let json = conversion.value().to_json_string().expect("the model writes as JSON");
+    let json = conversion
+        .value()
+        .to_json_string()
+        .expect("the model writes as JSON");
     let read_back = BmaModel::from_json_string(&json).expect("the JSON reads");
     let reread = bma::to_logical(&read_back).expect("the written model reads");
     let difference = functions_equal(&model, reread.value()).expect("the models are comparable");
@@ -666,9 +737,13 @@ fn a_shifted_range_is_written_from_zero() {
             },
         )
         .unwrap();
-    let conversion = bma::from_logical(&model, &ConversionOptions::default())
-        .expect("the model is written");
-    let written = conversion.value().network.find_variable(0).expect("the variable");
+    let conversion =
+        bma::from_logical(&model, &ConversionOptions::default()).expect("the model is written");
+    let written = conversion
+        .value()
+        .network
+        .find_variable(0)
+        .expect("the variable");
     assert_eq!(written.range, (0, 2));
 }
 
@@ -699,15 +774,23 @@ fn a_call_of_an_uninterpreted_function_is_refused() {
         .set_update_function(
             &b,
             UpdateFunction::Specified {
-                terms: vec![Term::new(Level::new(1), Condition::call("f", vec![
-                    Condition::comparison(a, ComparisonOperator::GreaterOrEqual, Level::new(1)),
-                ]))],
+                terms: vec![Term::new(
+                    Level::new(1),
+                    Condition::call(
+                        "f",
+                        vec![Condition::comparison(
+                            a,
+                            ComparisonOperator::GreaterOrEqual,
+                            Level::new(1),
+                        )],
+                    ),
+                )],
                 default_level: Level::new(0),
             },
         )
         .unwrap();
-    let error = bma::from_logical(&model, &ConversionOptions::default())
-        .expect_err("the call is refused");
+    let error =
+        bma::from_logical(&model, &ConversionOptions::default()).expect_err("the call is refused");
     assert_eq!(error.entries()[0].code(), "call-not-expressible");
 }
 
@@ -760,8 +843,8 @@ fn a_condition_above_the_maximum_level_is_refused() {
             },
         )
         .unwrap();
-    let error = bma::from_logical(&model, &ConversionOptions::default())
-        .expect_err("the level is refused");
+    let error =
+        bma::from_logical(&model, &ConversionOptions::default()).expect_err("the level is refused");
     assert_eq!(error.entries()[0].code(), "level-out-of-range");
 }
 
@@ -803,27 +886,24 @@ fn an_invalid_formula_is_an_error_naming_the_variable() {
             id: 0,
             name: "y".to_string(),
             range: (0, 1),
-            formula: Some(Err(biodivine_lib_io_bma::update_function::InvalidBmaExpression {
-                expression: "var(0 +".to_string(),
-                position: 6,
-                message: "an unbalanced group".to_string(),
-            })),
+            formula: Some(Err(
+                biodivine_lib_io_bma::update_function::InvalidBmaExpression {
+                    expression: "var(0 +".to_string(),
+                    position: 6,
+                    message: "an unbalanced group".to_string(),
+                },
+            )),
         }],
         Vec::new(),
     );
     let error = bma::to_logical(&model).expect_err("the invalid formula is refused");
     assert_eq!(error.entries()[0].code(), "invalid-formula");
-    assert!(error.entries()[0]
-        .message()
-        .contains("unbalanced group"));
+    assert!(error.entries()[0].message().contains("unbalanced group"));
 }
 
 #[test]
 fn a_formula_naming_an_unknown_variable_is_an_error() {
-    let model = model(
-        vec![boolean(0, "y", "var(7)")],
-        Vec::new(),
-    );
+    let model = model(vec![boolean(0, "y", "var(7)")], Vec::new());
     let error = bma::to_logical(&model).expect_err("the unknown reference is refused");
     assert_eq!(error.entries()[0].code(), "unknown-variable");
 }
@@ -837,10 +917,7 @@ fn a_duplicate_variable_id_is_an_error() {
 
 #[test]
 fn an_inverted_range_is_an_error() {
-    let model = model(
-        vec![BmaVariable::new(0, "y", (3, 1), None)],
-        Vec::new(),
-    );
+    let model = model(vec![BmaVariable::new(0, "y", (3, 1), None)], Vec::new());
     let error = bma::to_logical(&model).expect_err("the inverted range is refused");
     assert_eq!(error.entries()[0].code(), "invalid-range");
 }
@@ -894,11 +971,7 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
         .map(|k| {
             Term::new(
                 Level::new(k),
-                Condition::comparison(
-                    x.clone(),
-                    ComparisonOperator::GreaterOrEqual,
-                    Level::new(k),
-                ),
+                Condition::comparison(x.clone(), ComparisonOperator::GreaterOrEqual, Level::new(k)),
             )
         })
         .collect();
@@ -917,16 +990,23 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
             UpdateFunction::Specified {
                 terms: vec![Term::new(
                     Level::new(1),
-                    Condition::comparison(x.clone(), ComparisonOperator::GreaterOrEqual, Level::new(2)),
+                    Condition::comparison(
+                        x.clone(),
+                        ComparisonOperator::GreaterOrEqual,
+                        Level::new(2),
+                    ),
                 )],
                 default_level: Level::new(0),
             },
         )
         .unwrap();
 
-    let conversion = bma::from_logical(&model, &ConversionOptions::default())
-        .expect("the model is written");
-    let json = conversion.value().to_json_string().expect("the JSON writes");
+    let conversion =
+        bma::from_logical(&model, &ConversionOptions::default()).expect("the model is written");
+    let json = conversion
+        .value()
+        .to_json_string()
+        .expect("the JSON writes");
     let read_back = BmaModel::from_json_string(&json).expect("the JSON reads");
 
     // The written formula, evaluated through the network's own entry point in every state of
@@ -950,7 +1030,10 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
     let reread = bma::to_logical(&read_back).expect("the written model reads");
     let difference =
         functions_equal_unary(&model, reread.value()).expect("the models are comparable");
-    assert!(difference.is_none(), "the indicator differs: {difference:?}");
+    assert!(
+        difference.is_none(),
+        "the indicator differs: {difference:?}"
+    );
 }
 
 // --- the model-level report entries ---------------------------------------------------------------
@@ -959,7 +1042,9 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
 fn the_layout_metadata_and_name_of_a_read_model_are_reported() {
     let mut model = model(vec![boolean(0, "a", "0")], Vec::new());
     model.network.name = "the name".to_string();
-    model.metadata.insert("biocheck_version".to_string(), "1.0".to_string());
+    model
+        .metadata
+        .insert("biocheck_version".to_string(), "1.0".to_string());
     let conversion = bma::to_logical(&model).expect("the model is read");
     let codes: Vec<&str> = conversion
         .report()

@@ -290,8 +290,9 @@ mod rdf;
 pub use crate::annotations::{Annotation, Annotations, Person};
 pub use crate::condition::{ComparisonOperator, Condition};
 
-// One public module per Boolean text format, each with exactly the pair `to_logical` and
-// `from_logical` (the section-5.1 shape). They exist only when the format feature is on.
+// One public module per file format, each with the pair `to_logical` and `from_logical` (the
+// section-5.1 shape); the BMA module adds `to_logical_with`, whose options raise the limit on the
+// function-table evaluation. They exist only when the format feature is on.
 #[cfg(feature = "aeon")]
 pub mod aeon;
 #[cfg(feature = "bma")]

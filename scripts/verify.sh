@@ -141,7 +141,7 @@ run env GINSIM_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features ginsi
 # silently become a surface that compiles to nothing) and run the acceptance test against the
 # reference implementation. That suite reads every `.bnd` and `.cfg` file of the MaBoSS reference
 # repository and asserts that each one parses and round trips, or is one of the files it lists
-# with its exact reason (the two copies of `p53_Mdm2.bnd` that are not valid UTF-8, the four
+# with its exact reason (the two copies of `p53_Mdm2.bnd` that are not valid UTF-8, the five
 # error fixtures the reference itself refuses, the three configuration files of the population
 # models). A self-skipped acceptance test is not a passed test, so this gate runs it with
 # `MABOSS_REQUIRE=1`, which turns the skip into a failure, and it requires the tree: it reads
@@ -166,6 +166,25 @@ run cargo test -p biodivine-lib-io-logical --features maboss --release --test ma
 run env MABOSS_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-logical --features maboss --release --test maboss_reference -- --nocapture
 run env MABOSS_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features maboss --release --test maboss_corpus -- --nocapture
 
+# BMA: the converter behind the `bma` feature of `biodivine-lib-io-logical`, and its corpus
+# acceptance test. The feature is off by default, so the test gates above compile the suites to
+# zero tests; these run them. The corpus suite self-skips with a printed message when
+# `BIODIVINE_CORPUS` is unset, and `BMA_REQUIRE=1` turns the skip into a failure, so the gate
+# proves execution; it needs the corpus (run `BIODIVINE_CORPUS=... make verify`). In release: the
+# 285 models are read, their function tables evaluated within the converter's limits and compared
+# as BDDs with their `.aeon` versions, and the deepest formula of the corpus nests ten thousand
+# groups, which the run handles on a large-stack thread. `--nocapture` so the counts are in the
+# log.
+run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bma --all-targets -- -D warnings
+run cargo test -p biodivine-lib-io-logical --features bma --release --test bma_convert
+run cargo test -p biodivine-lib-io-logical --features bma --release --doc
+run env BMA_REQUIRE=1 cargo test -p biodivine-lib-io-logical --features bma,aeon --release --test bma_corpus -- --nocapture
+# The `param-bn` feature of the BMA crate stays out of the graph of this crate: the path
+# dependency carries `default-features = false`, and these two assertions hold it — the `bma`
+# feature on its own and the default build both show no `param-bn` node.
+run bash -c '! cargo tree -p biodivine-lib-io-logical --features bma | grep -q param-bn'
+run bash -c '! cargo tree -p biodivine-lib-io-logical | grep -q param-bn'
+
 # --- minimum supported Rust version (a real build) ----------------------------------------------
 if rustc "+$MSRV" --version >/dev/null 2>&1; then
     run cargo "+$MSRV" check --workspace --all-targets
@@ -181,6 +200,10 @@ if rustc "+$MSRV" --version >/dev/null 2>&1; then
     # The MaBoSS crate builds on 1.95.0: it has no dependencies beyond the shared expression
     # layer, and its expression parser is a loop over explicit stacks on every toolchain.
     run cargo "+$MSRV" check -p biodivine-lib-io-maboss --all-targets
+    # The BMA crate is a path dependency outside this workspace and an optional one at that, so
+    # no gate here can select its features directly; the `--all-features` run above builds it
+    # through the `bma` feature of `biodivine-lib-io-logical`, which uses it with its default
+    # features off — the configuration that keeps `biodivine-lib-param-bn` out of the graph.
 else
     printf '\n!!! toolchain %s is not installed: cannot verify the declared MSRV\n' "$MSRV"
     failures=$((failures + 1))
