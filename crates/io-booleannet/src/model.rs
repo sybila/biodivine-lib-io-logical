@@ -643,7 +643,8 @@ mod set_rule_tests {
         );
         let written = model.to_string();
         let lines: Vec<&str> = written.lines().collect();
-        assert!(lines[0].starts_with("A* = not B"), "{written}");
+        // The rank prints as its label before the rule: `3: A* = not B`.
+        assert!(lines[0].starts_with("3: A* = not B"), "{written}");
         let again = BooleannetModel::parse(&written)
             .expect("valid")
             .into_value();
