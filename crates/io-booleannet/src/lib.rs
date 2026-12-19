@@ -125,11 +125,13 @@
 //!
 //! The lexer, parser, printer and model are private; only the items below are public.
 
+mod dialect;
 mod lexer;
 mod model;
 mod parser;
 mod printer;
 
+pub use crate::dialect::dialect;
 pub use crate::model::{BooleannetModel, InitialValue, ModelError, Rule, VariableName};
 
 // Re-export the shared diagnostics types so that a user of this crate does not need to depend

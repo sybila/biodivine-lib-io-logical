@@ -101,6 +101,7 @@ mod model;
 mod parser;
 mod printer;
 
+pub use crate::dialect::dialect;
 pub use crate::model::{BnetModel, ModelError, Rule, VariableName};
 
 // Re-export the shared diagnostics types so that a user of this crate does not need to depend

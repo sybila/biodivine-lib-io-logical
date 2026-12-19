@@ -24,6 +24,25 @@ use biodivine_lib_io_core::{Expression, Parsed};
 pub struct VariableName(String);
 
 impl VariableName {
+    /// A name, validated against the grammar of the format: the letters, the digits, `_`, `+`
+    /// and `-`, with a letter, `_`, `+` or `-` first, and none of the reserved words.
+    ///
+    /// This is the validating constructor of the type; [`FromStr`](std::str::FromStr) does the
+    /// same, so that `"a".parse::<VariableName>()` and
+    /// [`VariableName::new`] are interchangeable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::InvalidVariableName`] when the text does not follow the grammar.
+    pub fn new(name: &str) -> Result<Self, ModelError> {
+        if !is_valid_name(name) {
+            return Err(ModelError::InvalidVariableName {
+                name: name.to_owned(),
+            });
+        }
+        Ok(Self(name.to_owned()))
+    }
+
     /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -47,10 +66,7 @@ impl FromStr for VariableName {
     /// Parses a name and checks it against the grammar of the format, so that a model built by
     /// hand prints text that parses back to the same model.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if !is_valid_name(s) {
-            return Err(ModelError::InvalidVariableName { name: s.to_owned() });
-        }
-        Ok(Self(s.to_owned()))
+        Self::new(s)
     }
 }
 

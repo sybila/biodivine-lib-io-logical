@@ -10,7 +10,7 @@ use biodivine_lib_io_core::{
     Diagnostic, Expression, ParseError, Parsed, Severity, Span, TextInput, parse_expression,
 };
 
-use crate::dialect::bnet_dialect;
+use crate::dialect::dialect;
 use crate::model::{BnetModel, Element, Header, Rule, VariableName};
 
 /// Parses a `.bnet` file. See [`BnetModel::parse`].
@@ -246,7 +246,7 @@ fn parse_rule_line(
         }
     };
 
-    let dialect = bnet_dialect();
+    let dialect = dialect();
     let function = match parse_expression(&dialect, function_trimmed) {
         Ok(parsed) => parsed.into_value(),
         Err(error) => {
@@ -277,7 +277,7 @@ fn parse_rule_line(
     }
 
     elements.push(Element::Rule(Rule::new(
-        VariableName::from(target_text),
+        VariableName::new_unchecked(target_text.to_owned()),
         function,
         probability.map(str::to_owned),
     )));

@@ -580,7 +580,13 @@ pub fn from_logical(
         let (expression, build_errors) = build_condition(&condition, &mut builder);
         errors.extend(build_errors);
 
-        let target = bnet::VariableName::from(name.as_str());
+        let target = match bnet::VariableName::new(name.as_str()) {
+            Ok(target) => target,
+            Err(error) => {
+                errors.push(ReportEntry::new("invalid-name", None, error.to_string()));
+                continue;
+            }
+        };
         if let Err(error) = output.add_rule(target, expression, None) {
             errors.push(ReportEntry::new("invalid-name", None, error.to_string()));
         }

@@ -108,6 +108,7 @@ mod model;
 mod parser;
 mod printer;
 
+pub use crate::dialect::dialect;
 pub use crate::model::{
     AeonModel, Annotation, ModelError, Regulation, Sign, UpdateFunction, VariableName,
 };

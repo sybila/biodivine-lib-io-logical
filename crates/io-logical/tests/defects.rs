@@ -172,7 +172,7 @@ fn test_d10_unreferenced_input_survives_bnet_and_booleannet() {
         .into_value();
     assert!(
         again
-            .rules_for(&biodivine_lib_io_bnet::VariableName::from("a"))
+            .rules_for(&biodivine_lib_io_bnet::VariableName::new("a").expect("valid"))
             .count()
             == 1,
         "the unreferenced input must be written to .bnet"

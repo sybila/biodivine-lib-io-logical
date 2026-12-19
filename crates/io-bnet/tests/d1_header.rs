@@ -31,7 +31,10 @@ fn test_d1_header_is_recognized_with_any_spacing_and_case() {
         // The old readers turned `targets , factors` into the rule `targets := factors`; the
         // model must not contain a rule with the target `targets` …
         assert!(
-            model.rules_for(&"targets".into()).next().is_none(),
+            model
+                .rules_for(&"targets".parse().unwrap())
+                .next()
+                .is_none(),
             "header {header:?} became a rule"
         );
         // … and the printed file starts with a header again.

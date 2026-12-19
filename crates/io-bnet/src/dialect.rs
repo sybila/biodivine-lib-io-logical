@@ -26,7 +26,7 @@ use biodivine_lib_io_core::{
 /// all iterative, so even the deepest expression costs memory proportional to the file and
 /// never the stack. Inputs deeper than the limit still receive the `nesting-too-deep`
 /// diagnostic.
-pub(crate) fn bnet_dialect() -> Dialect {
+pub fn dialect() -> Dialect {
     Dialect::builder()
         .with_operator(Operator::binary("|", 1, Associativity::Left))
         .with_operator(Operator::binary("&", 2, Associativity::Left))
@@ -45,7 +45,7 @@ pub(crate) fn bnet_dialect() -> Dialect {
         .expect("the .bnet dialect is valid by construction")
 }
 
-/// How deep an expression may nest; see [`bnet_dialect`].
+/// How deep an expression may nest; see [`dialect`].
 pub(crate) const NESTING_LIMIT: usize = 1_000_000;
 
 #[cfg(test)]
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn operators_have_the_grammar_s_precedence() {
-        let dialect = bnet_dialect();
+        let dialect = dialect();
         // `!` binds tightest, then `&`, then `|`.
         let tree = parse_expression(&dialect, "!a | b & c").expect("valid");
         assert_eq!(dialect.print_expression(tree.value()), "!a | b & c");
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn implication_binds_loosest() {
-        let dialect = bnet_dialect();
+        let dialect = dialect();
         let tree = parse_expression(&dialect, "a => b & c").expect("valid");
         assert_eq!(dialect.print_expression(tree.value()), "a => b & c");
         let tree = parse_expression(&dialect, "a & b => c").expect("valid");

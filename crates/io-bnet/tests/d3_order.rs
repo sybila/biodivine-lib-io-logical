@@ -25,7 +25,7 @@ fn test_d3_rules_and_variables_keep_the_file_order() {
 #[test]
 fn test_d3_a_repeated_target_keeps_both_rules_in_order() {
     let model = parse("targets, factors\nA, B\nA, C\nB, A\n");
-    let rules: Vec<_> = model.rules_for(&"A".into()).collect();
+    let rules: Vec<_> = model.rules_for(&"A".parse().unwrap()).collect();
     assert_eq!(rules.len(), 2);
     // The two functions differ, and the order of the rules is the order of the file.
     let text = model.to_string();

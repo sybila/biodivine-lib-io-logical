@@ -49,7 +49,7 @@ pub(crate) fn is_constant_text(text: &str) -> bool {
 /// operators print with one parenthesis per term, and the whole pipeline (parse, print, compare,
 /// clone, drop) is iterative, so the limit only keeps the work proportional to the input.
 /// Inputs deeper than the limit still receive the `nesting-too-deep` diagnostic.
-pub(crate) fn aeon_dialect() -> Dialect {
+pub fn dialect() -> Dialect {
     Dialect::builder()
         .with_operator(Operator::binary("<=>", 1, Associativity::Right))
         .with_operator(Operator::binary("=>", 2, Associativity::Right))
@@ -65,7 +65,7 @@ pub(crate) fn aeon_dialect() -> Dialect {
         .expect("the .aeon dialect is valid by construction")
 }
 
-/// How deep an expression may nest; see [`aeon_dialect`].
+/// How deep an expression may nest; see [`dialect`].
 pub(crate) const NESTING_LIMIT: usize = 1_000_000;
 
 #[cfg(test)]
@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn every_binary_operator_is_right_associative_in_the_dialect_data() {
-        let dialect = aeon_dialect();
+        let dialect = dialect();
         for symbol in ["<=>", "=>", "|", "&", "^"] {
             let operator = dialect
                 .find_operator(symbol)
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn precedence_follows_the_reference_implementation() {
-        let dialect = aeon_dialect();
+        let dialect = dialect();
         // Trap S1 in .aeon: `^` binds tighter than `&`, so `a & b ^ c` is `a & (b ^ c)`. The
         // minimal-parentheses printing of that tree is the bare text; the tree itself is the
         // check.
@@ -126,14 +126,14 @@ mod tests {
 
     #[test]
     fn names_cover_braces_and_non_ascii_letters() {
-        let dialect = aeon_dialect();
+        let dialect = dialect();
         let tree = parse_expression(&dialect, "a{1} & β").expect("valid");
         assert_eq!(dialect.print_expression(tree.value()), "a{1} & β");
     }
 
     #[test]
     fn digits_are_names_not_numbers() {
-        let dialect = aeon_dialect();
+        let dialect = dialect();
         // `123` is one identifier, never a numeric literal.
         let tree = parse_expression(&dialect, "123").expect("valid");
         assert!(matches!(

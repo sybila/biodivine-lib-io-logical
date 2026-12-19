@@ -5,13 +5,13 @@ use std::sync::OnceLock;
 
 use biodivine_lib_io_core::Dialect;
 
-use crate::dialect::aeon_dialect;
+use crate::dialect::dialect as format_dialect;
 use crate::model::{AeonModel, Element};
 
 /// The dialect, built once: building it validates the operator data, which is fixed.
 fn dialect() -> &'static Dialect {
     static DIALECT: OnceLock<Dialect> = OnceLock::new();
-    DIALECT.get_or_init(aeon_dialect)
+    DIALECT.get_or_init(|| format_dialect().clone())
 }
 
 /// Prints an expression in the `.aeon` dialect, with the smallest number of parentheses that

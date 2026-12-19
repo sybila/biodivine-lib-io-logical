@@ -24,7 +24,7 @@ use biodivine_lib_io_core::{
     parse_expression,
 };
 
-use crate::dialect::{aeon_dialect, is_constant_text};
+use crate::dialect::{dialect, is_constant_text};
 use crate::model::{
     AeonModel, Annotation, Element, ModelError, Regulation, Sign, UpdateFunction, VariableName,
 };
@@ -38,7 +38,7 @@ const STRUCTURAL: &[char] = &['-', '>', '|', '?', '(', ')', ',', ':', '$'];
 pub(crate) fn parse(input: &str) -> Result<Parsed<AeonModel>, ParseError> {
     let input = TextInput::new(input);
     let text = input.text();
-    let dialect = aeon_dialect();
+    let dialect = dialect();
     let mut state = ParseState::default();
 
     let mut offset = 0;

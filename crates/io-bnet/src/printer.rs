@@ -5,13 +5,13 @@ use std::sync::OnceLock;
 
 use biodivine_lib_io_core::Dialect;
 
-use crate::dialect::bnet_dialect;
+use crate::dialect::dialect as format_dialect;
 use crate::model::{BnetModel, Element};
 
 /// The dialect, built once: building it validates the operator data, which is fixed.
 fn dialect() -> &'static Dialect {
     static DIALECT: OnceLock<Dialect> = OnceLock::new();
-    DIALECT.get_or_init(bnet_dialect)
+    DIALECT.get_or_init(|| format_dialect().clone())
 }
 
 impl fmt::Display for BnetModel {

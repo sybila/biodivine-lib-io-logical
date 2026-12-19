@@ -7,24 +7,58 @@ use biodivine_lib_io_core::{Expression, Parsed};
 
 /// The name of a variable — a *gene*, in the `.bnet` format's own words.
 ///
-/// The name is kept exactly as the file writes it; the format does not constrain it beyond
-/// being non-empty text on one line, and it is the converter's job (not the parser's) to check
-/// whether a target format can express it.
+/// The name is kept exactly as the file writes it; the format constrains it to non-empty text on
+/// one line that is not split by a comma and carries no surrounding whitespace (the parser
+/// trims each field, so a name with surrounding whitespace would not survive a print/parse
+/// round trip). [`VariableName::new`] (and with it [`FromStr`]) enforces exactly that, so a
+/// model built by hand prints text that parses back to the same model; it is the converter's job
+/// (not this type's) to check whether a target format can express the name.
 ///
 /// ```
 /// use biodivine_lib_io_bnet::VariableName;
 ///
-/// let name: VariableName = "Gene1".parse().expect("any text is a name");
+/// let name = VariableName::new("Gene1").expect("a valid name");
 /// assert_eq!(name.as_str(), "Gene1");
+///
+/// // The comma splits the line into two targets, so this name cannot round-trip:
+/// assert!(VariableName::new("a,b").is_err());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VariableName(String);
 
 impl VariableName {
+    /// A name, validated against the grammar of the format: non-empty, free of commas and line
+    /// breaks, and without leading or trailing whitespace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::InvalidVariableName`] when the text does not round-trip.
+    pub fn new(name: &str) -> Result<Self, ModelError> {
+        if !is_valid_name(name) {
+            return Err(ModelError::InvalidVariableName {
+                name: name.to_owned(),
+            });
+        }
+        Ok(Self(name.to_owned()))
+    }
+
     /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// A name without validation, for the parser (which splits fields and trims them before the
+    /// name is built) and other crate-internal paths that have already checked.
+    pub(crate) fn new_unchecked(name: String) -> Self {
+        Self(name)
+    }
+}
+
+/// Whether `name` follows the target-field grammar of a `.bnet` file: the parser splits each
+/// line at the commas and trims each field, so a name that is empty, contains a comma or a line
+/// break, or carries surrounding whitespace does not survive a print/parse round trip.
+fn is_valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains([',', '\n', '\r']) && name.trim() == name
 }
 
 impl fmt::Display for VariableName {
@@ -33,23 +67,11 @@ impl fmt::Display for VariableName {
     }
 }
 
-impl From<&str> for VariableName {
-    fn from(value: &str) -> Self {
-        Self(value.to_owned())
-    }
-}
-
-impl From<String> for VariableName {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
 impl FromStr for VariableName {
-    type Err = std::convert::Infallible;
+    type Err = ModelError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(Self(s.to_owned()))
+        Self::new(s)
     }
 }
 
@@ -228,6 +250,15 @@ impl BnetModel {
         self.rules().filter(move |rule| &rule.target == target)
     }
 
+    /// The rule that updates `target`, if there is one.
+    ///
+    /// A valid `.bnet` file has at most one rule per target; when the file repeats a target (a
+    /// probabilistic network), this returns the first rule in file order, and
+    /// [`BnetModel::rules_for`] returns them all.
+    pub fn find_rule(&self, target: &VariableName) -> Option<&Rule> {
+        self.rules().find(move |rule| &rule.target == target)
+    }
+
     /// The comments of the model, in file order, each as the text after its `#`.
     pub fn comments(&self) -> impl Iterator<Item = &str> {
         self.elements.iter().filter_map(|element| match element {
@@ -367,6 +398,12 @@ pub enum ModelError {
     },
     /// A comment cannot contain a line break.
     NewlineInComment,
+    /// A variable name must be non-empty text on one line, without commas and without leading
+    /// or trailing whitespace, so that it survives the print/parse round trip.
+    InvalidVariableName {
+        /// The text that was passed.
+        name: String,
+    },
 }
 
 impl fmt::Display for ModelError {
@@ -383,6 +420,13 @@ impl fmt::Display for ModelError {
             }
             ModelError::NewlineInComment => {
                 write!(f, "a comment cannot contain a line break")
+            }
+            ModelError::InvalidVariableName { name } => {
+                write!(
+                    f,
+                    "the variable name {name:?} is not a valid .bnet name: it must be non-empty, \
+                     free of commas and line breaks, and without surrounding whitespace"
+                )
             }
         }
     }
@@ -404,23 +448,27 @@ mod tests {
         let mut model = BnetModel::new();
         assert!(
             model
-                .add_rule("a".into(), identifier("b"), Some(1.5))
+                .add_rule("a".parse().unwrap(), identifier("b"), Some(1.5))
                 .is_err()
         );
         assert!(
             model
-                .add_rule("a".into(), identifier("b"), Some(f64::NAN))
+                .add_rule("a".parse().unwrap(), identifier("b"), Some(f64::NAN))
                 .is_err()
         );
         assert!(
             model
-                .add_rule("a".into(), identifier("b"), Some(-0.1))
+                .add_rule("a".parse().unwrap(), identifier("b"), Some(-0.1))
                 .is_err()
         );
-        assert!(model.add_rule("a".into(), identifier("b"), None).is_ok());
         assert!(
             model
-                .add_rule("a".into(), identifier("b"), Some(0.5))
+                .add_rule("a".parse().unwrap(), identifier("b"), None)
+                .is_ok()
+        );
+        assert!(
+            model
+                .add_rule("a".parse().unwrap(), identifier("b"), Some(0.5))
                 .is_ok()
         );
         assert_eq!(model.rules().count(), 2);
@@ -429,7 +477,9 @@ mod tests {
     #[test]
     fn remove_reports_out_of_range() {
         let mut model = BnetModel::new();
-        model.add_rule("a".into(), identifier("b"), None).unwrap();
+        model
+            .add_rule("a".parse().unwrap(), identifier("b"), None)
+            .unwrap();
         let error = model.remove_rule(1).unwrap_err();
         assert_eq!(error, ModelError::IndexOutOfRange { index: 1, len: 1 });
         let error = model.remove_comment(0).unwrap_err();
@@ -441,5 +491,70 @@ mod tests {
         let mut model = BnetModel::new();
         assert_eq!(model.add_comment("a\nb"), Err(ModelError::NewlineInComment));
         assert!(model.add_comment("a b").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    //! AR-3: a `VariableName` cannot be built unvalidated, so every model that can be built by
+    //! hand prints text that parses back to the same model.
+
+    use super::*;
+    use biodivine_lib_io_core::Span;
+
+    #[test]
+    fn invalid_names_are_rejected() {
+        for name in ["", "a,b", " a", "a ", "a\nb", "a\r\nb"] {
+            assert!(
+                VariableName::new(name).is_err(),
+                "{name:?} must not be a valid name"
+            );
+            assert!(name.parse::<VariableName>().is_err());
+        }
+        for name in ["a", "Gene1", "a b", "β", "a{1}", "a-b"] {
+            assert!(
+                VariableName::new(name).is_ok(),
+                "{name:?} must be a valid name"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hand_built_model_round_trips() {
+        let mut model = BnetModel::new();
+        let target = VariableName::new("a").expect("valid");
+        model
+            .add_rule(target, Expression::identifier("b", Span::new(0, 1)), None)
+            .expect("valid");
+        let written = model.to_string();
+        let again = BnetModel::parse(&written).expect("valid").into_value();
+        assert_eq!(again, model);
+    }
+
+    #[test]
+    fn find_rule_returns_the_first_rule() {
+        let mut model = BnetModel::new();
+        model
+            .add_rule(
+                "a".parse().unwrap(),
+                Expression::identifier("b", Span::new(0, 1)),
+                Some(0.5),
+            )
+            .unwrap();
+        model
+            .add_rule(
+                "a".parse().unwrap(),
+                Expression::identifier("c", Span::new(0, 1)),
+                Some(0.5),
+            )
+            .unwrap();
+        let target: VariableName = "a".parse().unwrap();
+        assert_eq!(model.rules_for(&target).count(), 2);
+        let found = model.find_rule(&target).expect("found");
+        assert_eq!(
+            found.function(),
+            &Expression::identifier("b", Span::new(0, 1))
+        );
+        assert!(model.find_rule(&"z".parse().unwrap()).is_none());
     }
 }
