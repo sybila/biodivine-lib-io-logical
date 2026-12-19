@@ -354,6 +354,14 @@ impl SpeciesSheet {
         &self.entries
     }
 
+    /// The species at position `index`, mutably.
+    ///
+    /// This is the way to edit one species of an existing model: the species keeps its place in
+    /// the sheet, and the `set_*` methods of [`Species`] change it in place.
+    pub fn entry_mut(&mut self, index: usize) -> Option<&mut Species> {
+        self.entries.get_mut(index)
+    }
+
     /// The number of species.
     pub fn len(&self) -> usize {
         self.entries.len()

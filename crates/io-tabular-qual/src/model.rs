@@ -11,8 +11,6 @@ use crate::error::{ModelError, ReadError};
 use crate::sheets::{
     common, ignored_sheet, interactions_sheet, model_sheet, species_sheet, transitions_sheet,
 };
-#[cfg(feature = "xlsx")]
-use crate::xlsx::WorkbookError;
 
 /// A TabularQual model: the sheets it holds, in the order they were read.
 ///
@@ -84,6 +82,9 @@ use crate::xlsx::WorkbookError;
 /// - `invalid-bundle` — the text form is not a sequence of sections;
 /// - `invalid-sheet-name` — a sheet name the format cannot write;
 /// - `invalid-file-name` — a part name [`TabularQualModel::read_parts`] cannot use;
+/// - `too-many-rows`, `part-too-large`, `too-many-sheets`, `worksheet-too-large` — the input
+///   crosses a limit of [`ReadOptions`] (rows of one sheet, bytes of one CSV part, number of
+///   sheets, cells of one worksheet); the limits are generous and raisable;
 /// - `unknown-species` — a rule, a target or an interaction names something that is not a
 ///   species of the Species sheet;
 /// - `invalid-operator`, `invalid-comparison`, `invalid-literal`, `function-call`,
@@ -246,7 +247,7 @@ impl TabularQualModel {
                 }
             })
             .collect();
-        build(parts, Some(&input))
+        build(parts, Some(&input), &crate::options::ReadOptions::new())
     }
 
     /// Reads a model from `(file name, CSV text)` pairs, without touching the file system.
@@ -256,6 +257,18 @@ impl TabularQualModel {
     /// of the sheets in the model. The diagnostics point into the text of each file.
     pub fn read_parts(
         parts: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Parsed<Self>, ParseError> {
+        Self::read_parts_with(parts, &crate::options::ReadOptions::new())
+    }
+
+    /// Reads a model from `(file name, CSV text)` pairs, with the resource limits of `options`.
+    ///
+    /// See [`TabularQualModel::read_parts`]; the limits of [`ReadOptions`] bound the size of the
+    /// input a reading accepts, and a part that crosses one is reported
+    /// (`too-many-rows`, `part-too-large`, `too-many-sheets`).
+    pub fn read_parts_with(
+        parts: impl IntoIterator<Item = (String, String)>,
+        options: &crate::options::ReadOptions,
     ) -> Result<Parsed<Self>, ParseError> {
         let mut parsed = Vec::new();
         for (file_name, content) in parts {
@@ -278,7 +291,7 @@ impl TabularQualModel {
             });
         }
         // The positions of `read_parts` point into each file on its own.
-        build(parsed, None)
+        build(parsed, None, options)
     }
 
     /// Reads the CSV files of a directory.
@@ -288,6 +301,16 @@ impl TabularQualModel {
     /// reference implementation and is not part of the model. This function touches the file
     /// system, as its name says.
     pub fn read_path(path: impl AsRef<Path>) -> Result<Parsed<Self>, ReadError> {
+        Self::read_path_with(path, &crate::options::ReadOptions::new())
+    }
+
+    /// Reads the CSV files of a directory, with the resource limits of `options`.
+    ///
+    /// See [`TabularQualModel::read_path`].
+    pub fn read_path_with(
+        path: impl AsRef<Path>,
+        options: &crate::options::ReadOptions,
+    ) -> Result<Parsed<Self>, ReadError> {
         let path = path.as_ref();
         let mut entries = Vec::new();
         for entry in std::fs::read_dir(path)? {
@@ -304,7 +327,7 @@ impl TabularQualModel {
             let content = std::fs::read_to_string(&file_path)?;
             parts.push((file_name, content));
         }
-        Ok(Self::read_parts(parts)?)
+        Ok(Self::read_parts_with(parts, options)?)
     }
 
     /// The sheets of the model as `(file name, CSV text)` pairs, the file-system form of the
@@ -320,7 +343,7 @@ impl TabularQualModel {
     ///
     /// The files carry no prefix: `Species.csv`, `Transitions.csv`, and one file per ignored
     /// sheet. [`TabularQualModel::read_path`] reads them back.
-    pub fn write_path(&self, path: impl AsRef<Path>) -> Result<(), std::io::Error> {
+    pub fn write_path(&self, path: impl AsRef<Path>) -> Result<(), crate::error::WriteError> {
         let path = path.as_ref();
         std::fs::create_dir_all(path)?;
         for (file_name, content) in self.write_parts() {
@@ -357,7 +380,20 @@ impl TabularQualModel {
     /// ```
     #[cfg(feature = "xlsx")]
     pub fn read_workbook_bytes(bytes: &[u8]) -> Result<Parsed<Self>, ParseError> {
-        crate::xlsx::read_workbook(bytes)
+        Self::read_workbook_bytes_with(bytes, &crate::options::ReadOptions::new())
+    }
+
+    /// Reads a model from an XLSX workbook, with the resource limits of `options` (the `xlsx`
+    /// feature).
+    ///
+    /// See [`TabularQualModel::read_workbook_bytes`]; the limits bound the number of worksheets
+    /// (`too-many-sheets`) and the cells of one worksheet (`worksheet-too-large`).
+    #[cfg(feature = "xlsx")]
+    pub fn read_workbook_bytes_with(
+        bytes: &[u8],
+        options: &crate::options::ReadOptions,
+    ) -> Result<Parsed<Self>, ParseError> {
+        crate::xlsx::read_workbook(bytes, options)
     }
 
     /// Reads a model from the XLSX workbook at `path` (the `xlsx` feature).
@@ -377,7 +413,10 @@ impl TabularQualModel {
     /// they are the one content the round trip normalises away (the crate documentation says
     /// which cell encodings are canonical).
     #[cfg(feature = "xlsx")]
-    pub fn write_workbook(&self, writer: impl std::io::Write + Send) -> Result<(), WorkbookError> {
+    pub fn write_workbook(
+        &self,
+        writer: impl std::io::Write + Send,
+    ) -> Result<(), crate::error::WriteError> {
         crate::xlsx::write_workbook(self, writer)
     }
 
@@ -385,7 +424,10 @@ impl TabularQualModel {
     ///
     /// This function touches the file system, as its name says; it does not create directories.
     #[cfg(feature = "xlsx")]
-    pub fn write_workbook_path(&self, path: impl AsRef<Path>) -> Result<(), WorkbookError> {
+    pub fn write_workbook_path(
+        &self,
+        path: impl AsRef<Path>,
+    ) -> Result<(), crate::error::WriteError> {
         let file = std::fs::File::create(path.as_ref())?;
         self.write_workbook(std::io::BufWriter::new(file))
     }
@@ -422,26 +464,51 @@ impl TabularQualModel {
             .and_then(Sheet::as_interactions)
     }
 
+    /// The sheet with this name, mutably.
+    pub fn find_sheet_mut(&mut self, name: &str) -> Option<&mut Sheet> {
+        self.sheets.iter_mut().find(|sheet| sheet.name() == name)
+    }
+
+    /// The Species sheet, mutably, when the model holds one.
+    ///
+    /// This is the edit side of the read accessors: the entries of the sheet change in place
+    /// through [`SpeciesSheet::entry_mut`], without removing and re-adding the sheet.
+    pub fn species_sheet_mut(&mut self) -> Option<&mut species_sheet::SpeciesSheet> {
+        self.find_sheet_mut("Species")
+            .and_then(Sheet::as_species_mut)
+    }
+
+    /// The Transitions sheet, mutably, when the model holds one.
+    ///
+    /// This is the edit side of the read accessors: the rules of the sheet change in place
+    /// through [`TransitionsSheet::entry_mut`], without removing and re-adding the sheet.
+    pub fn transitions_sheet_mut(&mut self) -> Option<&mut transitions_sheet::TransitionsSheet> {
+        self.find_sheet_mut("Transitions")
+            .and_then(Sheet::as_transitions_mut)
+    }
+
     /// The species that no transition updates: their levels are fixed, which is what the format
     /// means by a constant species. (A species with the `Constant` column set is an additional
     /// marking, kept in [`species_sheet::Species::constant`].)
-    pub fn constants(&self) -> Vec<&species_sheet::Species> {
-        let Some(species) = self.species_sheet() else {
-            return Vec::new();
-        };
-        let Some(transitions) = self.transitions_sheet() else {
-            return species.entries().iter().collect();
-        };
-        species
-            .entries()
-            .iter()
-            .filter(|entry| {
-                !transitions.entries().iter().any(|transition| {
-                    let (_, name) = species_sheet::unquote(transition.target());
-                    Some(name) == entry.id.as_deref() || Some(name) == entry.name.as_deref()
+    pub fn constants(&self) -> impl Iterator<Item = &species_sheet::Species> {
+        let targets: Vec<&str> = self
+            .transitions_sheet()
+            .map(|transitions| {
+                transitions
+                    .entries()
+                    .iter()
+                    .map(|transition| species_sheet::unquote(transition.target()).1)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.species_sheet()
+            .into_iter()
+            .flat_map(|species| species.entries())
+            .filter(move |entry| {
+                !targets.iter().any(|name| {
+                    Some(*name) == entry.id.as_deref() || Some(*name) == entry.name.as_deref()
                 })
             })
-            .collect()
     }
 
     /// Adds a sheet; it fails when the model already holds a sheet with this name.
@@ -533,14 +600,16 @@ impl TabularQualModel {
 }
 
 impl Sheet {
-    fn as_species_mut(&mut self) -> Option<&mut species_sheet::SpeciesSheet> {
+    /// The Species sheet, mutably, when this is one.
+    pub fn as_species_mut(&mut self) -> Option<&mut species_sheet::SpeciesSheet> {
         match self {
             Sheet::Species(sheet) => Some(sheet),
             _ => None,
         }
     }
 
-    fn as_transitions_mut(&mut self) -> Option<&mut transitions_sheet::TransitionsSheet> {
+    /// The Transitions sheet, mutably, when this is one.
+    pub fn as_transitions_mut(&mut self) -> Option<&mut transitions_sheet::TransitionsSheet> {
         match self {
             Sheet::Transitions(sheet) => Some(sheet),
             _ => None,
@@ -602,9 +671,63 @@ impl SheetName {
 pub(crate) fn build(
     parts: Vec<Part>,
     position_source: Option<&TextInput>,
+    limits: &crate::options::ReadOptions,
 ) -> Result<Parsed<TabularQualModel>, ParseError> {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut warnings: Vec<Diagnostic> = Vec::new();
+
+    // The resource limits (see `ReadOptions`): a reading refuses input whose size is out of
+    // proportion to what the format holds, and reports every part that crosses a limit.
+    if parts.len() > limits.max_sheets() {
+        diagnostics.push(Diagnostic::new(
+            "too-many-sheets",
+            Severity::Error,
+            Span::new(0, 0),
+            biodivine_lib_io_core::Position::new(1, 1),
+            format!(
+                "the input holds {} sheets; the limit is {} (raise it with \
+                 `ReadOptions::with_max_sheets`)",
+                parts.len(),
+                limits.max_sheets()
+            ),
+        ));
+    }
+    for part in &parts {
+        let text = part.text.text();
+        if text.len() > limits.max_part_bytes() {
+            diagnostics.push(Diagnostic::new(
+                "part-too-large",
+                Severity::Error,
+                Span::new(0, 0),
+                position_of(part, position_source, 0),
+                format!(
+                    "the sheet `{}` holds {} bytes; the limit is {} (raise it with \
+                     `ReadOptions::with_max_part_bytes`)",
+                    part.file_name,
+                    text.len(),
+                    limits.max_part_bytes()
+                ),
+            ));
+        }
+        let rows = 1 + text.bytes().filter(|byte| *byte == b'\n').count();
+        if rows > limits.max_rows_per_sheet() {
+            diagnostics.push(Diagnostic::new(
+                "too-many-rows",
+                Severity::Error,
+                Span::new(0, 0),
+                position_of(part, position_source, 0),
+                format!(
+                    "the sheet `{}` holds {rows} rows; the limit is {} (raise it with \
+                     `ReadOptions::with_max_rows_per_sheet`)",
+                    part.file_name,
+                    limits.max_rows_per_sheet()
+                ),
+            ));
+        }
+    }
+    if !diagnostics.is_empty() {
+        return Err(ParseError::new(diagnostics).expect("the limits reported diagnostics"));
+    }
 
     // 1. Name the sheets: the four of the format, or ignored sheets.
     let mut named: Vec<(SheetName, Part)> = Vec::with_capacity(parts.len());

@@ -332,6 +332,14 @@ impl TransitionsSheet {
         &self.entries
     }
 
+    /// The rule at position `index`, mutably.
+    ///
+    /// This is the way to edit one rule of an existing model: the rule keeps its place in the
+    /// sheet, and [`Transition::set_rule`] and its siblings change it in place.
+    pub fn entry_mut(&mut self, index: usize) -> Option<&mut Transition> {
+        self.entries.get_mut(index)
+    }
+
     /// The number of rules.
     pub fn len(&self) -> usize {
         self.entries.len()

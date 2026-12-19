@@ -144,7 +144,7 @@
 //! there as well. Every code is stable, unique in this crate, and comes with the position of the
 //! cell or line it holds. Reading a workbook adds the codes `invalid-workbook` (the bytes are not
 //! an XLSX workbook) and `invalid-worksheet` (a worksheet cannot be read); writing one reports
-//! its problems as the `WorkbookError` type, not as diagnostics.
+//! its problems as the `WriteError` type, not as diagnostics.
 //!
 //! The parser, the printer and the internal sheets are private; only the items below are public.
 
@@ -152,6 +152,7 @@ mod dialect;
 mod error;
 mod level;
 mod model;
+mod options;
 mod rule;
 mod sheets;
 mod vocabulary;
@@ -185,17 +186,18 @@ pub use crate::dialect::dialect;
 pub fn print_rule(expression: &biodivine_lib_io_core::Expression) -> String {
     rule::print_expression(expression)
 }
-pub use crate::error::{ModelError, ReadError};
+#[allow(deprecated)]
+pub use crate::error::WorkbookError;
+pub use crate::error::{ModelError, ReadError, WriteError};
 pub use crate::level::Level;
 pub use crate::model::{Sheet, TabularQualModel};
+pub use crate::options::ReadOptions;
 pub use crate::sheets::ignored_sheet::IgnoredSheet;
 pub use crate::sheets::interactions_sheet::{Interaction, InteractionsSheet};
 pub use crate::sheets::model_sheet::{ModelField, ModelSheet};
 pub use crate::sheets::species_sheet::{Annotation, Species, SpeciesSheet};
 pub use crate::sheets::transitions_sheet::{Term, Transition, TransitionsSheet, UpdateFunction};
 pub use crate::vocabulary::{Sign, SpeciesType, UnknownVocabularyValue};
-#[cfg(feature = "xlsx")]
-pub use crate::xlsx::WorkbookError;
 
 // Re-export the shared diagnostics types so that a user of this crate does not need to depend
 // on the core crate directly to handle a failed parse.

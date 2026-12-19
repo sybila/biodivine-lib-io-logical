@@ -40,7 +40,6 @@ fn constants_are_species_without_transitions() {
     let model = common::fixture("constants");
     let constants: Vec<&str> = model
         .constants()
-        .iter()
         .map(|species| species.id().expect("an id"))
         .collect();
     // E and F have no transition; D does.

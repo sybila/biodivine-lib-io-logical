@@ -82,3 +82,47 @@ pub enum ReadError {
     #[error(transparent)]
     Parse(#[from] ParseError),
 }
+
+/// The errors of writing a model: the CSV files of the file-system form and the XLSX workbook.
+///
+/// One vocabulary for both writers: the workbook writer adds the two variants that only an XLSX
+/// workbook can hit (the `xlsx` feature gives them their reasons; without the feature only the
+/// file-system form exists and only [`WriteError::Io`] can occur).
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum WriteError {
+    /// The file system, or the output, could not be written.
+    #[error("cannot write: {source}")]
+    Io {
+        /// The underlying I/O error.
+        #[from]
+        source: std::io::Error,
+    },
+    /// A sheet name that an XLSX workbook cannot hold: a spreadsheet application limits the name
+    /// to 31 characters and forbids the characters `: \ / ? * [ ]`, and a name may neither begin
+    /// nor end with an apostrophe.
+    #[error("the sheet name `{name}` is not a name an XLSX workbook can hold")]
+    InvalidSheetName {
+        /// The name that a workbook cannot hold.
+        name: String,
+    },
+    /// A sheet holds a row that a workbook cannot address.
+    #[error("the sheet `{name}` has a row that is too wide for a workbook")]
+    SheetTooWide {
+        /// The sheet that is too wide.
+        name: String,
+    },
+    /// The workbook writer refused the model: the message is what the writer reported.
+    #[error("the workbook could not be written: {message}")]
+    Workbook {
+        /// What the writer reported.
+        message: String,
+    },
+}
+
+/// The writing errors of the crate under their old name.
+#[deprecated(
+    since = "0.1.0",
+    note = "WriteError covers the CSV and the XLSX writers with one vocabulary"
+)]
+pub type WorkbookError = WriteError;

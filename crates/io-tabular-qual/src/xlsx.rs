@@ -39,45 +39,11 @@ use calamine::{Data, Reader, Xlsx};
 use crate::csvutil::{read_csv, write_record};
 use crate::model::{Part, TabularQualModel, build};
 
-/// The errors of writing a model as a workbook.
-///
-/// Reading a workbook reports its problems as diagnostics ( [`ParseError`]); this type is for the
-/// writing side, where the model itself is valid and the workbook cannot hold it.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum WorkbookError {
-    /// A sheet name that an XLSX workbook cannot hold: a spreadsheet application limits the name
-    /// to 31 characters and forbids the characters `: \ / ? * [ ]`, and a name may neither begin
-    /// nor end with an apostrophe.
-    #[error("the sheet name `{name}` is not a name an XLSX workbook can hold")]
-    InvalidSheetName {
-        /// The name that a workbook cannot hold.
-        name: String,
-    },
-    /// A sheet holds a row that a workbook cannot address.
-    #[error("the sheet `{name}` has a row that is too wide for a workbook")]
-    SheetTooWide {
-        /// The sheet that is too wide.
-        name: String,
-    },
-    /// The workbook could not be written.
-    #[error("the workbook could not be written: {source}")]
-    Write {
-        /// The error of the writer.
-        #[from]
-        source: rust_xlsxwriter::XlsxError,
-    },
-    /// The workbook could not be written to the output.
-    #[error("the workbook could not be written: {source}")]
-    Io {
-        /// The underlying I/O error.
-        #[from]
-        source: std::io::Error,
-    },
-}
-
-/// Reads a model from the XLSX bytes of a workbook.
-pub(crate) fn read_workbook(bytes: &[u8]) -> Result<Parsed<TabularQualModel>, ParseError> {
+/// Reads a model from the XLSX bytes of a workbook, within the limits of `options`.
+pub(crate) fn read_workbook(
+    bytes: &[u8],
+    options: &crate::options::ReadOptions,
+) -> Result<Parsed<TabularQualModel>, ParseError> {
     let mut workbook = match Xlsx::new(std::io::Cursor::new(bytes)) {
         Ok(workbook) => workbook,
         Err(error) => {
@@ -92,9 +58,39 @@ pub(crate) fn read_workbook(bytes: &[u8]) -> Result<Parsed<TabularQualModel>, Pa
     };
     let mut parts = Vec::new();
     let mut diagnostics = Vec::new();
-    for name in workbook.sheet_names() {
+    let sheet_names = workbook.sheet_names();
+    if sheet_names.len() > options.max_sheets() {
+        diagnostics.push(Diagnostic::new(
+            "too-many-sheets",
+            Severity::Error,
+            biodivine_lib_io_core::Span::new(0, 0),
+            biodivine_lib_io_core::Position::new(1, 1),
+            format!(
+                "the workbook holds {} worksheets; the limit is {} (raise it with \
+                 `ReadOptions::with_max_sheets`)",
+                sheet_names.len(),
+                options.max_sheets()
+            ),
+        ));
+    }
+    for name in sheet_names {
         match workbook.worksheet_range(&name) {
             Ok(range) => {
+                if range.height() * range.width() > options.max_worksheet_cells() {
+                    diagnostics.push(Diagnostic::new(
+                        "worksheet-too-large",
+                        Severity::Error,
+                        biodivine_lib_io_core::Span::new(0, 0),
+                        biodivine_lib_io_core::Position::new(1, 1),
+                        format!(
+                            "the worksheet `{name}` holds {} cells; the limit is {} (raise it \
+                             with `ReadOptions::with_max_worksheet_cells`)",
+                            range.height() * range.width(),
+                            options.max_worksheet_cells()
+                        ),
+                    ));
+                    continue;
+                }
                 let text = sheet_to_csv(&range);
                 parts.push(Part {
                     file_name: name,
@@ -115,7 +111,7 @@ pub(crate) fn read_workbook(bytes: &[u8]) -> Result<Parsed<TabularQualModel>, Pa
         return Err(ParseError::new(diagnostics).expect("diagnostics are not empty"));
     }
     // The positions point into the CSV text of each worksheet on its own, like `read_parts`.
-    build(parts, None)
+    build(parts, None, options)
 }
 
 /// The CSV text of one worksheet: one record per row, the cells of the canonical encoding,
@@ -175,40 +171,52 @@ fn cell_text(value: &Data) -> String {
 pub(crate) fn write_workbook(
     model: &TabularQualModel,
     writer: impl Write + Send,
-) -> Result<(), WorkbookError> {
+) -> Result<(), crate::error::WriteError> {
     let mut workbook = rust_xlsxwriter::Workbook::new();
     for sheet in model.sheets() {
         let name = sheet.name();
         if !valid_sheet_name(name) {
-            return Err(WorkbookError::InvalidSheetName {
+            return Err(crate::error::WriteError::InvalidSheetName {
                 name: name.to_owned(),
             });
         }
         let worksheet = workbook.add_worksheet();
-        worksheet.set_name(name)?;
+        worksheet
+            .set_name(name)
+            .map_err(|error| crate::error::WriteError::Workbook {
+                message: error.to_string(),
+            })?;
         let text = sheet.write_sheet();
         let records = read_csv(&text).map_err(|error| {
             // The model wrote this text itself; a refusal here is a bug of the writer above.
-            WorkbookError::Write {
-                source: rust_xlsxwriter::XlsxError::ParameterError(format!(
-                    "the CSV text of the sheet `{name}` is not valid CSV: {error}"
-                )),
+            crate::error::WriteError::Workbook {
+                message: format!("the CSV text of the sheet `{name}` is not valid CSV: {error}"),
             }
         })?;
         for (row_index, record) in records.iter().enumerate() {
-            let row = u32::try_from(row_index).map_err(|_| WorkbookError::SheetTooWide {
-                name: name.to_owned(),
-            })?;
+            let row =
+                u32::try_from(row_index).map_err(|_| crate::error::WriteError::SheetTooWide {
+                    name: name.to_owned(),
+                })?;
             for (column_index, cell) in record.iter().enumerate() {
-                let column =
-                    u16::try_from(column_index).map_err(|_| WorkbookError::SheetTooWide {
+                let column = u16::try_from(column_index).map_err(|_| {
+                    crate::error::WriteError::SheetTooWide {
                         name: name.to_owned(),
-                    })?;
-                worksheet.write_string(row, column, cell)?;
+                    }
+                })?;
+                worksheet.write_string(row, column, cell).map_err(|error| {
+                    crate::error::WriteError::Workbook {
+                        message: error.to_string(),
+                    }
+                })?;
             }
         }
     }
-    workbook.save_to_writer(writer)?;
+    workbook
+        .save_to_writer(writer)
+        .map_err(|error| crate::error::WriteError::Workbook {
+            message: error.to_string(),
+        })?;
     Ok(())
 }
 
