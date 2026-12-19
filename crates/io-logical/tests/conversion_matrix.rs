@@ -151,12 +151,15 @@ use common::{functions_equal_agreed_unknowns, shared_level_bdds};
 /// that grows beyond it rather than comparing it slowly.
 const MAX_ENUMERATED_STATES: u64 = 1_000_000;
 
-/// The BMA import limit the matrix reads with. The export of a multi-valued model writes the
-/// indicator formulas of the `min`/`max` fragment the importer reads without enumerating, but
-/// the limit guards the evaluation route; the default (65,536 rows) would refuse a legitimate
-/// multi-valued table the cohort holds, so the matrix raises it. The raising is the documented
-/// use of [`bma::BmaImportOptions`].
-const BMA_TABLE_LIMIT: usize = 1 << 22;
+// The matrix reads BMA models with the import limit's DEFAULT, not a raised one. A raised
+// limit lets the reading of a large multi-valued function table succeed, but the conditions it
+// reads back grow with the table (one row conjunction per state), and every pair that continues
+// from such a model then writes and compares those conditions: measured on corpus model 152, a
+// single pair took 33 minutes under a raised limit. With the default limit a model whose table
+// exceeds it gives the specific error `function-table-too-large`, which the matrix asserts (the
+// prediction is `bma_table_bound`); the raisable limit itself is verified by the converter's
+// fixture tests and by the BMA library's comparison gate, which reads real multi-valued models
+// within a raised limit.
 
 // ---------------------------------------------------------------------------------------------
 // The formats and the pairs
@@ -374,9 +377,7 @@ fn round_trip(
                 .map_err(|error| RoundError::other("write", error.to_string()))?;
             let read = BmaModel::from_json_string(&text)
                 .map_err(|error| RoundError::other("read", error.to_string()))?;
-            let import_options =
-                bma::BmaImportOptions::new().with_table_size_limit(BMA_TABLE_LIMIT);
-            bma::to_logical_with(&read, &import_options)
+            bma::to_logical(&read)
                 .map(|conversion| conversion.into_value())
                 .map_err(|error| conversion_error(error.entries()))
         }
@@ -1228,7 +1229,13 @@ fn companion_config(bnd: &Path) -> Option<(String, String)> {
 /// - `.aeon` writes one regulation per ordered pair: a model that holds two regulations with the
 ///   same source and target — what a GINsim round trip produces for several edges between the
 ///   same nodes — is the error `duplicate-regulation`.
+/// - BMA reads with the import limit's default: a model whose multi-valued function table is
+///   larger than the limit is the error `function-table-too-large` (the prediction is
+///   [`bma_table_bound`]).
 fn expected_error(model: &LogicalModel, format: Format) -> Option<&'static str> {
+    if format == Format::Bma && bma_table_bound(model) {
+        return Some("function-table-too-large");
+    }
     if format == Format::MaBoSS && is_multivalued(model) {
         return Some("multi-level-variable");
     }
@@ -1246,6 +1253,40 @@ fn expected_error(model: &LogicalModel, format: Format) -> Option<&'static str> 
         }
     }
     None
+}
+
+/// True when the model holds a multi-valued variable whose update function mentions a set of
+/// variables whose joint state space exceeds the BMA import limit's default: the reading of such
+/// a formula enumerates the product of the ranges of the variables it mentions, and the error
+/// names the size and the limit. The prediction follows the converter: the formula the export
+/// writes mirrors the conditions of the function, so it mentions the same variables, and a
+/// Boolean variable's formula is in the fragment the importer reads without enumerating (the
+/// corpus evidence: all 285 Boolean models import within the default limit).
+fn bma_table_bound(model: &LogicalModel) -> bool {
+    for variable in model.variables() {
+        if variable.max_level().value() <= 1 {
+            continue;
+        }
+        let mut mentioned: BTreeMap<String, ()> = BTreeMap::new();
+        if let Some(terms) = variable.update_function().terms() {
+            for term in terms {
+                collect_condition_mentions(term.condition(), &mut mentioned);
+            }
+        }
+        let mut rows: u64 = 1;
+        for name in mentioned.keys() {
+            let span = model
+                .find_variable(&VariableName::new(name.clone()).expect("a name"))
+                .map(|variable| u64::from(variable.max_level().value()) + 1)
+                .unwrap_or(1);
+            rows = rows.saturating_mul(span);
+            let limit = u64::try_from(bma::DEFAULT_TABLE_SIZE_LIMIT).unwrap_or(u64::MAX);
+            if rows > limit {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// True when the model holds two regulations with the same source and target. A `.aeon` file
