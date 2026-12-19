@@ -61,6 +61,33 @@
 //! [`LogicalModel::rename_invalid_names`]: every invalid name gets a valid name that collides
 //! with nothing, and the whole old-to-new mapping comes back as data and as report entries.
 //!
+//! # The formats at a glance
+//!
+//! The eight formats this crate converts between, and what each of them holds. "—" marks
+//! something the format cannot express; the conversion that meets it reports or refuses it, as
+//! the module of the format documents.
+//!
+//! | | `.aeon` | `.bnet` | BooleanNet | TabularQual | GINsim | MaBoSS | SBML-qual | BMA |
+//! |---|---|---|---|---|---|---|---|---|
+//! | multi-valued variables | — | — | — | yes (`MaxLevel`) | yes (`maxvalue`) | — | yes (`maxLevel`) | yes (ranges) |
+//! | update function | one expression per variable | one expression per target | one rule per variable, with a rank | rows per target, by level, read in descending order | expression rules and/or parameter entries, merged level by level | the rates define the dynamics; `logic` is an alternative | transitions with a level and a rule, in document order | indicator formulas, one per variable |
+//! | overlapping terms | n/a | n/a | n/a | made disjoint on export | n/a | n/a | made disjoint on export | n/a |
+//! | initial states | — | — | yes (`True`/`False`/`Random`) | yes (`InitialLevel`) | yes (`initialState`) | yes (`.cfg` `istate`, groups) | yes (`initialLevel`) | — |
+//! | regulations | yes (sign, observable mark) | — | — | yes (Interactions sheet) | yes (edges, per-level effects) | — | yes (transition inputs, sign) | yes (relationships) |
+//! | annotations | `#!` path/value lines | — | — | Model sheet, species and interaction qualifiers | links and comments | RDF qualifiers, creators, dates | — | metadata (free key/value) |
+//! | layout | — | — | — | — | yes (both representations) | — | — | yes (positions) |
+//! | rates | — | — | — | — | — | yes | — | — |
+//! | comments | `#` lines | `#` lines | `#` lines | unknown content, kept | — | `//`, `/* */`, `#` | — | — |
+//! | constants | `true`, `false`, `0`, `1` | `0`, `1` | outside the grammar (warning) | constant levels | — | — | constant species | any formula, e.g. `1` |
+//! | inputs | no function | identity `x, x` | `x* = x` | species with no rows | `input` flag | node with no attributes | species with a `thresholdLevel` | identity formula |
+//!
+//! The Boolean formats (`.aeon`, `.bnet`, BooleanNet, MaBoSS) hold Boolean models only: a
+//! multi-valued model reaches them through the multi-valued-to-Boolean encoding under
+//! [`Dynamics::Allow`], which moves the model one level at a time (see
+//! [`LogicalModel::boolean_encoding`]). MaBoSS is the exception among the four: it never
+//! applies the encoding, and a multi-valued model is the error `multi-level-variable` under
+//! every option.
+//!
 //! # Deterministic order
 //!
 //! Variables and regulations keep the order of their source. No iteration order anywhere in
