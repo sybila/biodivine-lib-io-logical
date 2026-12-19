@@ -107,6 +107,9 @@
 //! - `duplicate-node` — the network declares the same node twice (an error; `to_logical`).
 //! - `unresolvable-parameter` — an assignment of the configuration does not denote a number
 //!   (an error; `to_logical`).
+//! - `derivation-failed` — a problem of the derivation outside the variants above: the error
+//!   type of the format crate is non-exhaustive, and a variant a later version adds is reported
+//!   under this code, with its message (an error; `to_logical`).
 //! - `rate-call-not-expressible` — a derived function calls `log` or `exp`, which the reference
 //!   implementation interprets; the common model holds only uninterpreted calls, and reading an
 //!   interpreted one as uninterpreted would change its meaning (an error; `to_logical`).
