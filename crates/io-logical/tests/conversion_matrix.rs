@@ -109,9 +109,11 @@
 //! test is not a passed test. The measurement knobs `CONVERSION_MATRIX_MODELS` (a
 //! comma-separated list of model ids, applied to every cohort) and `CONVERSION_MATRIX_COHORTS`
 //! (a comma-separated list of cohort names) exist for timing experiments and narrow the run; the
-//! default run uses every cohort in full. The models of a cohort run on a few worker threads —
-//! the models are independent and the run is heavy — and the outcomes are merged in the order of
-//! the models, so the printed tally is deterministic.
+//! default run uses every cohort in full. The cohorts run on their own threads and the models
+//! inside a cohort on a few worker threads — the models are independent and the run is heavy —
+//! and the outcomes are merged in the order of the models, so the printed tallies are
+//! deterministic. The run needs memory for the heaviest models of all four cohorts at once
+//! (tens of gigabytes on the corpus's own models).
 
 #![cfg(all(
     feature = "aeon",
@@ -1647,9 +1649,27 @@ fn run(corpus: PathBuf, reference: PathBuf) {
             .filter(|cohort| names.iter().any(|name| name == cohort.name))
             .collect(),
     };
+    // The cohorts run on their own threads: they are independent — no model belongs to two
+    // cohorts — and each is heavy enough that a sequential run is the sum of the four. The
+    // tallies are printed in the order of the cohorts after all of them finish, so the log is
+    // deterministic; the models inside a cohort run on their own worker threads.
+    let tallies: Vec<Tally> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for cohort in &cohorts {
+            let handle = std::thread::Builder::new()
+                .stack_size(1 << 26)
+                .spawn_scoped(scope, move || run_cohort(cohort))
+                .expect("spawn a cohort thread");
+            handles.push(handle);
+        }
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("a cohort thread panicked"))
+            .collect()
+    });
+
     let mut total_failed = 0;
-    for cohort in &cohorts {
-        let tally = run_cohort(cohort);
+    for (cohort, tally) in cohorts.iter().zip(tallies) {
         let (passed, asserted, failed) = print_tally(cohort.name, &tally);
         println!(
             "cohort `{}`: {} pairs-run over {} models ({} excluded above the term budget), \
