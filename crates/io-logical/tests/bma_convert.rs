@@ -184,6 +184,67 @@ fn a_table_of_a_thousand_regulators_is_refused_without_enumerating() {
     assert_eq!(error.entries()[0].code(), "function-table-too-large");
 }
 
+/// The operand bookkeeping of the formula analysis: every node replaces the values of its
+/// children on the operand stack with its own, so a formula of any shape — a binary operation, a
+/// multi-argument aggregation, a mix — leaves exactly one value, and the reading succeeds. A
+/// leak of one value per binary node was invisible in a release build (the root value is unused
+/// when the formula is outside the fragment) and tripped the invariant in a debug build; the
+/// test asserts the reading both succeeds and reads the function the formula states.
+#[test]
+fn a_formula_of_any_shape_is_read_to_the_function_it_states() {
+    // `+` is binary arithmetic outside the fragment and `avg` a multi-argument aggregation, so
+    // all three formulas go through the evaluation reading. With the ranges 0..=1 everywhere
+    // the normalization is the identity and the rounding clamps: `a` is `b or c`, `b` is
+    // `a or c` and `c` is `a or b` (an average of levels rounds up unless every value is 0).
+    let variables = vec![
+        boolean(1, "a", "var(2) + var(3)"),
+        boolean(2, "b", "avg(var(1), var(3), 1)"),
+        boolean(3, "c", "var(1) + var(2)"),
+    ];
+    let read = bma::to_logical(&model(variables, Vec::new()))
+        .expect("the reading succeeds for every formula shape")
+        .into_value();
+
+    let mut expected = LogicalModel::new();
+    let at_least_one = |other: &str| {
+        Condition::comparison(
+            name(other),
+            ComparisonOperator::GreaterOrEqual,
+            Level::new(1),
+        )
+    };
+    for (variable, condition) in [
+        (
+            "a",
+            Condition::or(vec![at_least_one("b"), at_least_one("c")]),
+        ),
+        (
+            "b",
+            Condition::or(vec![at_least_one("a"), at_least_one("c")]),
+        ),
+        (
+            "c",
+            Condition::or(vec![at_least_one("a"), at_least_one("b")]),
+        ),
+    ] {
+        let mut variable = Variable::new(name(variable));
+        variable
+            .set_update_function(UpdateFunction::Specified {
+                terms: vec![Term::new(Level::new(1), condition)],
+                default_level: Level::new(0),
+            })
+            .expect("the level fits the variable");
+        expected.add_variable(variable).expect("the name is new");
+    }
+
+    let difference = functions_equal(&read, &expected).expect("the models are comparable");
+    assert!(
+        difference.is_none(),
+        "the reading differs from the stated function at `{}`",
+        difference.unwrap_or_default()
+    );
+}
+
 // --- the two reading routes agree --------------------------------------------------------------
 
 #[test]

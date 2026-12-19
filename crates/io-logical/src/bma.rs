@@ -916,8 +916,10 @@ enum AnalysisFrame<'a> {
     /// Combine the `count` values on the operand stack: the `min` or `max` of an aggregation, or
     /// the swap `1 - e` does to the pair of conditions.
     Combine { kind: CombineKind, count: usize },
-    /// Drop the value on the operand stack: a node the fragment does not cover.
-    Discard,
+    /// Drop the values of a node's children from the operand stack and push the node's own
+    /// (non-symbolic) value in their place: a node the fragment does not cover. `count` is the
+    /// number of children, and so of values, the node replaces.
+    Discard { count: usize },
 }
 
 /// The combination an aggregation or a `1 - e` performs on the conditions of its operands.
@@ -1061,33 +1063,30 @@ fn analyze_formula(
                         // `floor`, `abs`, negation — is outside the fragment, which the
                         // evaluation reading covers. The children are still visited, for the
                         // references and the depth.
-                        stack.push(AnalysisFrame::Discard);
-                        match function.as_data() {
-                            BmaExpressionNodeData::Arithmetic(_, left, right) => {
-                                stack.push(AnalysisFrame::Visit {
-                                    function: right,
-                                    depth: node_depth + 1,
-                                });
-                                stack.push(AnalysisFrame::Visit {
-                                    function: left,
-                                    depth: node_depth + 1,
-                                });
-                            }
-                            BmaExpressionNodeData::Unary(_, child) => {
-                                stack.push(AnalysisFrame::Visit {
-                                    function: child,
-                                    depth: node_depth + 1,
-                                });
-                            }
+                        //
+                        // The node's own value replaces the values of its children on the
+                        // operand stack, so the discard frame knows the arity: a binary
+                        // operation leaves one value per child plus its own, and dropping only
+                        // one of them would leak a value per node (the final invariant — one
+                        // value per formula — caught it in a debug build; in a release build
+                        // the leak was invisible because `symbolic` is false for every formula
+                        // that holds such a node, and the root value is unused then).
+                        let children: Vec<&BmaUpdateFunction> = match function.as_data() {
+                            BmaExpressionNodeData::Arithmetic(_, left, right) => vec![right, left],
+                            BmaExpressionNodeData::Unary(_, child) => vec![child],
                             BmaExpressionNodeData::Aggregation(_, arguments) => {
-                                for argument in arguments.iter().rev() {
-                                    stack.push(AnalysisFrame::Visit {
-                                        function: argument,
-                                        depth: node_depth + 1,
-                                    });
-                                }
+                                arguments.iter().rev().collect()
                             }
-                            _ => {}
+                            _ => Vec::new(),
+                        };
+                        stack.push(AnalysisFrame::Discard {
+                            count: children.len(),
+                        });
+                        for child in children {
+                            stack.push(AnalysisFrame::Visit {
+                                function: child,
+                                depth: node_depth + 1,
+                            });
                         }
                         symbolic = false;
                     }
@@ -1131,8 +1130,10 @@ fn analyze_formula(
                 };
                 operands.push(Some(combined));
             }
-            AnalysisFrame::Discard => {
-                operands.pop();
+            AnalysisFrame::Discard { count } => {
+                for _ in 0..count {
+                    operands.pop();
+                }
                 operands.push(None);
             }
         }
