@@ -51,6 +51,11 @@
 //! - `renamed` — a name the format cannot express, rewritten injectively (report entry, from
 //!   [`LogicalModel::rename_invalid_names`](crate::LogicalModel::rename_invalid_names)).
 //! - `invalid-name` — a name the format cannot express, refused because renaming is off (error).
+//! - `duplicate-regulation` — the model holds two regulations with the same source and target,
+//!   which a `.aeon` file cannot write: one regulation line per ordered pair (error). A common
+//!   model can hold several regulations per pair — a GINsim round trip over a model with several
+//!   edges between the same nodes produces them — so the conversion refuses instead of dropping
+//!   one.
 
 use std::collections::HashSet;
 
@@ -608,7 +613,11 @@ pub fn from_logical(
             aeon::Regulation::unobservable(source, target, sign)
         };
         if let Err(error) = output.add_regulation(regulation) {
-            errors.push(ReportEntry::new("invalid-name", None, error.to_string()));
+            let code = match &error {
+                aeon::ModelError::DuplicateRegulation { .. } => "duplicate-regulation",
+                _ => "invalid-name",
+            };
+            errors.push(ReportEntry::new(code, None, error.to_string()));
         }
     }
 

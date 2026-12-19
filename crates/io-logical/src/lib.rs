@@ -117,6 +117,10 @@
 //!   regulation observable or not, with no third value.
 //! - `input-as-identity` *(entry)* — an input nothing else mentions, written with the identity
 //!   function because `.aeon` has no other place for it.
+//! - `duplicate-regulation` *(error)* — the model holds two regulations with the same source and
+//!   target; a `.aeon` file writes one regulation line per ordered pair, so the conversion
+//!   refuses rather than drops one. A GINsim round trip over a model with several edges between
+//!   the same nodes produces such a model.
 //!
 //! `.bnet` only:
 //!
