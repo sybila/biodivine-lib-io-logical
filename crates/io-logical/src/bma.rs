@@ -377,7 +377,9 @@ pub fn to_logical_with(
                 format!(
                     "the variable id {} has the range {}..={}, which does not start at or below \
                      where it ends",
-                    variable.id(), variable.range().0, variable.range().1
+                    variable.id(),
+                    variable.range().0,
+                    variable.range().1
                 ),
             ));
         }
@@ -476,7 +478,8 @@ pub fn to_logical_with(
                     format!(
                         "the relationship {} starts at the variable id {}, which the model does \
                          not define",
-                        relationship.id(), relationship.source()
+                        relationship.id(),
+                        relationship.source()
                     ),
                 ));
                 continue;
@@ -491,7 +494,8 @@ pub fn to_logical_with(
                     format!(
                         "the relationship {} ends at the variable id {}, which the model does \
                          not define",
-                        relationship.id(), relationship.target()
+                        relationship.id(),
+                        relationship.target()
                     ),
                 ));
                 continue;
@@ -833,7 +837,8 @@ fn import_update_function(
                 format!(
                     "the evaluation selected the level {output}, below the variable's range \
                      {}..={}",
-                    target.range().0, target.range().1
+                    target.range().0,
+                    target.range().1
                 ),
             ));
             return UpdateFunction::Unknown;
@@ -1192,7 +1197,8 @@ fn evaluate_table(
     let spans: Vec<usize> = sources
         .iter()
         .map(|source| {
-            usize::try_from(source.range().1 - source.range().0).expect("a BMA range fits a usize") + 1
+            usize::try_from(source.range().1 - source.range().0).expect("a BMA range fits a usize")
+                + 1
         })
         .collect();
     let mut index = vec![0usize; spans.len()];

@@ -508,6 +508,32 @@ impl AeonModel {
         Ok(())
     }
 
+    /// Sets the update function of a variable: when the target already has a function, it is
+    /// replaced **in place** — the function keeps its position in the file's list — and when it
+    /// has none, the function is appended as [`AeonModel::add_update_function`] would.
+    ///
+    /// This is the way to change the update function of an existing variable without the
+    /// remove-and-re-add dance that moves it to the end of the list.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`AeonModel::add_update_function`] (a name that is both a variable
+    /// and a called function, a function name used with two different numbers of arguments, or
+    /// a call of a constant name); replacing an existing function cannot fail.
+    pub fn set_update_function(&mut self, function: UpdateFunction) -> Result<(), ModelError> {
+        if let Some(position) = self
+            .elements
+            .iter()
+            .position(|element| {
+                matches!(element, Element::UpdateFunction(existing) if existing.target == function.target)
+            })
+        {
+            self.elements[position] = Element::UpdateFunction(function);
+            return Ok(());
+        }
+        self.add_update_function(function)
+    }
+
     /// Appends a comment with the given text (written after a `#`).
     ///
     /// # Errors
@@ -957,6 +983,62 @@ mod tests {
             model
                 .add_update_function(UpdateFunction::new(b, fine))
                 .is_ok()
+        );
+    }
+}
+
+#[cfg(test)]
+mod set_tests {
+    //! The edit idiom of the format: `set_update_function` replaces a function in place, so the
+    //! order of the file's list does not change under an edit (the remove-and-re-add dance did).
+    use super::*;
+    use biodivine_lib_io_core::{Expression, Span};
+
+    fn id(name: &str) -> Expression {
+        Expression::identifier(name, Span::new(0, name.len()))
+    }
+
+    #[test]
+    fn set_update_function_replaces_in_place() {
+        let mut model = AeonModel::parse("a -> b\n$a: c\n$b: a\n")
+            .expect("valid")
+            .into_value();
+        let target = VariableName::new("a").expect("valid");
+        model
+            .set_update_function(UpdateFunction::new(
+                target.clone(),
+                Expression::prefix("!", id("c")),
+            ))
+            .expect("replaces");
+        // The function of `a` is still the FIRST function of the file.
+        let written = model.to_string();
+        assert!(
+            written.lines().position(|l| l.starts_with("$a:")).unwrap()
+                < written.lines().position(|l| l.starts_with("$b:")).unwrap(),
+            "{written}"
+        );
+        assert_eq!(
+            model.find_update_function(&target).expect("a").function(),
+            &Expression::prefix("!", id("c"))
+        );
+        // A target without a function gets one appended.
+        model
+            .set_update_function(UpdateFunction::new(
+                VariableName::new("b2").expect("valid"),
+                id("a"),
+            ))
+            .expect("appends");
+        assert!(
+            model
+                .find_update_function(&VariableName::new("b2").expect("valid"))
+                .is_some()
+        );
+        // The written model parses back to itself.
+        assert_eq!(
+            AeonModel::parse(&model.to_string())
+                .expect("valid")
+                .into_value(),
+            model
         );
     }
 }

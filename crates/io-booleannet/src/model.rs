@@ -326,6 +326,24 @@ impl BooleannetModel {
             .push(Element::Rule(Rule::new(target, rank, function)));
     }
 
+    /// Sets the rule of a variable: when the target already has a rule, the **first** one is
+    /// replaced **in place** — it keeps its position in the file's list — and when it has none,
+    /// the rule is appended as [`BooleannetModel::add_rule`] would.
+    ///
+    /// This is the way to change the update function of an existing variable without the
+    /// remove-and-re-add dance that moves it to the end of the list.
+    ///
+    /// This never fails.
+    pub fn set_rule(&mut self, target: VariableName, function: Expression, rank: Option<u64>) {
+        if let Some(position) = self.elements.iter().position(
+            |element| matches!(element, Element::Rule(existing) if existing.target == target),
+        ) {
+            self.elements[position] = Element::Rule(Rule::new(target, rank, function));
+            return;
+        }
+        self.add_rule(target, function, rank);
+    }
+
     /// Appends an initial-value statement for one variable.
     ///
     /// This never fails; a chained statement (`A = B = True`) is read as several statements of
@@ -599,5 +617,45 @@ mod tests {
         model.remove_initial_value(0).unwrap();
         model.remove_initial_value(0).unwrap();
         assert!(model.elements.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod set_rule_tests {
+    //! The edit idiom of the format: `set_rule` replaces the first rule of a variable in place,
+    //! keeping its position (the remove-and-re-add dance moved it to the end).
+    use super::*;
+    use biodivine_lib_io_core::Span;
+
+    fn id(name: &str) -> Expression {
+        Expression::identifier(name, Span::new(0, name.len()))
+    }
+
+    #[test]
+    fn set_rule_replaces_in_place() {
+        let mut model = BooleannetModel::parse("A* = B\nB* = A\n")
+            .expect("valid")
+            .into_value();
+        model.set_rule(
+            "A".parse().unwrap(),
+            Expression::prefix("not", id("B")),
+            Some(3),
+        );
+        let written = model.to_string();
+        let lines: Vec<&str> = written.lines().collect();
+        assert!(lines[0].starts_with("A* = not B"), "{written}");
+        let again = BooleannetModel::parse(&written)
+            .expect("valid")
+            .into_value();
+        assert_eq!(again, model);
+        // A variable without a rule gets one appended.
+        model.set_rule("C".parse().unwrap(), id("A"), None);
+        assert!(
+            BooleannetModel::parse(&model.to_string())
+                .expect("valid")
+                .into_value()
+                .rules()
+                .any(|r| r.target().as_str() == "C")
+        );
     }
 }

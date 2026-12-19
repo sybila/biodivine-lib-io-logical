@@ -579,12 +579,7 @@ fn relationships_become_regulations_and_an_unknown_type_keeps_an_unknown_sign() 
         vec![
             BmaRelationship::new_activator(0, 0, 1),
             BmaRelationship::new_inhibitor(1, 1, 0),
-            BmaRelationship::new(
-                2,
-                0,
-                1,
-                RelationshipType::Unknown("Stimulus".to_string()),
-            ),
+            BmaRelationship::new(2, 0, 1, RelationshipType::Unknown("Stimulus".to_string())),
         ],
     );
     let conversion = bma::to_logical(&model).expect("the relationships are read");

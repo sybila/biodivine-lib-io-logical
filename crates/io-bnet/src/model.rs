@@ -291,6 +291,43 @@ impl BnetModel {
         Ok(())
     }
 
+    /// Sets the rule of a variable: when the target already has a rule, the **first** one is
+    /// replaced **in place** — it keeps its position in the file's list — and when it has none,
+    /// the rule is appended as [`BnetModel::add_rule`] would.
+    ///
+    /// This is the way to change the update function of an existing variable without the
+    /// remove-and-re-add dance that moves it to the end of the list. A repeated target (a
+    /// probabilistic network) keeps its other rules; the format reads the first one as the
+    /// function of the variable.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`BnetModel::add_rule`] (a probability outside `[0, 1]`); replacing
+    /// an existing rule cannot fail.
+    pub fn set_rule(
+        &mut self,
+        target: VariableName,
+        function: Expression,
+        probability: Option<f64>,
+    ) -> Result<(), ModelError> {
+        let text = match probability {
+            None => None,
+            Some(value) if value.is_finite() && (0.0..=1.0).contains(&value) => {
+                Some(value.to_string())
+            }
+            Some(value) => return Err(ModelError::ProbabilityOutOfRange { value }),
+        };
+        if let Some(position) = self.elements.iter().position(
+            |element| matches!(element, Element::Rule(existing) if existing.target == target),
+        ) {
+            self.elements[position] = Element::Rule(Rule::new(target, function, text));
+            return Ok(());
+        }
+        self.elements
+            .push(Element::Rule(Rule::new(target, function, text)));
+        Ok(())
+    }
+
     /// Appends a comment with the given text (written after a `#`).
     ///
     /// # Errors
@@ -556,5 +593,53 @@ mod name_tests {
             &Expression::identifier("b", Span::new(0, 1))
         );
         assert!(model.find_rule(&"z".parse().unwrap()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod set_rule_tests {
+    //! The edit idiom of the format: `set_rule` replaces the first rule of a target in place,
+    //! keeping its position (the remove-and-re-add dance moved it to the end).
+    use super::*;
+    use biodivine_lib_io_core::Span;
+
+    fn id(name: &str) -> Expression {
+        Expression::identifier(name, Span::new(0, name.len()))
+    }
+
+    #[test]
+    fn set_rule_replaces_in_place_and_keeps_probability() {
+        let mut model = BnetModel::parse("targets, factors\na, b\nb, a\n")
+            .expect("valid")
+            .into_value();
+        model
+            .set_rule(
+                "a".parse().unwrap(),
+                Expression::prefix("!", id("b")),
+                Some(0.5),
+            )
+            .expect("replaces");
+        let written = model.to_string();
+        assert!(written.contains("a, !b, 0.5"), "{written}");
+        let again = BnetModel::parse(&written).expect("valid").into_value();
+        assert_eq!(again, model);
+        // A target without a rule gets one appended.
+        model
+            .set_rule("c".parse().unwrap(), id("a"), None)
+            .expect("appends");
+        assert!(model.find_rule(&"c".parse().unwrap()).is_some());
+        // A repeated target keeps its other rules; the first is the one replaced.
+        let mut probs = BnetModel::parse("targets, factors, probabilities\na, b, 0.5\na, c, 0.5\n")
+            .expect("valid")
+            .into_value();
+        probs
+            .set_rule("a".parse().unwrap(), id("d"), Some(0.25))
+            .expect("replaces the first");
+        assert_eq!(probs.rules_for(&"a".parse().unwrap()).count(), 2);
+        let written = probs.to_string();
+        assert_eq!(
+            BnetModel::parse(&written).expect("valid").into_value(),
+            probs
+        );
     }
 }
