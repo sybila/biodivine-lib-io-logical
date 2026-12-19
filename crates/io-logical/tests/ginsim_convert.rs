@@ -923,12 +923,10 @@ fn a_constant_function_survives_the_round_trip() {
         )
         .unwrap();
 
-    let written =
-        ginsim::from_logical(&model, &ConversionOptions::default()).expect("writes");
+    let written = ginsim::from_logical(&model, &ConversionOptions::default()).expect("writes");
     let written_codes = codes(written.report().entries());
     assert!(
-        written_codes
-            .contains(&"constant-function-expressed-as-contradiction".to_string()),
+        written_codes.contains(&"constant-function-expressed-as-contradiction".to_string()),
         "{written_codes:?}"
     );
 
@@ -941,15 +939,17 @@ fn a_constant_function_survives_the_round_trip() {
         "the constant stayed a function"
     );
     assert!(
-        matches!(b_variable.update_function(), UpdateFunction::Specified { .. }),
+        matches!(
+            b_variable.update_function(),
+            UpdateFunction::Specified { .. }
+        ),
         "the constant function is still specified"
     );
     // In every state the function selects level 0: the term never holds.
     let terms = b_variable.update_function().terms().unwrap();
     assert!(!terms.is_empty());
     for level_a in [0, 1] {
-        let state: BTreeMap<String, u32> =
-            [("a".to_string(), level_a)].into_iter().collect();
+        let state: BTreeMap<String, u32> = [("a".to_string(), level_a)].into_iter().collect();
         for term in terms {
             assert!(!condition_holds(term.condition(), &state));
         }
@@ -957,12 +957,19 @@ fn a_constant_function_survives_the_round_trip() {
 }
 
 /// Whether a condition holds in a state of the two Boolean variables, evaluated directly.
-fn condition_holds(condition: &biodivine_lib_io_logical::Condition, state: &BTreeMap<String, u32>) -> bool {
+fn condition_holds(
+    condition: &biodivine_lib_io_logical::Condition,
+    state: &BTreeMap<String, u32>,
+) -> bool {
     use biodivine_lib_io_logical::Condition;
     match condition {
         Condition::True => true,
         Condition::False => false,
-        Condition::Comparison { variable, operator, level } => {
+        Condition::Comparison {
+            variable,
+            operator,
+            level,
+        } => {
             let value = state.get(variable.as_str()).copied().unwrap_or(0);
             let bound = level.value();
             match operator {

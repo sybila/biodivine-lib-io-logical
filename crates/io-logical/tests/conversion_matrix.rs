@@ -138,8 +138,7 @@ use biodivine_lib_io_booleannet::BooleannetModel;
 use biodivine_lib_io_ginsim::GinsimModel;
 use biodivine_lib_io_logical::{
     ComparisonOperator, Condition, ConversionOptions, Dynamics, LogicalModel, Renaming, Term,
-    UpdateFunction, VariableName, aeon, bma, bnet, booleannet, ginsim, maboss, sbml,
-    tabular_qual,
+    UpdateFunction, VariableName, aeon, bma, bnet, booleannet, ginsim, maboss, sbml, tabular_qual,
 };
 use biodivine_lib_io_maboss::MaBoSSModel;
 use biodivine_lib_io_tabular_qual::TabularQualModel;
@@ -247,7 +246,10 @@ struct RoundError {
 impl RoundError {
     fn conversion(entries: &[biodivine_lib_io_logical::ReportEntry]) -> Self {
         RoundError {
-            codes: entries.iter().map(|entry| entry.code().to_owned()).collect(),
+            codes: entries
+                .iter()
+                .map(|entry| entry.code().to_owned())
+                .collect(),
             message: entries
                 .first()
                 .map(|entry| entry.message().to_owned())
@@ -270,9 +272,8 @@ fn round_trip(
     model: &LogicalModel,
     options: &ConversionOptions,
 ) -> Result<LogicalModel, RoundError> {
-    let conversion_error = |entries: &[biodivine_lib_io_logical::ReportEntry]| {
-        RoundError::conversion(entries)
-    };
+    let conversion_error =
+        |entries: &[biodivine_lib_io_logical::ReportEntry]| RoundError::conversion(entries);
     match format {
         Format::Aeon => {
             let written = aeon::from_logical(model, options)
@@ -524,11 +525,14 @@ fn rename_by_map(model: &LogicalModel, targets: &[String]) -> LogicalModel {
         .map(|(index, variable)| (variable.identifier().to_string(), targets[index].clone()))
         .collect();
     let rewriting = model
-        .rename_invalid_names(|_| true, |name| {
-            map.get(name)
-                .cloned()
-                .unwrap_or_else(|| panic!("the rename map holds every name, not `{name}`"))
-        })
+        .rename_invalid_names(
+            |_| true,
+            |name| {
+                map.get(name)
+                    .cloned()
+                    .unwrap_or_else(|| panic!("the rename map holds every name, not `{name}`"))
+            },
+        )
         .unwrap_or_else(|error| panic!("the positional rename failed: {error}"));
     rewriting.model().clone()
 }
@@ -543,7 +547,10 @@ fn functions_equal_unary(
     context: &str,
 ) -> Result<(), String> {
     let encoding = shared_level_bdds(first, second).map_err(|error| {
-        format!("{context}: the models cannot be compared as BDDs: {}", error.message())
+        format!(
+            "{context}: the models cannot be compared as BDDs: {}",
+            error.message()
+        )
     })?;
     let mut constraint: Bdd = encoding.variables.mk_true();
     for bits in &encoding.bits {
@@ -586,13 +593,15 @@ fn enumerate_comparison(
     for (index, variable) in first.variables().iter().enumerate() {
         let name = variable.identifier().to_string();
         let other = &second.variables()[index];
-        assert_eq!(other.identifier(), variable.identifier(), "aligned by position");
+        assert_eq!(
+            other.identifier(),
+            variable.identifier(),
+            "aligned by position"
+        );
         let first_function = normalized_function(first, variable.update_function(), &name)?;
         let second_function = normalized_function(second, other.update_function(), &name)?;
-        let (Some(terms), Some(default)) = (
-            first_function.terms(),
-            first_function.default_level(),
-        ) else {
+        let (Some(terms), Some(default)) = (first_function.terms(), first_function.default_level())
+        else {
             return Err(format!(
                 "{context}: `{name}` has no function to compare after normalization"
             ));
@@ -629,14 +638,15 @@ fn enumerate_comparison(
 /// handling) compares against a round which keeps the input flag (GINsim, SBML, TabularQual).
 /// An unknown function that is not an input on one side and a function on the other is a
 /// difference, not a normalization.
-fn normalized_function<'a>(
+fn normalized_function(
     model: &LogicalModel,
-    function: &'a UpdateFunction,
+    function: &UpdateFunction,
     name: &str,
 ) -> Result<UpdateFunction, String> {
     match function {
         UpdateFunction::Specified { .. } => Ok(function.clone()),
-        UpdateFunction::Unknown if model.is_input(&VariableName::new(name.to_string()).unwrap()) =>
+        UpdateFunction::Unknown
+            if model.is_input(&VariableName::new(name.to_string()).unwrap()) =>
         {
             let maximum = model
                 .find_variable(&VariableName::new(name.to_string()).unwrap())
@@ -694,8 +704,12 @@ fn mentioned_states(
         let domain = domain_of(first, name).or_else(|| domain_of(second, name));
         match domain {
             Some(domain) => domains.push(domain),
-            None => return Err(format!("the condition of `{target}` names `{name}`, which the \
-                 models do not define")),
+            None => {
+                return Err(format!(
+                    "the condition of `{target}` names `{name}`, which the \
+                 models do not define"
+                ));
+            }
         }
     }
     let total: u64 = domains.iter().map(|domain| u64::from(*domain)).product();
@@ -761,7 +775,11 @@ fn collect_condition_mentions(condition: &Condition, out: &mut BTreeMap<String, 
 
 /// The level a function selects in a state: the first term whose condition holds wins, and the
 /// default level when no term holds.
-fn select(terms: &[Term], default: biodivine_lib_io_logical::Level, state: &BTreeMap<String, u32>) -> u32 {
+fn select(
+    terms: &[Term],
+    default: biodivine_lib_io_logical::Level,
+    state: &BTreeMap<String, u32>,
+) -> u32 {
     for term in terms {
         if evaluate_condition(term.condition(), state) {
             return term.level().value();
@@ -930,24 +948,24 @@ fn measurement_filter() -> Option<Vec<String>> {
 /// every cohort to the named model ids; `CONVERSION_MATRIX_COHORTS` narrows the run to the named
 /// cohorts. Both exist for timing experiments; the default run uses every cohort in full.
 fn measurement_cohorts() -> Option<Vec<String>> {
-    std::env::var("CONVERSION_MATRIX_COHORTS").ok().map(|value| {
-        value
-            .split(',')
-            .map(|name| name.trim().to_string())
-            .filter(|name| !name.is_empty())
-            .collect()
-    })
+    std::env::var("CONVERSION_MATRIX_COHORTS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+                .collect()
+        })
 }
 
 fn keep_for_measurement(models: Vec<CohortModel>) -> Vec<CohortModel> {
     match measurement_filter() {
         None => models,
-        Some(filter) => {
-            models
-                .into_iter()
-                .filter(|model| filter.iter().any(|id| model.id.contains(id.as_str())))
-                .collect()
-        }
+        Some(filter) => models
+            .into_iter()
+            .filter(|model| filter.iter().any(|id| model.id.contains(id.as_str())))
+            .collect(),
     }
 }
 
@@ -966,9 +984,9 @@ fn boolean_cohort(corpus: &Path) -> Cohort {
     //   002 003 004 005 006 007 008 009 010 011 012 013 — the smallest models, which exercise
     //     the paths a large model hides (empty functions, single inputs, dense renaming).
     const SUBSET: &[&str] = &[
-        "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012",
-        "013", "039", "079", "094", "146", "159", "243", "248", "249", "251", "252", "253",
-        "254", "255", "256", "261", "263", "285",
+        "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
+        "039", "079", "094", "146", "159", "243", "248", "249", "251", "252", "253", "254", "255",
+        "256", "261", "263", "285",
     ];
     let mut models = Vec::new();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(corpus)
@@ -1125,8 +1143,8 @@ fn maboss_cohort(reference: &Path) -> Cohort {
             .unwrap_or(file)
             .display()
             .to_string();
-        let bytes = std::fs::read(file)
-            .unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
+        let bytes =
+            std::fs::read(file).unwrap_or_else(|error| panic!("cannot read {relative}: {error}"));
         let Ok(text) = String::from_utf8(bytes) else {
             skipped.push((relative, "not valid UTF-8".to_string()));
             continue;
@@ -1222,9 +1240,7 @@ fn expected_error(model: &LogicalModel, format: Format) -> Option<&'static str> 
         Format::Bnet | Format::Booleannet | Format::MaBoSS | Format::Bma
     ) {
         for variable in model.variables() {
-            if variable.update_function().is_unknown()
-                && !model.is_input(variable.identifier())
-            {
+            if variable.update_function().is_unknown() && !model.is_input(variable.identifier()) {
                 return Some("update-function-missing");
             }
         }
@@ -1254,6 +1270,9 @@ fn has_duplicate_regulations(model: &LogicalModel) -> bool {
 // ---------------------------------------------------------------------------------------------
 // The matrix run
 // ---------------------------------------------------------------------------------------------
+
+/// One cohort's tally: the 56 pairs in order, each with the outcome per model.
+type Tally = Vec<((Format, Format), Vec<(String, PairOutcome)>)>;
 
 /// The outcome of one pair over one model.
 #[derive(Debug)]
@@ -1322,7 +1341,7 @@ fn run_model(
     outcomes
 }
 
-fn run_cohort(cohort: &Cohort) -> Vec<((Format, Format), Vec<(String, PairOutcome)>)> {
+fn run_cohort(cohort: &Cohort) -> Tally {
     let options = ConversionOptions::new()
         .with_renaming(Renaming::Allow)
         .with_dynamics(Dynamics::Allow);
@@ -1352,7 +1371,10 @@ fn run_cohort(cohort: &Cohort) -> Vec<((Format, Format), Vec<(String, PairOutcom
                         .iter()
                         .enumerate()
                         .map(|(offset, model)| {
-                            (start + offset, run_model(name, model, options_ref, pairs_ref))
+                            (
+                                start + offset,
+                                run_model(name, model, options_ref, pairs_ref),
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
@@ -1367,11 +1389,12 @@ fn run_cohort(cohort: &Cohort) -> Vec<((Format, Format), Vec<(String, PairOutcom
         all
     });
 
-    let mut tally: Vec<((Format, Format), Vec<(String, PairOutcome)>)> =
-        pairs.iter().map(|pair| (*pair, Vec::new())).collect();
+    let mut tally: Tally = pairs.iter().map(|pair| (*pair, Vec::new())).collect();
     for (model_index, outcomes) in per_model {
         for (pair_index, outcome) in outcomes {
-            tally[pair_index].1.push((models[model_index].id.clone(), outcome));
+            tally[pair_index]
+                .1
+                .push((models[model_index].id.clone(), outcome));
         }
     }
     tally
@@ -1463,8 +1486,7 @@ fn run_pair(
             return asserted_or_failed(id, b, &error, expected_error(&first_model, b));
         }
     };
-    let expected_second = if is_multivalued(&first_model) && b.is_boolean() && b != Format::MaBoSS
-    {
+    let expected_second = if is_multivalued(&first_model) && b.is_boolean() && b != Format::MaBoSS {
         first_model.boolean_encoding()
     } else {
         first_model.clone()
@@ -1513,7 +1535,7 @@ fn asserted_or_failed(
 }
 
 /// Prints one tally line per pair and returns the totals.
-fn print_tally(cohort: &str, tally: &[((Format, Format), Vec<(String, PairOutcome)>)]) -> (usize, usize, usize) {
+fn print_tally(cohort: &str, tally: &Tally) -> (usize, usize, usize) {
     let mut passed = 0;
     let mut asserted = 0;
     let mut failed = 0;
@@ -1526,7 +1548,9 @@ fn print_tally(cohort: &str, tally: &[((Format, Format), Vec<(String, PairOutcom
             match outcome {
                 PairOutcome::Passed => pair_passed += 1,
                 PairOutcome::AssertedError { format, code } => {
-                    *pair_asserted.entry(format!("{format}: {code}")).or_default() += 1
+                    *pair_asserted
+                        .entry(format!("{format}: {code}"))
+                        .or_default() += 1
                 }
                 PairOutcome::Failed(_) => pair_failed += 1,
             }
@@ -1540,7 +1564,11 @@ fn print_tally(cohort: &str, tally: &[((Format, Format), Vec<(String, PairOutcom
             .collect();
         println!(
             "pair ({a} → {b}): {pair_passed} passed, {} asserted-error{}{}",
-            if errors.is_empty() { 0 } else { asserted_count(&pair_asserted) },
+            if errors.is_empty() {
+                0
+            } else {
+                asserted_count(&pair_asserted)
+            },
             if errors.is_empty() { "" } else { "s" },
             if errors.is_empty() {
                 String::new()

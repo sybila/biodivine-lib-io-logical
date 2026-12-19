@@ -762,6 +762,8 @@ fn a_constant_function_survives_the_round_trip() {
         panic!("b keeps a function");
     };
     assert_eq!(default_level.value(), 0);
+    // Every term of the read-back function never holds, so the function selects the default.
+    assert!(!terms.is_empty());
     // In every state the function selects level 0: the only term never holds.
     for level_a in [0, 1] {
         let mut levels = HashMap::new();
