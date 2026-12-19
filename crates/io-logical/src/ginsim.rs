@@ -164,6 +164,10 @@
 //!   or a contradiction over the variable of the term (a report entry; `from_logical`).
 //! - `terms-reordered`, `default-level-expressed-as-term` — the two rewrites the dynamics
 //!   options allow, as above (report entries; `from_logical`).
+//! - `constant-function-expressed-as-contradiction` *(entry)* — an update function whose terms
+//!   cannot hold (it selects its default level `0` in every state): a node without a rule is read
+//!   back without a function, so one term whose condition never holds is written (a report
+//!   entry; `from_logical`).
 //! - `renamed` — a name the rewriting rewrote, with the mapping (report entries; `from_logical`,
 //!   the same code the other converters use).
 //! - `annotation-unexpressible` — a qualifier or a note of a variable that the annotation of a
@@ -996,6 +1000,21 @@ pub fn from_logical(
                     terms.push(Term::new(default, Condition::True));
                 }
             }
+        }
+        if terms.is_empty() && variable.max_level().value() >= 1 {
+            // A function whose terms cannot hold selects its default level in every state. With
+            // the default level 0 there is no term to write, and a node without a rule is read
+            // back without a function — a different function — so the constant is written as one
+            // term whose condition never holds; the writer turns a constant condition into a
+            // contradiction over the variable and reports it.
+            report.push(entry(
+                "constant-function-expressed-as-contradiction",
+                Some(variable.identifier().clone()),
+                "the update function selects level 0 in every state (no term of it can hold); a \
+                 node without a rule is read back without a function, so one term whose \
+                 condition never holds is written",
+            ));
+            terms.push(Term::new(Level::new(1), Condition::False));
         }
         if !terms.is_empty() {
             terms_by_variable.insert(index, terms);

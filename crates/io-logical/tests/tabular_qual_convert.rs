@@ -713,3 +713,62 @@ fn a_deep_chain_goes_through_the_converter() {
     let back = tabular_qual::to_logical(written.value()).expect("reads back");
     assert_eq!(back.value(), read.value());
 }
+
+/// A function whose terms cannot hold — what a model with a constant rate derives, and what the
+/// BMA reading gives for a formula that is always 0 — selects its default level 0 in every
+/// state. A species with no row at all would be read back as an input, a different function, so
+/// the converter writes one row whose rule never holds and reports it.
+#[test]
+fn a_constant_function_survives_the_round_trip() {
+    let a = name("a");
+    let b = name("b");
+    let mut model = LogicalModel::new();
+    model.add_variable(Variable::new(a.clone())).unwrap();
+    model.add_variable(Variable::new(b.clone())).unwrap();
+    model
+        .set_update_function(
+            &b,
+            UpdateFunction::Specified {
+                terms: vec![],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    let written =
+        tabular_qual::from_logical(&model, &ConversionOptions::default()).expect("writes");
+    let codes: Vec<_> = written
+        .report()
+        .entries()
+        .iter()
+        .map(|entry| entry.code())
+        .collect();
+    assert!(
+        codes.contains(&"constant-function-expressed-as-false-row"),
+        "{codes:?}"
+    );
+
+    let back = tabular_qual::to_logical(written.value()).expect("reads back");
+    let b_variable = back.value().find_variable(&b).unwrap();
+    assert!(
+        !back.value().is_input(b_variable.identifier()),
+        "the constant stayed a function"
+    );
+    let UpdateFunction::Specified {
+        terms,
+        default_level,
+    } = b_variable.update_function()
+    else {
+        panic!("b keeps a function");
+    };
+    assert_eq!(default_level.value(), 0);
+    // In every state the function selects level 0: the only term never holds.
+    for level_a in [0, 1] {
+        let mut levels = HashMap::new();
+        levels.insert("a".to_string(), level_a);
+        assert_eq!(selected_level(back.value(), "b", &levels), 0);
+    }
+    // The written model obeys the format's own law.
+    let printed = written.value().to_string();
+    assert_eq!(parse(&printed), *written.value());
+}

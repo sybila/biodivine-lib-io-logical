@@ -901,3 +901,81 @@ fn an_initial_level_above_the_maximum_is_reported() {
         Some(Level::new(1))
     );
 }
+
+/// A function whose terms cannot hold selects its default level 0 in every state. A node
+/// without a rule is read back without a function — an input is a different function — so the
+/// converter writes one term whose condition never holds, as a contradiction over the variable,
+/// and reports it.
+#[test]
+fn a_constant_function_survives_the_round_trip() {
+    let a = VariableName::new("a").unwrap();
+    let b = VariableName::new("b").unwrap();
+    let mut model = LogicalModel::new();
+    model.add_variable(Variable::new(a.clone())).unwrap();
+    model.add_variable(Variable::new(b.clone())).unwrap();
+    model
+        .set_update_function(
+            &b,
+            UpdateFunction::Specified {
+                terms: vec![],
+                default_level: Level::new(0),
+            },
+        )
+        .unwrap();
+
+    let written =
+        ginsim::from_logical(&model, &ConversionOptions::default()).expect("writes");
+    let written_codes = codes(written.report().entries());
+    assert!(
+        written_codes
+            .contains(&"constant-function-expressed-as-contradiction".to_string()),
+        "{written_codes:?}"
+    );
+
+    let bytes = written.value().write_bytes();
+    let reread = GinsimModel::read_bytes(&bytes).expect("reads");
+    let back = ginsim::to_logical(&reread.into_value()).expect("reads back");
+    let b_variable = back.value().find_variable(&b).unwrap();
+    assert!(
+        !back.value().is_input(b_variable.identifier()),
+        "the constant stayed a function"
+    );
+    assert!(
+        matches!(b_variable.update_function(), UpdateFunction::Specified { .. }),
+        "the constant function is still specified"
+    );
+    // In every state the function selects level 0: the term never holds.
+    let terms = b_variable.update_function().terms().unwrap();
+    assert!(!terms.is_empty());
+    for level_a in [0, 1] {
+        let state: BTreeMap<String, u32> =
+            [("a".to_string(), level_a)].into_iter().collect();
+        for term in terms {
+            assert!(!condition_holds(term.condition(), &state));
+        }
+    }
+}
+
+/// Whether a condition holds in a state of the two Boolean variables, evaluated directly.
+fn condition_holds(condition: &biodivine_lib_io_logical::Condition, state: &BTreeMap<String, u32>) -> bool {
+    use biodivine_lib_io_logical::Condition;
+    match condition {
+        Condition::True => true,
+        Condition::False => false,
+        Condition::Comparison { variable, operator, level } => {
+            let value = state.get(variable.as_str()).copied().unwrap_or(0);
+            let bound = level.value();
+            match operator {
+                biodivine_lib_io_logical::ComparisonOperator::Less => value < bound,
+                biodivine_lib_io_logical::ComparisonOperator::LessOrEqual => value <= bound,
+                biodivine_lib_io_logical::ComparisonOperator::Equal => value == bound,
+                biodivine_lib_io_logical::ComparisonOperator::GreaterOrEqual => value >= bound,
+                biodivine_lib_io_logical::ComparisonOperator::Greater => value > bound,
+            }
+        }
+        Condition::And(conditions) => conditions.iter().all(|c| condition_holds(c, state)),
+        Condition::Or(conditions) => conditions.iter().any(|c| condition_holds(c, state)),
+        Condition::Not(inner) => !condition_holds(inner, state),
+        Condition::Call { .. } => panic!("the fixture holds no calls"),
+    }
+}

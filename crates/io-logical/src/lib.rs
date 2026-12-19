@@ -193,6 +193,9 @@
 //! - `terms-made-disjoint` *(entry)* — the conditions of a variable's terms were conjoined with
 //!   the negations of the earlier terms they can hold with; the level every state selects is
 //!   unchanged.
+//! - `constant-function-expressed-as-false-row` *(entry)* — an update function whose terms cannot
+//!   hold selects its default level `0` in every state; a species with no row would be read back
+//!   as an input, so one row whose rule never holds is written.
 //! - `update-function-dropped`, `threshold-dropped`, `essentiality-dropped` *(entry)* — regulation
 //!   and update metadata the format has no column for.
 //! - `unknown-model-qualifier`, `annotation-field-ambiguous`, `invalid-sign` *(entry)* — a
@@ -215,7 +218,8 @@
 //!   `graph-identity-dropped`, `document-type-dropped`, `variable-attribute-dropped`,
 //!   `annotation-attribute-dropped`, `ignored-content`, `non-model-archive-entry`,
 //!   `regulation-threshold-dropped`, `essentiality-dropped`, `constant-condition`,
-//!   `terms-reordered`, `default-level-expressed-as-term`, `renamed`,
+//!   `terms-reordered`, `default-level-expressed-as-term`,
+//!   `constant-function-expressed-as-contradiction`, `renamed`,
 //!   `annotation-unexpressible`, `unknown-model-qualifier`, `model-annotation-unexpressible`
 //!   *(entry)* — content the common model has no place for, and the rewrites the dynamics
 //!   options may ask for; the GINsim module documentation explains each.

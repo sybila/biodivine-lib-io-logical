@@ -115,6 +115,9 @@
 //!   constant condition `TRUE`.
 //! - `update-function-dropped` *(entry)* — the update function of a variable whose maximum level
 //!   is `0`, whose level cannot change.
+//! - `constant-function-expressed-as-false-row` *(entry)* — an update function whose terms cannot
+//!   hold (it selects its default level `0` in every state): a species with no row at all would
+//!   be read back as an input, so one row whose rule never holds is written.
 //! - `threshold-dropped`, `essentiality-dropped` *(entry)* — regulation metadata the format has
 //!   no column for.
 //! - `unknown-model-qualifier` *(entry)* — a model-level annotation whose qualifier has no field
@@ -389,6 +392,33 @@ pub fn from_logical(
             continue;
         }
         let target = variable.identifier().as_str().to_owned();
+        if terms.is_empty() && default_level.value() == 0 {
+            // A function whose terms cannot hold selects its default level in every state. With
+            // the default level 0 there is no row among the terms, and a species with no row at
+            // all is read back as an input — a different function — so the constant is written
+            // as a row whose rule never holds.
+            let rule = Expression::literal("FALSE", built_span());
+            let mut transition = Transition::new(target.clone(), rule);
+            transition.set_level(Some(SheetLevel::new(1)));
+            if let Err(error) = result.add_transition(transition) {
+                errors.push(entry(
+                    "unknown-variable",
+                    Some(variable.identifier().clone()),
+                    format!(
+                        "the constant row of `{}` cannot be written: {error}",
+                        variable.identifier()
+                    ),
+                ));
+            }
+            report.push(entry(
+                "constant-function-expressed-as-false-row",
+                Some(variable.identifier().clone()),
+                "the update function selects level 0 in every state (no term of it can hold); \
+                 the format has no constant species for that, so one row whose rule never holds \
+                 is written, and the function reads back unchanged",
+            ));
+            continue;
+        }
         // The rows are written in the order of the terms; when the dynamics options allowed a
         // reordering, the sort is stable, so equal levels keep their relative order.
         let needs_sort = terms
