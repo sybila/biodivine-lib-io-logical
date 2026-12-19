@@ -19,9 +19,9 @@
 //!
 //! with the precedence of [`crate::dialect`]: comparisons bind tightest and form atomic terms,
 //! then `!`, then `&`, then `^`, then `|`; every binary operator groups to the left. In
-//! particular `!A >= 2` is `!(A >= 2)` (defect T2 of the reference implementation, which puts `!`
+//! particular `!A >= 2` is `!(A >= 2)` (the reference implementation of the format puts `!`
 //! above comparisons and then rejects the trailing `>= 2`), and `a & b ^ c` is `(a & b) ^ c`
-//! (trap S1: the opposite holds in `.aeon`).
+//! (the opposite holds in `.aeon`).
 //!
 //! A comparison is read where an operand is read, never from the operator stack: its right side
 //! must be a level, and two comparisons may not chain. The work is a loop over two explicit

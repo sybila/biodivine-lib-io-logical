@@ -26,7 +26,7 @@
 //! are the names `true`, `false`, `0` and `1` — and the legacy `True` and `False`, which are
 //! outside the documented grammar, accepted with the warning `constant-outside-grammar` because
 //! older readers accepted them. The names `0`, `1`, `true`, `false`, `True`, `False` can never
-//! name a variable (defect D12).
+//! name a variable.
 //!
 //! Every binary operator of the grammar groups to the **right**, exactly as the reference
 //! implementation builds its trees: `a & b & c` is `a & (b & c)`. The precedence, from loosest
@@ -44,7 +44,7 @@
 //! - comments (`#` lines) and annotations (`#!` lines), kept as part of the model in file
 //!   order, with the annotation language of the format (path segments, plain or backtick
 //!   escaped, and values, including escaped ones);
-//! - the one definition of a name (defect D13): Unicode letters and numbers, `_`, `{` and `}` —
+//! - the one definition of a name: Unicode letters and numbers, `_`, `{` and `}` —
 //!   everywhere: in regulations, in function targets and inside functions. Older readers
 //!   accepted `{}` and non-ASCII names only inside functions; this crate reports the same rule
 //!   everywhere, with the diagnostics `invalid-name` where the text is not a name.
@@ -90,7 +90,7 @@
 //!   the name rule (letters, digits, `_`, `{`, `}`) (error);
 //! - `constant-name` — a variable or a function is named by one of the constant spellings
 //!   (`true`, `false`, `0`, `1`, `True`, `False`), which inside a function are the constants
-//!   and never names (error; defect D12);
+//!   and never names (error);
 //! - `duplicate-regulation` — the same ordered pair is regulated twice (error);
 //! - `duplicate-function` — a variable has two update functions (error);
 //! - `variable-function-clash` — a name that is a variable is called as a function (error);

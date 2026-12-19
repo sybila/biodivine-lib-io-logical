@@ -315,7 +315,7 @@ fn parse_function_line(
         )));
 }
 
-/// The message of the `constant-name` diagnostic (defect D12).
+/// The message of the `constant-name` diagnostic.
 fn constant_name_message(name: &str) -> String {
     format!(
         "`{name}` is one of the constants of the format (`true`, `false`, `0`, `1` and the \

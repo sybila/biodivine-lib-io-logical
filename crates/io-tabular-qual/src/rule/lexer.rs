@@ -7,8 +7,8 @@
 //! - a species name that is not SId-shaped is written in double quotes and may contain spaces
 //!   and other characters; the shared tokenizer has no notion of a quoted identifier, and its
 //!   identifier classes cannot include a space without making the unquoted text `A B` a single
-//!   name — which is defect T3 of the reference implementation (it deletes every space before
-//!   tokenizing, so `A B` reads as `AB`). Here `A B` is two tokens and the parser rejects it;
+//!   name — the reference implementation of the format deletes every space before
+//!   tokenizing, so `A B` reads as `AB`; here `A B` is two tokens and the parser rejects it;
 //! - the threshold shorthand `A:2` (a level comparison `A >= 2`) needs the `:` to be read in the
 //!   context of the name before it.
 //!
@@ -33,7 +33,7 @@ pub(crate) enum Kind {
     /// A bare species name: an SId shape, `[A-Za-z_][A-Za-z0-9_]*`.
     Ident,
     /// A quoted species name; the token text is the name **without** the quotes, and its
-    /// interior characters — spaces included — are kept exactly (defect T3).
+    /// interior characters — spaces included — are kept exactly.
     QuotedName,
     /// A run of ASCII digits.
     Number,

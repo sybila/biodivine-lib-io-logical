@@ -11,7 +11,7 @@ use crate::dialect::{is_constant_text, name_chars};
 
 /// The name of a variable.
 ///
-/// The `.aeon` format has **one definition of a name** (defect D13): a non-empty sequence of
+/// The `.aeon` format has **one definition of a name**: a non-empty sequence of
 /// characters that are Unicode letters or numbers (what `char::is_alphanumeric` accepts), the
 /// underscore, or the curly braces `{` and `}`. The same rule covers variable names, regulation
 /// endpoints, update-function targets and the names referenced inside update functions; older
@@ -19,7 +19,7 @@ use crate::dialect::{is_constant_text, name_chars};
 /// `a{1} -> b` invalid while `$a: a{1}` was not. Names may start with a digit.
 ///
 /// A name that reads as one of the constants — `true`, `false`, `0`, `1`, and the legacy
-/// `True`, `False` — is not a valid variable name (defect D12): inside an update function such
+/// `True`, `False` — is not a valid variable name: inside an update function such
 /// a name is the constant, never the variable.
 ///
 /// ```

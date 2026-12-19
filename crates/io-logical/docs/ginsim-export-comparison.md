@@ -80,7 +80,7 @@ variables, and the comparison is exact for every variable that does. The examina
 GINsim's simulation gives a node without a rule no regulation to follow, and its export writes
 the level 0 term for it; the `.ginml` holds no evidence of any other behaviour.
 
-## 4. The one documented difference: model 146's `Swe1`
+## 4. The one documented difference: model 146's `Swe1` (T4)
 
 `Swe1` carries both encodings (expression rules and parameter entries). GINsim's export of model
 146 follows the parameter table alone for it: the export equals the parameter function over all

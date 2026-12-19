@@ -20,7 +20,7 @@
 //! D10). An initial level becomes an initial-value statement. Names the format cannot write are
 //! refused by default and rewritten injectively under [`Renaming::Allow`];
 //! a name with a `+` is valid here and kept as written, which is what keeps the original name
-//! alive for the formats that cannot write it (defect D18).
+//! alive for the formats that cannot write it.
 //!
 //! # Codes
 //!
@@ -391,7 +391,7 @@ pub fn to_logical(
 /// Writes a common model as a BooleanNet model.
 ///
 /// Every variable gets a rule, so an input that nothing references is still written, as the
-/// identity `x* = x` (defect D10). An initial level becomes an initial-value statement. A level
+/// identity `x* = x`. An initial level becomes an initial-value statement. A level
 /// above `1` is the error `multi-level-variable` — unless the options ask for a change of
 /// dynamics with [`Dynamics::Allow`](crate::Dynamics::Allow), which applies the
 /// multi-valued-to-Boolean encoding: every multi-valued variable becomes one Boolean variable
@@ -475,7 +475,7 @@ pub fn from_logical(
     }
 
     // Inputs become identity functions, so that every variable gets a rule and an input nothing
-    // references is still written (defect D10).
+    // references is still written, so no variable is lost.
     let mut with_identities = working.clone();
     with_identities.turn_inputs_into_identities();
 

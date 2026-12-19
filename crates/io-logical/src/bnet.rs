@@ -16,11 +16,11 @@
 //!
 //! [`from_logical`] writes a common model back as a `BnetModel`. Every variable gets a rule, so
 //! an input that nothing references is still written, as the identity function `x, x` — the
-//! format's way of saying a variable never changes (defect D10: dropping such an input damaged
-//! real models). Probabilities are never written, because the common model holds none. Names the
+//! format's way of saying a variable never changes; dropping such an input would lose a
+//! variable of the model. Probabilities are never written, because the common model holds none. Names the
 //! format cannot write are refused by default and rewritten injectively under
 //! [`Renaming::Allow`], which is what keeps the rewriting of `β`, `a{1}`
-//! and a name that collides with `_1` valid and collision-free (defects D7 and D8).
+//! and a name that collides with `_1` valid and collision-free.
 //!
 //! # Codes
 //!
@@ -83,7 +83,7 @@ fn is_valid_name(text: &str) -> bool {
 
 /// The first replacement candidate for a name the format cannot write: every character outside
 /// the grammar becomes `_`, and the result is made to start with a letter or underscore. This is
-/// what makes the result valid rather than a bare `_` prefix (defect D7).
+/// what makes the result valid rather than a bare `_` prefix.
 fn propose_name(text: &str) -> String {
     let mut cleaned: String = text
         .chars()
@@ -429,14 +429,14 @@ pub fn to_logical(model: &bnet::BnetModel) -> Result<Conversion<LogicalModel>, C
 /// Writes a common model as a `.bnet` model.
 ///
 /// Every variable gets a rule, so an input that nothing references is still written, as the
-/// identity function `x, x` (defect D10). A level above `1` is the error `multi-level-variable` —
+/// identity function `x, x`. A level above `1` is the error `multi-level-variable` —
 /// unless the options ask for a change of dynamics with
 /// [`Dynamics::Allow`](crate::Dynamics::Allow), which applies the multi-valued-to-Boolean
 /// encoding: every multi-valued variable becomes one Boolean variable per level, whose joint
 /// state moves the variable **one level at a time** (see
 /// [`LogicalModel::boolean_encoding`](crate::LogicalModel::boolean_encoding)); the report says
 /// so, per encoded variable. Names the format cannot write are refused unless the options allow
-/// renaming, which rewrites them injectively (defects D7 and D8). Probabilities are never
+/// renaming, which rewrites them injectively. Probabilities are never
 /// written.
 ///
 /// ```
@@ -516,7 +516,7 @@ pub fn from_logical(
     }
 
     // Inputs become identity functions, so that every variable gets a rule and an input nothing
-    // references is still written (defect D10).
+    // references is still written, so no variable is lost.
     let mut with_identities = working.clone();
     with_identities.turn_inputs_into_identities();
 

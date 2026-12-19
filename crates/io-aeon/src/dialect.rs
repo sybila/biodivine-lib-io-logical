@@ -5,10 +5,10 @@ use biodivine_lib_io_core::{
 };
 
 /// The characters a `.aeon` name is made of: the one definition of a name for the whole format
-/// (defect D13). Unicode letters and numbers (what `char::is_alphanumeric` accepts), the
+/// for the whole format. Unicode letters and numbers (what `char::is_alphanumeric` accepts), the
 /// underscore, and the curly braces `{` and `}`. A name may start with any of them, digits
 /// included; a name that reads as one of the constants (see [`crate::is_constant_text`]) is
-/// rejected where a variable or a function is expected (defect D12).
+/// rejected where a variable or a function is expected.
 pub(crate) fn name_chars() -> CharClass {
     CharClass::ascii_letters()
         .union(CharClass::ascii_digits())
@@ -23,7 +23,7 @@ pub(crate) fn name_chars() -> CharClass {
 /// and — outside the documented grammar, accepted by older readers — `True` and `False`.
 ///
 /// The spellings are constants wherever an expression is read, so they are never variable names
-/// and never function names (defect D12 makes a variable with such a name a diagnostic).
+/// and never function names; a variable with such a name is a diagnostic.
 pub(crate) fn is_constant_text(text: &str) -> bool {
     matches!(text, "true" | "false" | "0" | "1" | "True" | "False")
 }
