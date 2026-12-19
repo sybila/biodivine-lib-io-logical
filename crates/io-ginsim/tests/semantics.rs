@@ -787,11 +787,38 @@ fn a_chain_of_a_hundred_thousand_operators_is_safe() {
     handle.join().expect("the thread finishes");
 }
 
+/// An expression of the depth the converters write — the corpus's Booleanised models nest tens
+/// of thousands of grouping constructs — parses: the limit is the one the `.bnet` and BooleanNet
+/// dialects use, not the shared default.
+#[test]
+fn a_deeply_nested_expression_parses() {
+    let mut text = String::new();
+    for _ in 0..60_000 {
+        text.push('!');
+    }
+    text.push('A');
+    let graph = format!(
+        r#"  <graph id="m" class="regulatory" nodeorder="A X">
+    <node id="A" maxvalue="1"><nodevisualsetting x="0" y="0" style=""/></node>
+    <node id="X" maxvalue="1">
+      <value val="1"><exp str="{text}"/></value>
+      <nodevisualsetting x="10" y="20" style=""/>
+    </node>
+  </graph>"#
+    );
+    let model = model_of(&graph);
+    let function = model
+        .update_function("X")
+        .expect("the deep expression parses");
+    // The function of X is the negation chain over A: level 1 exactly when A is 0.
+    assert!(!function.terms().is_empty());
+}
+
 /// Nesting deeper than the limit is a diagnostic, not an abort: a chain of negations is nesting.
 #[test]
 fn nesting_deeper_than_the_limit_is_a_diagnostic() {
     let mut text = String::new();
-    for _ in 0..2_000 {
+    for _ in 0..1_000_001 {
         text.push('!');
     }
     text.push('A');

@@ -1002,9 +1002,15 @@ fn effective_min_value(edge: &Edge) -> u32 {
 /// an underscore and continue with letters, digits, underscores, hyphens and colons — the
 /// tokenizer reads a whole `Name:k` as one identifier, and [`split_reference`] takes it apart.
 ///
-/// The nesting limit is the shared default (1,000): a chain of `&` or `|` is not nesting, and the
-/// expressions of the format are short — the deepest of the reference corpus nests 5 — but the
-/// walk is iterative, so the limit only keeps a pathological document proportional to the work.
+/// How deep an expression may nest. The expressions the format's own files hold are short — the
+/// deepest of the reference corpus nests 5 — but the converters of `biodivine-lib-io-logical`
+/// write expressions of the models they convert, and the corpus holds Booleanised models whose
+/// expressions nest tens of thousands of grouping constructs deep; the limit is the one the
+/// `.bnet` and BooleanNet dialects use (1,000,000), because a chain of `&` or `|` is not nesting,
+/// the walk is iterative, and the limit only keeps a pathological document proportional to the
+/// work. Inputs deeper than the limit still receive the `nesting-too-deep` diagnostic.
+pub(crate) const NESTING_LIMIT: usize = 1_000_000;
+
 fn expression_dialect() -> Dialect {
     let first = CharClass::ascii_letters().union(CharClass::underscore());
     let follow = first
@@ -1020,6 +1026,7 @@ fn expression_dialect() -> Dialect {
         .with_identifier_spec(identifier)
         .with_numbers(NumberSpec::Integer)
         .with_calls(CallSpec::none())
+        .with_nesting_limit(NESTING_LIMIT)
         .build()
         .expect("the GINsim dialect is valid")
 }
