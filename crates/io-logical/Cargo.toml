@@ -39,7 +39,7 @@ biodivine-lib-io-tabular-qual = { path = "../io-tabular-qual", optional = true }
 biodivine-lib-io-ginsim = { path = "../io-ginsim", optional = true }
 biodivine-lib-io-maboss = { path = "../io-maboss", optional = true }
 # release: switch to a version
-biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true }
+biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true, default-features = false }
 # release: switch to a version
 biodivine-lib-sbml = { path = "../../../biodivine-lib-sbml", optional = true }
 # The RDF annotation mapping of the SBML converter builds elements and attributes in namespaces

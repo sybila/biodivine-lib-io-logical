@@ -168,6 +168,7 @@ impl ConversionError {
     /// (Crate-internal: users receive errors, they do not build them.)
     #[cfg(any(
         feature = "aeon",
+        feature = "bma",
         feature = "bnet",
         feature = "booleannet",
         feature = "sbml",

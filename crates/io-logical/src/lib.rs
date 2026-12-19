@@ -294,6 +294,8 @@ pub use crate::condition::{ComparisonOperator, Condition};
 // `from_logical` (the section-5.1 shape). They exist only when the format feature is on.
 #[cfg(feature = "aeon")]
 pub mod aeon;
+#[cfg(feature = "bma")]
+pub mod bma;
 #[cfg(feature = "bnet")]
 pub mod bnet;
 #[cfg(feature = "booleannet")]
