@@ -738,18 +738,52 @@ fn transform(
                     built.push(Condition::False);
                 }
                 Expression::Prefix { operator, operand } => {
-                    debug_assert_eq!(operator, "!");
-                    stack.push(WalkTask::Not);
-                    stack.push(WalkTask::Visit(operand));
+                    if operator == "!" {
+                        stack.push(WalkTask::Not);
+                        stack.push(WalkTask::Visit(operand));
+                    } else {
+                        // The dialect defines `!` as its only prefix operator, so this branch is
+                        // reached only from an expression built by hand; it reports the operator
+                        // instead of assuming `!` (a silent assumption would change semantics).
+                        diagnostics.push(error(
+                            "invalid-expression-operator",
+                            operand.span(),
+                            text,
+                            format!(
+                                "the expression of `{}` applies the prefix operator `{operator}`; \
+                                 the expressions of the format define only `!`",
+                                variable.id()
+                            ),
+                        ));
+                        built.push(Condition::False);
+                    }
                 }
                 Expression::Infix {
                     left,
                     operator,
                     right,
                 } => {
-                    stack.push(WalkTask::Infix(operator));
-                    stack.push(WalkTask::Visit(right));
-                    stack.push(WalkTask::Visit(left));
+                    if operator == "&" || operator == "|" {
+                        stack.push(WalkTask::Infix(operator));
+                        stack.push(WalkTask::Visit(right));
+                        stack.push(WalkTask::Visit(left));
+                    } else {
+                        // The dialect defines `&` and `|` as its only binary operators, so this
+                        // branch is reached only from an expression built by hand; it reports the
+                        // operator instead of assuming `|` (a silent assumption would change
+                        // semantics).
+                        diagnostics.push(error(
+                            "invalid-expression-operator",
+                            left.span(),
+                            text,
+                            format!(
+                                "the expression of `{}` applies the binary operator `{operator}`; \
+                                 the expressions of the format define only `&` and `|`",
+                                variable.id()
+                            ),
+                        ));
+                        built.push(Condition::False);
+                    }
                 }
                 Expression::Call { name, span, .. } => {
                     // The dialect allows no calls, so this node cannot be reached from a parsed

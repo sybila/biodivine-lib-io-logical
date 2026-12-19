@@ -363,6 +363,17 @@ pub struct ParameterEntry {
 }
 
 impl ParameterEntry {
+    /// An entry that selects `value` when every edge of `active_interactions` is present: the
+    /// references are the space-separated `idActiveInteractions` text, exactly as the format
+    /// writes it, and [`None`] is the entry that carries no such attribute (it selects its level
+    /// on its own).
+    pub fn new(value: u32, active_interactions: Option<&str>) -> Self {
+        Self {
+            active_interactions: active_interactions.map(str::to_string),
+            value,
+        }
+    }
+
     /// The incoming edge references whose presence selects the level, exactly as written
     /// (space-separated), or [`None`] when the element carries no `idActiveInteractions`.
     pub fn active_interactions(&self) -> Option<&str> {

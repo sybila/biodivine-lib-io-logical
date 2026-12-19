@@ -13,7 +13,7 @@ use crate::error::{EditError, ReadError};
 use crate::initial::{InitialCondition, InitialConditions, LevelAssignment};
 use crate::options::ReadOptions;
 use crate::semantics::UpdateFunction;
-use crate::types::{Edge, GinmlGraph, Variable};
+use crate::types::{Edge, ExpressionTerm, GinmlGraph, ParameterEntry, Variable};
 
 /// The entry that holds the model document in the archives GINsim writes.
 const GINML_ENTRY: &str = "GINsim-data/regulatoryGraph.ginml";
@@ -345,7 +345,8 @@ impl GinsimModel {
         Ok(())
     }
 
-    /// Sets the display name of the variable with this id (`None` removes it).
+    /// Sets the display name of the variable with this **id** (`None` removes it). The
+    /// parameter is the id of the variable, not its display name.
     ///
     /// Fails with [`EditError::UnknownVariable`] when the graph holds no variable with the id.
     /// The `name` attribute of the variable is kept in step with the typed field, and the
@@ -353,19 +354,13 @@ impl GinsimModel {
     /// attribute names, which is the order every attribute of a GINsim document has; a name with
     /// a namespace prefix on an interpreted element — which the GINsim software never writes —
     /// may come back in a different order when the model is read again).
-    pub fn set_variable_name(
-        &mut self,
-        variable: &str,
-        name: Option<&str>,
-    ) -> Result<(), EditError> {
+    pub fn set_variable_name(&mut self, id: &str, name: Option<&str>) -> Result<(), EditError> {
         let found = self
             .graph
             .variables
             .iter_mut()
-            .find(|existing| existing.id == variable)
-            .ok_or_else(|| EditError::UnknownVariable {
-                id: variable.to_string(),
-            })?;
+            .find(|existing| existing.id == id)
+            .ok_or_else(|| EditError::UnknownVariable { id: id.to_string() })?;
         found.name = name.map(str::to_string);
         match name {
             Some(name) => match found
@@ -406,6 +401,101 @@ impl GinsimModel {
         }
         self.graph.edges.push(edge);
         Ok(())
+    }
+
+    /// Replaces the expression rules of the variable with this **id** (the parameter is the id,
+    /// not the display name).
+    ///
+    /// This is the way to change the expression-based update function of an existing variable.
+    /// An empty `terms` removes the expression rules; the variable keeps its parameter entries,
+    /// and a variable left with neither has no update function to read (the semantics report
+    /// `no-update-rule` for it). Each [`ExpressionTerm`] validates its own conditions when it is
+    /// built ([`ExpressionTerm::new`]), so no list of well-built terms can produce an invalid
+    /// value.
+    ///
+    /// Fails with [`EditError::UnknownVariable`] when the graph holds no variable with the id.
+    pub fn set_expression_terms(
+        &mut self,
+        id: &str,
+        terms: Vec<ExpressionTerm>,
+    ) -> Result<(), EditError> {
+        self.graph
+            .variables
+            .iter_mut()
+            .find(|existing| existing.id == id)
+            .ok_or_else(|| EditError::UnknownVariable { id: id.to_string() })?
+            .terms = terms;
+        Ok(())
+    }
+
+    /// Replaces the parameter entries of the variable with this **id** (the parameter is the id,
+    /// not the display name).
+    ///
+    /// This is the way to change the parameter-based update function of an existing variable;
+    /// see [`GinsimModel::set_expression_terms`] for the expression-based one. An empty list
+    /// removes the parameter entries.
+    ///
+    /// Fails with [`EditError::UnknownVariable`] when the graph holds no variable with the id.
+    pub fn set_parameters(
+        &mut self,
+        id: &str,
+        parameters: Vec<ParameterEntry>,
+    ) -> Result<(), EditError> {
+        self.graph
+            .variables
+            .iter_mut()
+            .find(|existing| existing.id == id)
+            .ok_or_else(|| EditError::UnknownVariable { id: id.to_string() })?
+            .parameters = parameters;
+        Ok(())
+    }
+
+    /// Removes the variable with this **id** and returns it.
+    ///
+    /// The edges that touch the variable go with it (an edge between variables the graph does
+    /// not hold is not a model the format can read back), and the `nodeorder` attribute and the
+    /// order the reader derives lose the id, keeping the order of everything else.
+    ///
+    /// Fails with [`EditError::UnknownVariable`] when the graph holds no variable with the id.
+    pub fn remove_variable(&mut self, id: &str) -> Result<Variable, EditError> {
+        let position = self
+            .graph
+            .variables
+            .iter()
+            .position(|existing| existing.id == id)
+            .ok_or_else(|| EditError::UnknownVariable { id: id.to_string() })?;
+        let variable = self.graph.variables.remove(position);
+        self.graph
+            .edges
+            .retain(|edge| edge.source != id && edge.target != id);
+        self.graph.node_order.retain(|ordered| ordered != id);
+        if let Some((_, order)) = self
+            .graph
+            .attributes
+            .iter_mut()
+            .find(|(name, _)| name == "nodeorder")
+        {
+            let kept: Vec<&str> = order
+                .split_whitespace()
+                .filter(|ordered| ordered != &id)
+                .collect();
+            *order = kept.join(" ");
+        }
+        Ok(variable)
+    }
+
+    /// Removes and returns the edge at position `index` of [`GinmlGraph::edges`], in the order
+    /// the graph keeps them.
+    ///
+    /// Fails with [`EditError::IndexOutOfRange`] when there is no such edge.
+    pub fn remove_edge(&mut self, index: usize) -> Result<Edge, EditError> {
+        if index >= self.graph.edges.len() {
+            return Err(EditError::IndexOutOfRange {
+                index,
+                len: self.graph.edges.len(),
+            });
+        }
+        Ok(self.graph.edges.remove(index))
     }
 
     /// Sets the initial conditions of the model: the named states and the inputs of the

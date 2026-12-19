@@ -23,6 +23,14 @@ pub enum EditError {
         /// The id the operation named.
         id: String,
     },
+    /// An index passed to a `remove_*` method is not a position of the collection.
+    #[error("there is no element at index {index}; the collection holds {len}")]
+    IndexOutOfRange {
+        /// The index that was passed.
+        index: usize,
+        /// How many elements the collection holds.
+        len: usize,
+    },
 }
 
 /// The errors of reading a model from the file system.

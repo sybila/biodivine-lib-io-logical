@@ -124,6 +124,8 @@
 //!   not fit in 32 bits;
 //! - `unexpected-constant` — an expression holds a number; the expressions of the format have no
 //!   constants;
+//! - `invalid-expression-operator` — an expression applies a prefix or binary operator the
+//!   expressions of the format do not define (only `!`, `&` and `|` are);
 //! - `unresolvable-interaction` — an interaction of a parameter entry matches neither an edge id
 //!   nor a pair of variables the graph holds;
 //! - `no-update-rule` — the variable carries neither expression rules, parameter entries nor a
@@ -131,7 +133,32 @@
 //!
 //! # Example
 //!
-//! See [`GinsimModel`], which reads a small archive held in memory.
+//! ```
+//! use biodivine_lib_io_ginsim::{Edge, ExpressionTerm, GinsimModel, Sign, Variable};
+//!
+//! // Build a two-variable model, edit one update function, write it and read it back.
+//! let mut model = GinsimModel::new();
+//! model
+//!     .add_variable(
+//!         Variable::builder("A").with_expression_term(1, ["B"]).build(),
+//!     )
+//!     .expect("a fresh graph");
+//! model.add_variable(Variable::builder("B").build()).expect("a fresh graph");
+//! model
+//!     .add_edge(Edge::builder("B", "A").with_sign(Sign::Positive).build())
+//!     .expect("both variables exist");
+//!
+//! // The edit: `A` now updates to `!B`.
+//! model
+//!     .set_expression_terms("A", vec![ExpressionTerm::new(1, vec!["!B".to_string()])])
+//!     .expect("A exists");
+//!
+//! let bytes = model.write_bytes();
+//! let again = GinsimModel::read_bytes(&bytes)
+//!     .expect("the written archive holds a model")
+//!     .into_value();
+//! assert_eq!(again, model);
+//! ```
 //!
 //! [`DtdResolver`]: crate::DtdResolver
 
