@@ -16,8 +16,9 @@
 //! initial value, which has no level.
 //!
 //! [`from_logical`] writes a common model back as a `BooleannetModel`. Every variable gets a
-//! rule, so an input that nothing references is still written, as the identity `x* = x` (defect
-//! D10). An initial level becomes an initial-value statement. Names the format cannot write are
+//! rule, so an input that nothing references is still written, as the identity `x* = x`; dropping
+//! such an input would lose a variable of the model. An initial level becomes an initial-value
+//! statement. Names the format cannot write are
 //! refused by default and rewritten injectively under [`Renaming::Allow`];
 //! a name with a `+` is valid here and kept as written, which is what keeps the original name
 //! alive for the formats that cannot write it.
