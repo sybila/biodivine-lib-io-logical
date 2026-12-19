@@ -197,6 +197,14 @@ impl MaBoSSModel {
         &mut self.network
     }
 
+    /// Replaces the network of the model.
+    ///
+    /// The name the `.bnd` part was read from stays: it names the part in the archive, and the
+    /// replacement is written to the same part.
+    pub fn set_network(&mut self, network: BndModel) {
+        self.network = network;
+    }
+
     /// The name the `.bnd` part was read from, empty for a model that was not read from parts.
     pub fn network_name(&self) -> &str {
         &self.network_name

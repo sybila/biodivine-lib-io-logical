@@ -106,13 +106,35 @@
 //!
 //! # Example
 //!
-//! See [`MaBoSSModel`], which reads a network and a configuration from memory, and
-//! [`BndModel`], which reads a `.bnd` file.
+//! ```
+//! use std::str::FromStr;
+
+//! use biodivine_lib_io_core::parse_expression;
+//! use biodivine_lib_io_maboss::{Attribute, MaBoSSModel};
+//!
+//! // Read a network, then change one node's rate in place.
+//! let mut model = MaBoSSModel::from_str(
+//!     "node a { rate_up = 1; rate_down = 0; }\nnode b { rate_up = 0; rate_down = 1; }\n",
+//! )
+//! .expect("a valid network");
+//! let b = model.network_mut().node_mut("b").expect("the network declares b");
+//! b.set_attribute(Attribute::expression(
+//!     "rate_up",
+//!     parse_expression(&biodivine_lib_io_maboss::dialect(), "a")
+//!         .expect("a valid expression")
+//!         .into_value(),
+//! ));
+//! assert!(model.network().to_string().contains("rate_up = a"));
+//! // Reading the written file back gives the same model.
+//! let again = MaBoSSModel::from_str(&model.network().to_string()).expect("valid");
+//! assert_eq!(again.network(), model.network());
+//! ```
 
 mod bnd;
 mod comment;
 mod derive;
 mod dialect;
+mod error;
 mod eval;
 mod expr;
 mod lexer;
@@ -129,6 +151,7 @@ pub use crate::derive::{
     ParameterValues,
 };
 pub use crate::dialect::dialect;
+pub use crate::error::ModelError;
 pub use crate::eval::{EvalIssue, evaluate};
 pub use crate::model::{ConfigPart, MaBoSSModel};
 pub use crate::runconfig::{

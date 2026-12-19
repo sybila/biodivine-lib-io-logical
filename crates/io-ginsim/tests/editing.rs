@@ -16,9 +16,7 @@ fn two_variable_model() -> GinsimModel {
         )
         .expect("fresh");
     model
-        .add_variable(
-            Variable::builder("B").with_base_value(1).as_input().build()
-        )
+        .add_variable(Variable::builder("B").with_base_value(1).as_input().build())
         .expect("fresh");
     model
         .add_edge(Edge::builder("B", "A").with_sign(Sign::Positive).build())

@@ -107,9 +107,6 @@
 //! - `duplicate-node` — the network declares the same node twice (an error; `to_logical`).
 //! - `unresolvable-parameter` — an assignment of the configuration does not denote a number
 //!   (an error; `to_logical`).
-//! - `derivation-failed` — a problem of the derivation outside the variants above: the error
-//!   type of the format crate is non-exhaustive, and a variant a later version adds is reported
-//!   under this code, with its message (an error; `to_logical`).
 //! - `rate-call-not-expressible` — a derived function calls `log` or `exp`, which the reference
 //!   implementation interprets; the common model holds only uninterpreted calls, and reading an
 //!   interpreted one as uninterpreted would change its meaning (an error; `to_logical`).
@@ -539,18 +536,9 @@ fn fail(errors: Vec<ReportEntry>) -> ConversionError {
 
 /// The kebab-case code of a derivation problem. Every variant names its offender in its message.
 fn derivation_code(error: &DerivationError) -> &'static str {
-    match error {
-        DerivationError::MissingParameter { .. } => "missing-parameter",
-        DerivationError::UnknownAlias { .. } => "unknown-alias",
-        DerivationError::AliasCycle { .. } => "alias-cycle",
-        DerivationError::UnknownFunction { .. } => "unknown-function",
-        DerivationError::UnknownNode { .. } => "unknown-node",
-        DerivationError::RateNotDecidable { .. } => "rate-not-decidable",
-        DerivationError::AliasExpansionTooLarge { .. } => "alias-expansion-too-large",
-        DerivationError::DuplicateNode { .. } => "duplicate-node",
-        DerivationError::UnresolvableParameter { .. } => "unresolvable-parameter",
-        _ => "derivation-failed",
-    }
+    // The variant-to-code mapping lives in io-maboss, exhaustive over its variants, so a variant
+    // added there cannot go out without a code chosen at its definition.
+    error.code()
 }
 
 // -------------------------------------------------------------------------------------------------

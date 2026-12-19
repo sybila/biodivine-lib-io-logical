@@ -466,6 +466,28 @@ pub enum DerivationError {
 /// work proportional to a model rather than to the doubling. No reference model comes near it.
 const ALIAS_EXPANSION_LIMIT: usize = 1_000_000;
 
+impl DerivationError {
+    /// The stable kebab-case diagnostic code of this problem.
+    ///
+    /// The mapping from a problem to its code lives here, at the definition of the problem: the
+    /// match is exhaustive over the variants of this crate, so a variant added later cannot go
+    /// out without a code chosen at its definition. Consumers (the converter of
+    /// `biodivine-lib-io-logical`, Python bindings) report this code verbatim.
+    pub fn code(&self) -> &'static str {
+        match self {
+            DerivationError::MissingParameter { .. } => "missing-parameter",
+            DerivationError::UnknownAlias { .. } => "unknown-alias",
+            DerivationError::AliasCycle { .. } => "alias-cycle",
+            DerivationError::UnknownFunction { .. } => "unknown-function",
+            DerivationError::UnknownNode { .. } => "unknown-node",
+            DerivationError::RateNotDecidable { .. } => "rate-not-decidable",
+            DerivationError::AliasExpansionTooLarge { .. } => "alias-expansion-too-large",
+            DerivationError::DuplicateNode { .. } => "duplicate-node",
+            DerivationError::UnresolvableParameter { .. } => "unresolvable-parameter",
+        }
+    }
+}
+
 impl BndModel {
     /// Derives the Boolean function of every node from its rates, with the parameter values
     /// `values` — the ones of a run configuration, [`ParameterValues::from_config`] — and the

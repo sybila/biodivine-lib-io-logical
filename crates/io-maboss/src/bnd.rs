@@ -144,9 +144,44 @@ impl BndModel {
         self.nodes().find(|node| node.name() == name)
     }
 
+    /// The declaration of the node called `name`, mutably, if the model holds one.
+    ///
+    /// This is the way to edit an existing node: its attributes change in place through
+    /// [`NodeDecl::set_attribute`], at the position the declaration holds them.
+    pub fn node_mut(&mut self, name: &str) -> Option<&mut NodeDecl> {
+        self.elements.iter_mut().find_map(|element| match element {
+            Element::Node(node) if node.name() == name => Some(node),
+            _ => None,
+        })
+    }
+
     /// Appends a declaration to the model.
+    ///
+    /// This always appends, wherever the declaration stands: the grammar of the format accepts a
+    /// node declaration, a shorthand, a single expression, the `targets , factors` header and a
+    /// comment in any order and any number of times, so no element can break the round trip
+    /// (anything this appends, the parser reads back). A network that declares the same node
+    /// twice is refused by the *derivation* of the functions
+    /// ([`DerivationError::DuplicateNode`](crate::DerivationError::DuplicateNode)), which is the
+    /// layer that gives nodes meaning; use [`BndModel::remove_element`] to take a declaration
+    /// out again.
     pub fn add_element(&mut self, element: Element) {
         self.elements.push(element);
+    }
+
+    /// Removes and returns the declaration at position `index` of [`BndModel::elements`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::IndexOutOfRange`] when there is no such declaration.
+    pub fn remove_element(&mut self, index: usize) -> Result<Element, crate::ModelError> {
+        if index >= self.elements.len() {
+            return Err(crate::ModelError::IndexOutOfRange {
+                index,
+                len: self.elements.len(),
+            });
+        }
+        Ok(self.elements.remove(index))
     }
 }
 
@@ -234,13 +269,54 @@ impl NodeDecl {
     }
 
     /// Appends an item — an attribute or a comment — to the declaration.
+    ///
+    /// This appends even when the declaration already holds an attribute of the same name; the
+    /// reader of the written file keeps the **first** one, so an edit that must take effect use
+    /// [`NodeDecl::set_attribute`] instead.
     pub fn add_item(&mut self, item: NodeItem) {
         self.items.push(item);
     }
 
     /// Appends an attribute to the declaration.
+    ///
+    /// This appends even when the declaration already holds an attribute of the same name; the
+    /// reader of the written file keeps the **first** one, so an edit that must take effect use
+    /// [`NodeDecl::set_attribute`] instead.
     pub fn add_attribute(&mut self, attribute: Attribute) {
         self.items.push(NodeItem::Attribute(attribute));
+    }
+
+    /// Sets the attribute called the given name's name: replaces the first attribute of that
+    /// name when the declaration holds one, and appends when it holds none.
+    ///
+    /// This is the way to change an attribute of an existing node (a rate, the `logic`): the
+    /// position of the attribute in the declaration stays where the first one with that name
+    /// stood, and no duplicate is created.
+    pub fn set_attribute(&mut self, attribute: Attribute) {
+        match self
+            .items
+            .iter_mut()
+            .find(|item| matches!(item, NodeItem::Attribute(existing) if existing.name() == attribute.name()))
+        {
+            Some(NodeItem::Attribute(existing)) => *existing = attribute,
+            _ => self.items.push(NodeItem::Attribute(attribute)),
+        }
+    }
+
+    /// Removes and returns the item at position `index` of [`NodeDecl::items`], an attribute or
+    /// a comment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::IndexOutOfRange`] when there is no such item.
+    pub fn remove_item(&mut self, index: usize) -> Result<NodeItem, crate::ModelError> {
+        if index >= self.items.len() {
+            return Err(crate::ModelError::IndexOutOfRange {
+                index,
+                len: self.items.len(),
+            });
+        }
+        Ok(self.items.remove(index))
     }
 }
 
