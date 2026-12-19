@@ -85,8 +85,14 @@ impl Diagnostic {
         position: Position,
         message: impl Into<String>,
     ) -> Self {
+        let code = code.into();
+        debug_assert!(
+            is_kebab_case(&code),
+            "the diagnostic code {code:?} is not kebab-case: codes are stable, lowercase, \
+             hyphen-separated words (for example `nesting-too-deep`)"
+        );
         Self {
-            code: code.into(),
+            code,
             severity,
             span,
             position,
@@ -131,5 +137,42 @@ impl Display for Diagnostic {
             line = self.position.line(),
             column = self.position.column(),
         )
+    }
+}
+
+/// Whether `code` follows the kebab-case convention of diagnostic and report codes: one or more
+/// lowercase words of ASCII letters and digits, separated by single hyphens. Used by the
+/// debug-build check in [`Diagnostic::new`]; see the crate documentation for the convention.
+fn is_kebab_case(code: &str) -> bool {
+    !code.is_empty()
+        && code.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
+#[cfg(test)]
+mod kebab_tests {
+    use super::is_kebab_case;
+
+    #[test]
+    fn kebab_case_words() {
+        for code in ["a", "nesting-too-deep", "invalid-name", "b2a"] {
+            assert!(is_kebab_case(code), "{code:?}");
+        }
+        for code in [
+            "",
+            "A",
+            "a-b c",
+            "-a",
+            "a-",
+            "a--b",
+            "a_b",
+            "derivationFailed",
+        ] {
+            assert!(!is_kebab_case(code), "{code:?}");
+        }
     }
 }

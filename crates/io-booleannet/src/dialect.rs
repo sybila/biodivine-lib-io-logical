@@ -19,14 +19,17 @@ use crate::parser::NESTING_LIMIT;
 /// and `-`, with a letter, `_`, `+` or `-` first). The reserved words `True`, `False` and
 /// `Random` are read as names inside an expression, exactly as the file parser reads them; a
 /// name that is one of `and`, `or` or `not` cannot be an operand and the dialect rejects it as
-/// an operator in operand position. Calls are not part of the grammar and are rejected.
+/// an operator in operand position. Calls are not part of the grammar and are rejected, and so
+/// are bare numbers: names such as `IL-2` or `Ca2+c` matter far more in real files than numbers
+/// that the file parser only accepts with a warning (`number-outside-grammar`).
 ///
 /// ```
 /// use biodivine_lib_io_booleannet::dialect;
 /// use biodivine_lib_io_core::parse_expression;
 ///
-/// let tree = parse_expression(&dialect(), "not a and b | c").expect("valid");
-/// assert!(tree.to_string().contains("not"));
+/// let dialect = dialect();
+/// let tree = parse_expression(&dialect, "not a and b or c").expect("valid").into_value();
+/// assert_eq!(dialect.print_expression(&tree), "not a and b or c");
 /// ```
 pub fn dialect() -> Dialect {
     let identifier = CharClass::ascii_letters()
@@ -38,10 +41,10 @@ pub fn dialect() -> Dialect {
         .with_operator(Operator::binary("and", 2, Associativity::Left))
         .with_operator(Operator::prefix("not", 3))
         .with_identifier_spec(IdentifierSpec::new(
-            identifier.clone().union(CharClass::ascii_digits()),
-            identifier,
+            identifier.clone(),
+            identifier.union(CharClass::ascii_digits()),
         ))
-        .with_numbers(NumberSpec::Integer)
+        .with_numbers(NumberSpec::None)
         .with_calls(CallSpec::none())
         .with_nesting_limit(NESTING_LIMIT)
         .build()

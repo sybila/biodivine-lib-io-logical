@@ -528,9 +528,10 @@ impl AeonModel {
         Ok(())
     }
 
-    /// Appends an annotation. Annotations have no cross-line invariant, so this cannot fail;
-    /// an annotation that cannot be written as one line is refused when it is constructed
-    /// ([`Annotation::new`]).
+    /// Appends an annotation. Unlike [`AeonModel::add_regulation`] and its siblings this cannot
+    /// fail, so it does not return a `Result`: an annotation has no cross-line invariant — it
+    /// is one line of text under a `#!` — and an annotation that cannot be written as one line
+    /// is refused when it is constructed ([`Annotation::new`]), not when it is added.
     pub fn add_annotation(&mut self, annotation: Annotation) {
         self.elements.push(Element::Annotation(annotation));
     }

@@ -61,6 +61,12 @@ pub(crate) fn print(dialect: &Dialect, expression: &Expression) -> String {
                     let operand_parens =
                         needs_parens(dialect, operand, operator, true, Side::Right);
                     stack.push(Frame::Node(operand, operand_parens));
+                    // A word-like operator (`not`) must be separated from an operand that
+                    // starts with a name character, or the two run together into one token
+                    // (`nota`); a symbol operator (`!`) never needs it.
+                    let separated = operator.chars().last().is_some_and(is_word_char)
+                        && starts_with_name_char(operand, operand_parens);
+                    stack.push(Frame::Text(if separated { " " } else { "" }));
                     stack.push(Frame::Text(operator));
                     if parens {
                         stack.push(Frame::Text("("));
@@ -210,5 +216,34 @@ fn needs_parens(
                 Associativity::NonAssociative => true,
             }
         }
+    }
+}
+
+/// Whether `c` can be part of a name or a word-like operator, so that two of its occurrences
+/// from adjacent pieces run together into one token.
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '+' || c == '-'
+}
+
+/// Whether printing `node` (with `parens` wrappers) starts with a character that can continue a
+/// name, and so must be separated from a word-like operator before it. The walk is iterative in
+/// depth of nesting of conditionals only (a conditional chain cannot be deep without the whole
+/// expression being deep, which the nesting limit bounds).
+fn starts_with_name_char(node: &Expression, parens: bool) -> bool {
+    if parens {
+        return false;
+    }
+    match node {
+        Expression::Identifier { name, .. } | Expression::Literal { text: name, .. } => {
+            name.chars().next().is_some_and(is_word_char)
+        }
+        Expression::Call { name, .. } => name.chars().next().is_some_and(is_word_char),
+        Expression::Prefix { operator, .. } | Expression::Infix { operator, .. } => {
+            operator.chars().next().is_some_and(is_word_char)
+        }
+        Expression::Conditional { condition, .. } => starts_with_name_char(
+            condition,
+            matches!(**condition, Expression::Conditional { .. }),
+        ),
     }
 }

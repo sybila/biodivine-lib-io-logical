@@ -187,3 +187,42 @@ fn the_tokenizer_agrees_with_the_parser_on_random_text() {
         }
     }
 }
+
+/// A word-like prefix operator (`not`, as the BooleanNet format writes it) must be printed
+/// separated from a name operand, or `not a` prints as `nota`, which tokenizes as one name.
+#[test]
+fn word_like_prefix_operators_stay_separated() {
+    let dialect = Dialect::builder()
+        .with_operator(Operator::binary(
+            "or",
+            1,
+            biodivine_lib_io_core::Associativity::Left,
+        ))
+        .with_operator(Operator::binary(
+            "and",
+            2,
+            biodivine_lib_io_core::Associativity::Left,
+        ))
+        .with_operator(Operator::prefix("not", 3))
+        .with_numbers(NumberSpec::None)
+        .with_calls(biodivine_lib_io_core::CallSpec::none())
+        .build()
+        .expect("valid");
+    for text in [
+        "not a",
+        "not not a",
+        "not a and b",
+        "not (a or b)",
+        "not a or b",
+    ] {
+        let tree = parse_expression(&dialect, text)
+            .unwrap_or_else(|e| panic!("{text:?}: {e}"))
+            .into_value();
+        let printed = dialect.print_expression(&tree);
+        let again = parse_expression(&dialect, &printed)
+            .unwrap_or_else(|e| panic!("{text:?} printed as {printed:?}: {e}"))
+            .into_value();
+        assert_eq!(again, tree);
+        assert_eq!(dialect.print_expression(&again), printed);
+    }
+}

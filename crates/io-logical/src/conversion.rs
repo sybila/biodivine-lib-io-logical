@@ -35,8 +35,14 @@ impl ReportEntry {
         variable: Option<VariableName>,
         message: impl Into<String>,
     ) -> Self {
+        let code = code.into();
+        debug_assert!(
+            is_kebab_case(&code),
+            "the report code {code:?} is not kebab-case: codes are stable, lowercase, \
+             hyphen-separated words (for example `renamed`)"
+        );
         ReportEntry {
-            code: code.into(),
+            code,
             variable,
             message: message.into(),
         }
@@ -236,4 +242,16 @@ impl ConversionOptions {
         self.dynamics = dynamics;
         self
     }
+}
+
+/// Whether `code` follows the kebab-case convention (see `biodivine_lib_io_core`); duplicated
+/// from io-core, where it is private, for the debug-build check in [`ReportEntry::new`].
+fn is_kebab_case(code: &str) -> bool {
+    !code.is_empty()
+        && code.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
