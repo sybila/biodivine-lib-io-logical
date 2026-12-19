@@ -36,7 +36,7 @@ pub(crate) fn is_constant_text(text: &str) -> bool {
 /// reference parser builds its trees; the associativity is data of the dialect, not of a
 /// private parser, and a test compares the trees with the reference implementation's.
 ///
-/// Identifiers are `.aeon` names (see [`name_chars`]); there are no numeric literals — `0` and
+/// Identifiers are `.aeon` names (the `name_chars` character class of the crate); there are no numeric literals — `0` and
 /// `1` are names that the format reads as constants, so the dialect keeps them as identifiers.
 /// Any name may be called with any number of arguments (uninterpreted function parameters);
 /// whether a call is consistent with the rest of the model is checked by the parser of this
