@@ -63,11 +63,7 @@ fn functions_equal_unary(
 /// A BMA model from its variables and relationships.
 fn model(variables: Vec<BmaVariable>, relationships: Vec<BmaRelationship>) -> BmaModel {
     BmaModel::new(
-        BmaNetwork {
-            name: String::new(),
-            variables,
-            relationships,
-        },
+        BmaNetwork::new(variables, relationships),
         BmaLayout::default(),
         BTreeMap::new(),
     )
@@ -583,12 +579,12 @@ fn relationships_become_regulations_and_an_unknown_type_keeps_an_unknown_sign() 
         vec![
             BmaRelationship::new_activator(0, 0, 1),
             BmaRelationship::new_inhibitor(1, 1, 0),
-            BmaRelationship {
-                id: 2,
-                from_variable: 0,
-                to_variable: 1,
-                r#type: RelationshipType::Unknown("Stimulus".to_string()),
-            },
+            BmaRelationship::new(
+                2,
+                0,
+                1,
+                RelationshipType::Unknown("Stimulus".to_string()),
+            ),
         ],
     );
     let conversion = bma::to_logical(&model).expect("the relationships are read");
@@ -802,10 +798,10 @@ fn a_shifted_range_is_written_from_zero() {
         bma::from_logical(&model, &ConversionOptions::default()).expect("the model is written");
     let written = conversion
         .value()
-        .network
+        .network()
         .find_variable(0)
         .expect("the variable");
-    assert_eq!(written.range, (0, 2));
+    assert_eq!(written.range(), (0, 2));
 }
 
 #[test]
@@ -943,18 +939,18 @@ fn a_condition_nesting_beyond_the_formats_parser_is_refused() {
 #[test]
 fn an_invalid_formula_is_an_error_naming_the_variable() {
     let model = model(
-        vec![BmaVariable {
-            id: 0,
-            name: "y".to_string(),
-            range: (0, 1),
-            formula: Some(Err(
-                biodivine_lib_io_bma::update_function::InvalidBmaExpression {
-                    expression: "var(0 +".to_string(),
-                    position: 6,
-                    message: "an unbalanced group".to_string(),
-                },
+        vec![BmaVariable::from_parts(
+            0,
+            "y".to_string(),
+            (0, 1),
+            Some(biodivine_lib_io_bma::Formula::Invalid(
+                biodivine_lib_io_bma::update_function::InvalidBmaExpression::new(
+                    "var(0 +",
+                    6,
+                    "an unbalanced group",
+                ),
             )),
-        }],
+        )],
         Vec::new(),
     );
     let error = bma::to_logical(&model).expect_err("the invalid formula is refused");
@@ -1077,7 +1073,7 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
         let mut valuation = BTreeMap::new();
         valuation.insert(0u32, level);
         let output = read_back
-            .network
+            .network()
             .evaluate(1, &valuation)
             .expect("the evaluation");
         assert_eq!(
@@ -1102,9 +1098,9 @@ fn the_indicator_of_a_comparison_selects_exactly_the_threshold() {
 #[test]
 fn the_layout_metadata_and_name_of_a_read_model_are_reported() {
     let mut model = model(vec![boolean(0, "a", "0")], Vec::new());
-    model.network.name = "the name".to_string();
+    model.network_mut().set_name("the name");
     model
-        .metadata
+        .metadata_mut()
         .insert("biocheck_version".to_string(), "1.0".to_string());
     let conversion = bma::to_logical(&model).expect("the model is read");
     let codes: Vec<&str> = conversion
@@ -1123,18 +1119,18 @@ fn the_ids_map_of_a_written_model_covers_every_variable() {
     // variable of the model, with the ids in the order of the model.
     let model = boolean_model();
     let conversion = bma::from_logical(&model, &ConversionOptions::default()).unwrap();
-    let written = &conversion.value().network;
-    assert_eq!(written.variables.len(), model.variables().len());
+    let written = conversion.value().network();
+    assert_eq!(written.variables().len(), model.variables().len());
     let ids: HashMap<u32, ()> = written
-        .variables
+        .variables()
         .iter()
-        .map(|variable| (variable.id, ()))
+        .map(|variable| (variable.id(), ()))
         .collect();
-    assert_eq!(ids.len(), written.variables.len());
-    for (index, variable) in written.variables.iter().enumerate() {
-        assert_eq!(variable.id, u32::try_from(index).unwrap());
+    assert_eq!(ids.len(), written.variables().len());
+    for (index, variable) in written.variables().iter().enumerate() {
+        assert_eq!(variable.id(), u32::try_from(index).unwrap());
         assert_eq!(
-            variable.name,
+            variable.name(),
             model.variables()[index].identifier().to_string()
         );
     }

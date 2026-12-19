@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "biodivine-lib-io-bma"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "biodivine-lib-bdd",

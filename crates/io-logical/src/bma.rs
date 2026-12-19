@@ -226,7 +226,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use biodivine_lib_io_bma::{
-    BmaLayout, BmaModel, BmaNetwork, BmaRelationship, BmaVariable, RelationshipType,
+    BmaLayout, BmaModel, BmaNetwork, BmaRelationship, BmaVariable, Formula, RelationshipType,
     update_function::{AggregateFn, ArithOp, BmaExpressionNodeData, BmaUpdateFunction, Literal},
 };
 
@@ -358,33 +358,33 @@ pub fn to_logical_with(
 
     // The ids the model declares, and the ones it declares more than once.
     let mut seen_ids: HashSet<u32> = HashSet::new();
-    for variable in &model.network.variables {
-        if !seen_ids.insert(variable.id) {
+    for variable in model.network().variables() {
+        if !seen_ids.insert(variable.id()) {
             errors.push(entry(
                 "duplicate-variable-id",
                 None,
                 format!(
                     "the model declares the variable id {} twice; a BMA variable id must be \
                      unique",
-                    variable.id
+                    variable.id()
                 ),
             ));
         }
-        if variable.range.0 > variable.range.1 {
+        if variable.range().0 > variable.range().1 {
             errors.push(entry(
                 "invalid-range",
                 None,
                 format!(
                     "the variable id {} has the range {}..={}, which does not start at or below \
                      where it ends",
-                    variable.id, variable.range.0, variable.range.1
+                    variable.id(), variable.range().0, variable.range().1
                 ),
             ));
         }
     }
 
     // The names the common model can hold: distinct and non-empty, in the order of the variables.
-    let (names, renamings) = import_names(&model.network, &mut errors);
+    let (names, renamings) = import_names(model.network(), &mut errors);
     report.extend(renamings);
 
     if !errors.is_empty() {
@@ -393,12 +393,12 @@ pub fn to_logical_with(
 
     // The variables, in the order of the network.
     let mut logical = LogicalModel::new();
-    for variable in &model.network.variables {
+    for variable in model.network().variables() {
         let name = names
-            .get(&variable.id)
+            .get(&variable.id())
             .cloned()
             .expect("every variable has a name");
-        let (low, high) = variable.range;
+        let (low, high) = variable.range();
 
         let mut read_variable = Variable::new(name.clone());
         if low == high {
@@ -450,7 +450,7 @@ pub fn to_logical_with(
             .set_max_level(Level::new(high - low))
             .expect("the range is not constant, so the width is at least 1");
         let update_function = import_update_function(
-            &model.network,
+            model.network(),
             variable,
             &names,
             options,
@@ -466,8 +466,8 @@ pub fn to_logical_with(
     }
 
     // The relationships, in the order of the network.
-    for relationship in &model.network.relationships {
-        let source = match names.get(&relationship.from_variable) {
+    for relationship in model.network().relationships() {
+        let source = match names.get(&relationship.source()) {
             Some(name) => name.clone(),
             None => {
                 errors.push(entry(
@@ -476,13 +476,13 @@ pub fn to_logical_with(
                     format!(
                         "the relationship {} starts at the variable id {}, which the model does \
                          not define",
-                        relationship.id, relationship.from_variable
+                        relationship.id(), relationship.source()
                     ),
                 ));
                 continue;
             }
         };
-        let target = match names.get(&relationship.to_variable) {
+        let target = match names.get(&relationship.target()) {
             Some(name) => name.clone(),
             None => {
                 errors.push(entry(
@@ -491,13 +491,13 @@ pub fn to_logical_with(
                     format!(
                         "the relationship {} ends at the variable id {}, which the model does \
                          not define",
-                        relationship.id, relationship.to_variable
+                        relationship.id(), relationship.target()
                     ),
                 ));
                 continue;
             }
         };
-        let (sign, invalid_type) = match &relationship.r#type {
+        let (sign, invalid_type) = match &relationship.relationship_type() {
             RelationshipType::Activator => (Sign::Positive, None),
             RelationshipType::Inhibitor => (Sign::Negative, None),
             RelationshipType::Unknown(value) => (Sign::Unknown, Some(value.clone())),
@@ -509,7 +509,7 @@ pub fn to_logical_with(
                 format!(
                     "the relationship {} has the type `{value}`, which the format does not \
                      define; the regulation keeps an unknown sign",
-                    relationship.id
+                    relationship.id()
                 ),
             ));
         }
@@ -524,21 +524,21 @@ pub fn to_logical_with(
     }
 
     // The parts of the model the common model has no place for.
-    if !model.network.name.is_empty() {
+    if !model.network().name().is_empty() {
         report.push(entry(
             "model-name-dropped",
             None,
             format!(
                 "the model's name `{}` has no counterpart in the common model; it is dropped",
-                model.network.name
+                model.network().name()
             ),
         ));
     }
-    if !model.layout.variables.is_empty()
-        || !model.layout.containers.is_empty()
-        || !model.layout.description.is_empty()
-        || model.layout.zoom_level.is_some()
-        || model.layout.pan.is_some()
+    if !model.layout().variables().is_empty()
+        || !model.layout().containers().is_empty()
+        || !model.layout().description().is_empty()
+        || model.layout().zoom_level().is_some()
+        || model.layout().pan().is_some()
     {
         report.push(entry(
             "layout-dropped",
@@ -547,8 +547,8 @@ pub fn to_logical_with(
              counterpart in the common model; it is dropped",
         ));
     }
-    if !model.metadata.is_empty() {
-        let keys: Vec<&str> = model.metadata.keys().map(String::as_str).collect();
+    if !model.metadata().is_empty() {
+        let keys: Vec<&str> = model.metadata().keys().map(String::as_str).collect();
         report.push(entry(
             "model-metadata-dropped",
             None,
@@ -579,10 +579,10 @@ fn import_names(
     // occurrence and by no later variable.
     let mut taken: HashSet<String> = HashSet::new();
 
-    for variable in &network.variables {
-        let original = variable.name.as_str();
+    for variable in network.variables() {
+        let original = variable.name();
         let base = if original.is_empty() {
-            format!("var_{}", variable.id)
+            format!("var_{}", variable.id())
         } else {
             original.to_owned()
         };
@@ -609,7 +609,7 @@ fn import_names(
                 format!(
                     "no free name could be generated for the variable id {} within 10,000 \
                      attempts",
-                    variable.id
+                    variable.id()
                 ),
             ));
             continue;
@@ -620,7 +620,7 @@ fn import_names(
                 format!(
                     "the variable id {} has an empty name, which the common model cannot hold; \
                      it was renamed to `{chosen}`",
-                    variable.id
+                    variable.id()
                 )
             } else {
                 format!(
@@ -637,7 +637,7 @@ fn import_names(
         }
         match VariableName::new(chosen) {
             Ok(name) => {
-                names.insert(variable.id, name);
+                names.insert(variable.id(), name);
             }
             Err(_) => {
                 errors.push(entry(
@@ -645,7 +645,7 @@ fn import_names(
                     None,
                     format!(
                         "the name generated for the variable id {} is empty",
-                        variable.id
+                        variable.id()
                     ),
                 ));
             }
@@ -665,27 +665,28 @@ fn import_update_function(
     report: &mut Vec<ReportEntry>,
 ) -> UpdateFunction {
     let name = names
-        .get(&variable.id)
+        .get(&variable.id())
         .cloned()
         .expect("every variable has a name");
 
     // The formula: the one the variable holds, or the default function BMA gives it.
-    let function = match &variable.formula {
-        Some(Ok(function)) => function.clone(),
-        Some(Err(error)) => {
+    let function = match variable.formula() {
+        Some(Formula::Valid(function)) => function.clone(),
+        Some(Formula::Invalid(error)) => {
             errors.push(entry(
                 "invalid-formula",
                 Some(name.clone()),
                 format!(
                     "the update function of the variable is not an expression the format reads: \
                      {} at position {}",
-                    error.message, error.position
+                    error.message(),
+                    error.position()
                 ),
             ));
             return UpdateFunction::Unknown;
         }
         None => {
-            let function = default_update_function(network, variable.id);
+            let function = default_update_function(network, variable.id());
             report.push(entry(
                 "default-update-function",
                 Some(name.clone()),
@@ -699,9 +700,9 @@ fn import_update_function(
     // What the formula mentions, how deep it nests, and whether it is in the fragment the
     // node-by-node reading covers.
     let ranges: HashMap<u32, (u32, u32)> = network
-        .variables
+        .variables()
         .iter()
-        .map(|var| (var.id, var.range))
+        .map(|var| (var.id(), var.range()))
         .collect();
     let info = analyze_formula(&function, &ranges, names);
     let mut unknown = false;
@@ -721,7 +722,7 @@ fn import_update_function(
     }
 
     // The node-by-node reading, when it applies: a Boolean target and a formula in the fragment.
-    if variable.range == (0, 1)
+    if variable.range() == (0, 1)
         && let Some((selects_one, _)) = info.symbolic
     {
         let terms = if matches!(selects_one, Condition::False) {
@@ -744,7 +745,7 @@ fn import_update_function(
     let mut rows: u128 = 1;
     let mut too_large = false;
     for input in &inputs {
-        let span = u128::from(input.range.1 - input.range.0) + 1;
+        let span = u128::from(input.range().1 - input.range().0) + 1;
         rows = rows.saturating_mul(span);
         if rows > u128::try_from(options.table_size_limit).expect("a usize fits a u128") {
             too_large = true;
@@ -818,8 +819,8 @@ fn import_update_function(
     };
 
     // The terms: one per level, disjoint, the highest selected level winning.
-    let shift = target.range.0;
-    let highest = target.range.1 - shift;
+    let shift = target.range().0;
+    let highest = target.range().1 - shift;
     let highest_usize = usize::try_from(highest).expect("a BMA level fits a usize");
     let mut per_level: Vec<Vec<Condition>> = vec![Vec::new(); highest_usize + 1];
     for (levels, output) in &table {
@@ -832,7 +833,7 @@ fn import_update_function(
                 format!(
                     "the evaluation selected the level {output}, below the variable's range \
                      {}..={}",
-                    target.range.0, target.range.1
+                    target.range().0, target.range().1
                 ),
             ));
             return UpdateFunction::Unknown;
@@ -863,13 +864,13 @@ fn import_update_function(
 fn default_update_function(network: &BmaNetwork, var_id: u32) -> BmaUpdateFunction {
     let mut activators: Vec<u32> = Vec::new();
     let mut inhibitors: Vec<u32> = Vec::new();
-    for relationship in &network.relationships {
-        if relationship.to_variable != var_id {
+    for relationship in network.relationships() {
+        if relationship.target() != var_id {
             continue;
         }
-        match relationship.r#type {
-            RelationshipType::Activator => activators.push(relationship.from_variable),
-            RelationshipType::Inhibitor => inhibitors.push(relationship.from_variable),
+        match relationship.relationship_type() {
+            RelationshipType::Activator => activators.push(relationship.source()),
+            RelationshipType::Inhibitor => inhibitors.push(relationship.source()),
             RelationshipType::Unknown(_) => {}
         }
     }
@@ -1191,7 +1192,7 @@ fn evaluate_table(
     let spans: Vec<usize> = sources
         .iter()
         .map(|source| {
-            usize::try_from(source.range.1 - source.range.0).expect("a BMA range fits a usize") + 1
+            usize::try_from(source.range().1 - source.range().0).expect("a BMA range fits a usize") + 1
         })
         .collect();
     let mut index = vec![0usize; spans.len()];
@@ -1202,8 +1203,8 @@ fn evaluate_table(
         let mut levels: Vec<u32> = Vec::with_capacity(sources.len());
         for (position, source) in sources.iter().enumerate() {
             let step = u32::try_from(index[position]).expect("the index fits a u32");
-            let level = source.range.0 + step;
-            valuation.insert(source.id, target.normalize_input_level(source, level));
+            let level = source.range().0 + step;
+            valuation.insert(source.id(), target.normalize_input_level(source, level));
             levels.push(level);
         }
         let raw = function
@@ -1241,13 +1242,13 @@ fn row_condition(
     let mut comparisons: Vec<Condition> = Vec::new();
     for (source, level) in sources.iter().zip(levels) {
         let name = names
-            .get(&source.id)
+            .get(&source.id())
             .cloned()
             .expect("every source has a name");
         comparisons.push(Condition::comparison(
             name,
             ComparisonOperator::Equal,
-            Level::new(level - source.range.0),
+            Level::new(level - source.range().0),
         ));
     }
     Condition::and(comparisons)
@@ -1479,11 +1480,7 @@ pub fn from_logical(
         return Err(fail(errors));
     }
 
-    let network = BmaNetwork {
-        name: String::new(),
-        variables,
-        relationships,
-    };
+    let network = BmaNetwork::new(variables, relationships);
     Ok(Conversion::new(
         BmaModel::new(network, BmaLayout::default(), BTreeMap::new()),
         ConversionReport::new(report),
