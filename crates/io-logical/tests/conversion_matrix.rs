@@ -109,11 +109,12 @@
 //! test is not a passed test. The measurement knobs `CONVERSION_MATRIX_MODELS` (a
 //! comma-separated list of model ids, applied to every cohort) and `CONVERSION_MATRIX_COHORTS`
 //! (a comma-separated list of cohort names) exist for timing experiments and narrow the run; the
-//! default run uses every cohort in full. The cohorts run on their own threads and the models
-//! inside a cohort on a few worker threads — the models are independent and the run is heavy —
-//! and the outcomes are merged in the order of the models, so the printed tallies are
-//! deterministic. The run needs memory for the heaviest models of all four cohorts at once
-//! (tens of gigabytes on the corpus's own models).
+//! default run uses every cohort in full. The cohorts run on their own threads, the models of
+//! a cohort on a few worker threads, and the pairs of one model on a few more — the three levels
+//! are independent of each other and the run is heavy — and the outcomes are merged in the
+//! order of the models and of the pairs, so the printed tallies are deterministic whatever order
+//! the workers finish in. The run needs memory for the heaviest models of all four cohorts at
+//! once (tens of gigabytes on the corpus's own models).
 
 #![cfg(all(
     feature = "aeon",
@@ -1436,6 +1437,11 @@ enum PairOutcome {
 /// threads at a time. Each worker runs on a large stack: the comparisons walk deep conditions.
 const MATRIX_WORKERS: usize = 8;
 
+/// The number of threads the pairs of one model run on. The pairs are independent — each reads
+/// the round trips from the start and writes only its own outcome — and one heavy pair dominates
+/// a model's time, so the pairs of a model run in parallel as well as the models of a cohort.
+const PAIR_WORKERS: usize = 4;
+
 /// The 56 pair outcomes of one model, in the order of the pairs.
 fn run_model(
     cohort_name: &'static str,
@@ -1465,18 +1471,52 @@ fn run_model(
         from_start.push((format, outcome));
     }
 
-    let mut outcomes = Vec::with_capacity(pairs.len());
-    for (index, (a, b)) in pairs.iter().enumerate() {
-        let pair_started = std::time::Instant::now();
-        let outcome = run_pair(&id, &model.model, *a, *b, options, &from_start);
-        if pair_started.elapsed().as_secs_f64() > 1.0 {
-            eprintln!(
-                "[matrix:{cohort_name}] {id}: the pair ({a} → {b}) took {:.1}s",
-                pair_started.elapsed().as_secs_f64()
-            );
+    // The pairs of one model run on a few threads: they are independent of each other — each
+    // reads the round trips from the start and writes only its own outcome — and one heavy pair
+    // (a MaBoSS derivation of a model whose expressions hold a few hundred terms, measured at
+    // 60–90 minutes) dominates the model's time. The outcomes are merged in the order of the
+    // pairs, so the tally is deterministic whatever order the workers finish in.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let next_ref = &next;
+    let id_ref = &id;
+    let from_start_ref = &from_start;
+    let outcomes: Vec<(usize, PairOutcome)> = std::thread::scope(|scope| {
+        let pair_workers = PAIR_WORKERS.min(pairs.len());
+        let mut handles = Vec::new();
+        for _ in 0..pair_workers {
+            let handle = std::thread::Builder::new()
+                .stack_size(1 << 30)
+                .spawn_scoped(scope, move || {
+                    let mut local = Vec::new();
+                    loop {
+                        let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if index >= pairs.len() {
+                            break;
+                        }
+                        let (a, b) = pairs[index];
+                        let pair_started = std::time::Instant::now();
+                        let outcome =
+                            run_pair(id_ref, &model.model, a, b, options, from_start_ref);
+                        if pair_started.elapsed().as_secs_f64() > 1.0 {
+                            eprintln!(
+                                "[matrix:{cohort_name}] {id_ref}: the pair ({a} → {b}) took                                  {:.1}s",
+                                pair_started.elapsed().as_secs_f64()
+                            );
+                        }
+                        local.push((index, outcome));
+                    }
+                    local
+                })
+                .expect("spawn a matrix pair worker");
+            handles.push(handle);
         }
-        outcomes.push((index, outcome));
-    }
+        let mut all = Vec::new();
+        for handle in handles {
+            all.extend(handle.join().expect("a matrix pair worker panicked"));
+        }
+        all.sort_by_key(|(index, _)| *index);
+        all
+    });
     eprintln!(
         "[matrix:{cohort_name}] {id}: done in {:.1}s",
         started.elapsed().as_secs_f64()
