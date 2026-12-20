@@ -28,10 +28,12 @@
 //! target cannot express is rewritten injectively and reported) and dynamics allowed (what a
 //! format cannot hold exactly is rewritten and reported; the rewrites preserve the level every
 //! state selects). With renaming allowed, the round trip may rename variables; the comparison
-//! therefore aligns the two models *positionally* — the converters keep the order of the
-//! variables — and renames the expected model to the names the result holds before comparing.
-//! A difference in the number of variables, or in the maximum levels, fails the run: nothing
-//! may be dropped.
+//! therefore aligns the two models **by name**: a round that rewrote a name reports which name
+//! to which (the `renamed` entries of its report), and the expected model takes that mapping —
+//! exact whatever the order of the two models, which matters because a round trip through
+//! `.aeon` (no variable list; its reader collects the variables in the order they first appear)
+//! reorders them. A difference in the number of variables, or in the maximum levels, fails the
+//! run: nothing may be dropped.
 //!
 //! # The comparison, per encoding
 //!
