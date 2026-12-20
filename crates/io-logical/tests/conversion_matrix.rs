@@ -139,8 +139,9 @@ use biodivine_lib_io_bnet::BnetModel;
 use biodivine_lib_io_booleannet::BooleannetModel;
 use biodivine_lib_io_ginsim::GinsimModel;
 use biodivine_lib_io_logical::{
-    ComparisonOperator, Condition, ConversionOptions, Dynamics, LogicalModel, Renaming, Term,
-    UpdateFunction, VariableName, aeon, bma, bnet, booleannet, ginsim, maboss, sbml, tabular_qual,
+    ComparisonOperator, Condition, ConversionOptions, Dynamics, Level, LogicalModel, Renaming,
+    Term, UpdateFunction, VariableName, aeon, bma, bnet, booleannet, ginsim, maboss, sbml,
+    tabular_qual,
 };
 use biodivine_lib_io_maboss::MaBoSSModel;
 use biodivine_lib_io_tabular_qual::TabularQualModel;
@@ -410,22 +411,41 @@ fn compare_models(
         .iter()
         .map(|variable| variable.identifier().to_string())
         .collect();
-    for (index, (source, target)) in expected
+    // The comparison matches variables by name, so the two models need the same names: a round
+    // trip that rewrote a name is aligned by position — the converters keep the order of their
+    // source, and the positional mapping is sound for them. A round trip through a format
+    // without a variable list — `.aeon` collects its variables in the order they first appear —
+    // can reorder them, and the positional alignment would then map the wrong names to each
+    // other: when the two name sets are equal there is nothing to align and the comparison
+    // matches by name whatever the order.
+    let expected_names: BTreeSet<String> = expected
         .variables()
         .iter()
-        .zip(result.variables().iter())
-        .enumerate()
-    {
-        if source.max_level() != target.max_level() {
+        .map(|variable| variable.identifier().to_string())
+        .collect();
+    let result_names: BTreeSet<String> = result
+        .variables()
+        .iter()
+        .map(|variable| variable.identifier().to_string())
+        .collect();
+    let aligned = if expected_names == result_names {
+        expected.clone()
+    } else {
+        rename_positionally(expected, &targets)
+    };
+    for variable in aligned.variables() {
+        let other = result
+            .find_variable(variable.identifier())
+            .expect("the aligned names are the result's names");
+        if variable.max_level() != other.max_level() {
             return Err(format!(
-                "{context}: the variable in position {index} has maximum level {} after the \
-                 round and {} before it",
-                target.max_level().value(),
-                source.max_level().value()
+                "{context}: `{}` has maximum level {} after the round and {} before it",
+                variable.identifier(),
+                other.max_level().value(),
+                variable.max_level().value()
             ));
         }
     }
-    let aligned = rename_positionally(expected, &targets);
 
     let expected_multivalued = is_multivalued(expected);
     let result_multivalued = is_multivalued(result);
@@ -596,50 +616,50 @@ fn functions_equal_unary(
 
 /// The per-variable state enumeration: for every variable, every state of the variables its two
 /// functions mention (the variable itself included), the level each function selects must be
-/// the same. A function that is unknown on both sides agrees; an input (unknown with nothing
-/// referencing it) is read as the identity function, the reading every comparison of this test
-/// uses.
+/// the same. The counterpart of a variable is found by name, whatever the order of the two
+/// models. A function that is unknown on both sides agrees — a GINsim node without a rule is
+/// unknown on both sides of its round trip. An input (unknown with nothing referencing it) is
+/// read as the identity function, the reading every comparison of this test uses; an unknown
+/// function that is not an input on one side and a function on the other is a difference, not a
+/// normalization.
 fn enumerate_comparison(
     first: &LogicalModel,
     second: &LogicalModel,
     context: &str,
 ) -> Result<(), String> {
-    for (index, variable) in first.variables().iter().enumerate() {
-        let name = variable.identifier().to_string();
-        let other = &second.variables()[index];
-        assert_eq!(
-            other.identifier(),
-            variable.identifier(),
-            "aligned by position"
-        );
-        let first_function = normalized_function(first, variable.update_function(), &name)?;
-        let second_function = normalized_function(second, other.update_function(), &name)?;
-        let (Some(terms), Some(default)) = (first_function.terms(), first_function.default_level())
-        else {
-            return Err(format!(
-                "{context}: `{name}` has no function to compare after normalization"
-            ));
-        };
-        let other_terms = second_function
-            .terms()
-            .ok_or_else(|| format!("{context}: `{name}` lost its function after normalization"))?;
-        let other_default = second_function
-            .default_level()
-            .ok_or_else(|| format!("{context}: `{name}` lost its default after normalization"))?;
-
-        let states = mentioned_states(first, second, &name, &first_function, other_terms)?;
-        for state in &states {
-            let one = select(terms, default, state);
-            let other_level = select(other_terms, other_default, state);
-            if one != other_level {
-                let witness: Vec<String> = state
-                    .iter()
-                    .map(|(name, level)| format!("{name}={level}"))
-                    .collect();
+    for variable in first.variables() {
+        let name = variable.identifier();
+        let other = second
+            .find_variable(name)
+            .ok_or_else(|| format!("{context}: `{name}` is missing after the round"))?;
+        let one = normalized_function(first, variable.update_function(), name)?;
+        let two = normalized_function(second, other.update_function(), name)?;
+        match (one, two) {
+            // Both sides have no update function: they agree whatever the input status (the
+            // doc comment of `Normalized` explains when the status itself may differ).
+            (Normalized::Input | Normalized::Partial, Normalized::Input | Normalized::Partial) => {
+                continue;
+            }
+            (Normalized::Function(one), Normalized::Function(two)) => {
+                compare_function_states(first, second, name, &one, &two, context)?;
+            }
+            // An input against a function: the identity reading of the input.
+            (Normalized::Input, Normalized::Function(two)) => {
+                let identity = identity_function(first, name);
+                compare_function_states(first, second, name, &identity, &two, context)?;
+            }
+            (Normalized::Function(one), Normalized::Input) => {
+                let identity = identity_function(second, name);
+                compare_function_states(first, second, name, &one, &identity, context)?;
+            }
+            // A function on one side and an unknown function that is not an input on the other:
+            // the two sides disagree about whether the variable has dynamics at all.
+            (Normalized::Partial, Normalized::Function(_))
+            | (Normalized::Function(_), Normalized::Partial) => {
                 return Err(format!(
-                    "{context}: the update function of `{name}` selects level {one} in the \
-                     state [{}] and level {other_level} after the round",
-                    witness.join(", ")
+                    "{context}: the update function of `{name}` is unknown and the variable is \
+                     not an input on one side of the round, and a function on the other, so \
+                     there is no function to compare"
                 ));
             }
         }
@@ -647,48 +667,100 @@ fn enumerate_comparison(
     Ok(())
 }
 
-/// The function to compare for one variable: an input becomes its identity function, so that a
-/// round which writes the identity (`.bnet`, BooleanNet, BMA, MaBoSS under the identity
-/// handling) compares against a round which keeps the input flag (GINsim, SBML, TabularQual).
-/// An unknown function that is not an input on one side and a function on the other is a
-/// difference, not a normalization.
+/// The comparison of one variable's two functions over the states of the variables they mention.
+fn compare_function_states(
+    first: &LogicalModel,
+    second: &LogicalModel,
+    name: &VariableName,
+    one: &UpdateFunction,
+    two: &UpdateFunction,
+    context: &str,
+) -> Result<(), String> {
+    let target = name.to_string();
+    let (Some(terms), Some(default)) = (one.terms(), one.default_level()) else {
+        return Err(format!("{context}: `{target}` has no function to compare"));
+    };
+    let other_terms = two
+        .terms()
+        .ok_or_else(|| format!("{context}: `{target}` lost its function after the round"))?;
+    let other_default = two
+        .default_level()
+        .ok_or_else(|| format!("{context}: `{target}` lost its default after the round"))?;
+    let states = mentioned_states(first, second, &target, one, other_terms)?;
+    for state in &states {
+        let level_one = select(terms, default, state);
+        let level_two = select(other_terms, other_default, state);
+        if level_one != level_two {
+            let witness: Vec<String> = state
+                .iter()
+                .map(|(var, level)| format!("{var}={level}"))
+                .collect();
+            return Err(format!(
+                "{context}: the update function of `{target}` selects level {level_one} in the \
+                 state [{}] and level {level_two} after the round",
+                witness.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The function of one variable as the comparison reads it. The three cases:
+///
+/// - [`Normalized::Function`] — a specified function, as it is;
+/// - [`Normalized::Input`] — an unknown function with nothing regulating it. An input is read as
+///   its identity function when the other side has one (a round that writes the identity —
+///   `.bnet`, BooleanNet, BMA, MaBoSS under the identity handling — compares against a round
+///   that keeps the input flag — GINsim, SBML-qual, TabularQual), and as "no function" when both
+///   sides have none;
+/// - [`Normalized::Partial`] — an unknown function with something regulating it: "no function".
+///
+/// Two sides without a function agree whatever their input status: the comparison checks the
+/// update functions, and a variable whose function is unknown on both sides has no function to
+/// differ. The status itself can differ between the sides — the SBML-qual converter drops a
+/// regulation whose target has no transition (a species with no transition cannot carry a
+/// regulation input — the format has no other place for it) and reports it, which turns a
+/// partially specified variable into an input; the function is unknown on both sides either way.
+enum Normalized {
+    Input,
+    Partial,
+    Function(UpdateFunction),
+}
+
 fn normalized_function(
     model: &LogicalModel,
     function: &UpdateFunction,
-    name: &str,
-) -> Result<UpdateFunction, String> {
+    name: &VariableName,
+) -> Result<Normalized, String> {
     match function {
-        UpdateFunction::Specified { .. } => Ok(function.clone()),
-        UpdateFunction::Unknown
-            if model.is_input(&VariableName::new(name.to_string()).unwrap()) =>
-        {
-            let maximum = model
-                .find_variable(&VariableName::new(name.to_string()).unwrap())
-                .expect("the variable exists")
-                .max_level()
-                .value();
-            let variable = VariableName::new(name.to_string()).unwrap();
-            let terms: Vec<Term> = (1..=maximum)
-                .map(|level| {
-                    Term::new(
-                        biodivine_lib_io_logical::Level::new(level),
-                        Condition::Comparison {
-                            variable: variable.clone(),
-                            operator: ComparisonOperator::GreaterOrEqual,
-                            level: biodivine_lib_io_logical::Level::new(level),
-                        },
-                    )
-                })
-                .collect();
-            Ok(UpdateFunction::Specified {
-                terms,
-                default_level: biodivine_lib_io_logical::Level::new(0),
-            })
-        }
-        UpdateFunction::Unknown => Err(format!(
-            "the update function of `{name}` is unknown and the variable is not an input, so \
-             there is no function to compare"
-        )),
+        UpdateFunction::Specified { .. } => Ok(Normalized::Function(function.clone())),
+        UpdateFunction::Unknown if model.is_input(name) => Ok(Normalized::Input),
+        UpdateFunction::Unknown => Ok(Normalized::Partial),
+    }
+}
+
+/// The identity function of an input: the level is kept — `x >= k` for every level `k`, default 0.
+fn identity_function(model: &LogicalModel, name: &VariableName) -> UpdateFunction {
+    let maximum = model
+        .find_variable(name)
+        .expect("the variable exists")
+        .max_level()
+        .value();
+    let terms: Vec<Term> = (1..=maximum)
+        .map(|level| {
+            Term::new(
+                Level::new(level),
+                Condition::Comparison {
+                    variable: name.clone(),
+                    operator: ComparisonOperator::GreaterOrEqual,
+                    level: Level::new(level),
+                },
+            )
+        })
+        .collect();
+    UpdateFunction::Specified {
+        terms,
+        default_level: Level::new(0),
     }
 }
 
@@ -861,27 +933,37 @@ impl CohortModel {
     }
 }
 
-/// The largest number of terms a starting function of the matrix may hold. The disjointness
-/// rewrite (the TabularQual, SBML-qual and BMA exports) and the multi-valued-to-Boolean encoding
-/// build the masked condition of every term from the disjunction of all the earlier ones, so
-/// their work and memory grow with the square of the number of terms: the merged GINsim function
-/// of 5,172 terms allocates tens of gigabytes, while a function of 1,011 terms stays under a
-/// couple of gigabytes (measured; the behaviour is recorded in the run's notes as a performance
-/// defect of the converters, not of the matrix). Models above the budget are excluded from the
-/// matrix and listed with their term count — `EXCLUDED_MODELS` below, asserted in both
-/// directions so the list cannot go stale; their conversions are covered by the per-format
-/// corpus suites, which round-trip every model of every format.
-const MAX_START_TERMS: usize = 1_024;
+/// The largest number of terms a starting function of the matrix may hold. Two measured
+/// behaviours of the corpus's merged GINsim functions — the level-wise maximum of the parameter
+/// table and the expression rules — make the conversions of a model above the budget impossible
+/// or impractical: the disjointness rewrite (the TabularQual, SBML-qual and BMA exports) and the
+/// multi-valued-to-Boolean encoding build the masked condition of every term from the disjunction
+/// of all the earlier ones, so their work and memory grow with the square of the number of terms
+/// (a function of 5,172 terms allocates over 100 GB), and the encoded expressions of a function
+/// of a few hundred terms with large conditions nest deeper than the Boolean formats' limit of
+/// 1,000,000 groupings (measured: a 24 MB expression the formats refuse) while their MaBoSS
+/// derivation exceeds the alias-expansion limit. Both are recorded in the run's notes as
+/// properties of the converters and the formats, not of the matrix. Models above the budget are
+/// excluded from the matrix and listed with their term count — `EXCLUDED_MODELS` below, asserted
+/// in both directions so the list cannot go stale; their conversions are covered by the per-
+/// format corpus suites, which round-trip every model of every format.
+const MAX_START_TERMS: usize = 500;
 
 /// The models the budget excludes, per cohort: the cohort name and the model ids, each holding a
 /// function of more than [`MAX_START_TERMS`] terms. The test asserts that the exclusion list is
 /// exactly this: a corpus model that grows above the budget (or one that shrinks below it) fails
 /// the run until the list is updated with a reason.
 const EXCLUDED_MODELS: &[(&str, &[&str])] = &[
-    // The cell-cycle models of the GINsim corpus, whose merged functions (the level-wise maximum
-    // of the parameter table and the expression rules) hold thousands of terms: 146 (`Sic1`,
-    // 5,172), 152 (`cROS`, 3,324) and 159 (`Cdc6`, 5,172).
-    ("ginsim", &["146", "152", "159"]),
+    // The cell-cycle and signalling models of the GINsim corpus, whose merged functions (the
+    // level-wise maximum of the parameter table and the expression rules) hold hundreds to
+    // thousands of terms: 146 (`Sic1`, 5,172), 152 (`cROS`, 3,324), 159 (`Cdc6`, 5,172),
+    // 089 (`p53`, 766) and 156 (`STAT3`, 1,011). The first three allocate over 100 GB under the
+    // disjointness and encoding rewrites (quadratic in the number of terms); the last two write,
+    // under the encoding, expressions whose nesting exceeds the Boolean formats' limit of
+    // 1,000,000 groupings (measured: a 24 MB expression) and whose MaBoSS derivation exceeds the
+    // alias-expansion limit — the formats refuse them, and the matrix asserts nothing about
+    // them. The per-format corpus suites round-trip every one of these models.
+    ("ginsim", &["089", "146", "152", "156", "159"]),
 ];
 
 /// A named set of models the matrix walks.
@@ -1259,9 +1341,16 @@ fn expected_error(model: &LogicalModel, format: Format) -> Option<&'static str> 
         format,
         Format::Bnet | Format::Booleannet | Format::MaBoSS | Format::Bma
     ) {
-        for variable in model.variables() {
-            if variable.update_function().is_unknown() && !model.is_input(variable.identifier()) {
-                return Some("update-function-missing");
+        // The multi-valued-to-Boolean encoding gives every unknown function a per-bit identity,
+        // so a multi-valued model reaching a Boolean format has no unknown function left to
+        // refuse; MaBoSS refuses the multi-valued model before this point.
+        let encoding_applies = format.is_boolean() && is_multivalued(model);
+        if !encoding_applies {
+            for variable in model.variables() {
+                if variable.update_function().is_unknown() && !model.is_input(variable.identifier())
+                {
+                    return Some("update-function-missing");
+                }
             }
         }
     }
