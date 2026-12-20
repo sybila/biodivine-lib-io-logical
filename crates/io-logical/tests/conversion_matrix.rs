@@ -242,6 +242,40 @@ impl fmt::Display for Format {
 // The rounds: writing a model to a format and reading it back
 // ---------------------------------------------------------------------------------------------
 
+/// The outcome of one successful round: the model it produced, and the names the conversion
+/// rewrote — the source and the target of every `renamed` entry of the report. A comparison that
+/// needs the two models aligned by name takes the mapping from here: it is exactly the mapping
+/// the conversion applied, whatever the order of the models and whatever the format.
+#[derive(Debug, Clone)]
+struct Round {
+    model: LogicalModel,
+    renames: Vec<(String, String)>,
+}
+
+/// The (source, target) pairs of the report's `renamed` entries, in the order of the report. The
+/// entry carries the source as its variable and the target in its message, whose format this
+/// test writes and asserts here.
+fn rename_pairs(report: &biodivine_lib_io_logical::ConversionReport) -> Vec<(String, String)> {
+    report
+        .entries()
+        .iter()
+        .filter(|entry| entry.code() == "renamed")
+        .map(|entry| {
+            let source = entry
+                .variable()
+                .expect("a renamed entry carries the source name")
+                .to_string();
+            let message = entry.message();
+            let parts: Vec<&str> = message.split('`').collect();
+            assert!(
+                parts.len() >= 5 && parts[1] == source,
+                "the renamed entry's message carries both names: {message:?}"
+            );
+            (source, parts[3].to_string())
+        })
+        .collect()
+}
+
 /// Why a round did not produce a model: the conversion refused, the written text does not
 /// parse, or the written parts do not read. The codes are the format's own diagnostic codes.
 #[derive(Debug, Clone)]
@@ -278,50 +312,63 @@ fn round_trip(
     format: Format,
     model: &LogicalModel,
     options: &ConversionOptions,
-) -> Result<LogicalModel, RoundError> {
+) -> Result<Round, RoundError> {
     let conversion_error =
         |entries: &[biodivine_lib_io_logical::ReportEntry]| RoundError::conversion(entries);
     match format {
         Format::Aeon => {
-            let written = aeon::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = aeon::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let text = written.to_string();
             let read = AeonModel::parse(&text)
                 .map_err(|error| RoundError::other("parse", error.to_string()))?
                 .into_value();
             aeon::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::Bnet => {
-            let written = bnet::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = bnet::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let text = written.to_string();
             let read = BnetModel::parse(&text)
                 .map_err(|error| RoundError::other("parse", error.to_string()))?
                 .into_value();
             bnet::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::Booleannet => {
-            let written = booleannet::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = booleannet::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let text = written.to_string();
             let read = BooleannetModel::parse(&text)
                 .map_err(|error| RoundError::other("parse", error.to_string()))?
                 .into_value();
             booleannet::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::TabularQual => {
-            let written = tabular_qual::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = tabular_qual::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             // The sectioned text form of the spreadsheet directory: the parse/Display pair of
             // the crate, so `parse(m.to_string()) == m` and no file system is touched.
             let text = written.to_string();
@@ -329,37 +376,49 @@ fn round_trip(
                 .map_err(|error| RoundError::other("parse", error.to_string()))?
                 .into_value();
             tabular_qual::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::Ginsim => {
-            let written = ginsim::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = ginsim::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let bytes = written.write_bytes();
             let read = GinsimModel::read_bytes(&bytes)
                 .map_err(|error| RoundError::other("read", error.to_string()))?
                 .into_value();
             ginsim::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::MaBoSS => {
-            let written = maboss::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = maboss::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let parts = written.write_parts();
             let read = MaBoSSModel::read_parts(parts)
                 .map_err(|error| RoundError::other("parse", error.to_string()))?
                 .into_value();
             maboss::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::Sbml => {
-            let written = sbml::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = sbml::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             // The written document is serialized and read again; the matrix compares functions,
             // it does not validate the document (the SBML library's validation walk has a depth
             // guard the corpus's deepest models exceed — a library limit, not a document fault).
@@ -369,20 +428,27 @@ fn round_trip(
             let read = Sbml::read_str(&text)
                 .map_err(|error| RoundError::other("read", error.to_string()))?;
             sbml::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
         Format::Bma => {
-            let written = bma::from_logical(model, options)
-                .map_err(|error| conversion_error(error.entries()))?
-                .into_value();
+            let conversion = bma::from_logical(model, options)
+                .map_err(|error| conversion_error(error.entries()))?;
+            let renames = rename_pairs(conversion.report());
+            let written = conversion.into_value();
             let text = written
                 .to_json_string()
                 .map_err(|error| RoundError::other("write", error.to_string()))?;
             let read = BmaModel::from_json_string(&text)
                 .map_err(|error| RoundError::other("read", error.to_string()))?;
             bma::to_logical(&read)
-                .map(|conversion| conversion.into_value())
+                .map(|conversion| Round {
+                    model: conversion.into_value(),
+                    renames,
+                })
                 .map_err(|error| conversion_error(error.entries()))
         }
     }
@@ -397,6 +463,7 @@ fn round_trip(
 fn compare_models(
     expected: &LogicalModel,
     result: &LogicalModel,
+    renames: &[(String, String)],
     mode: ComparisonMode,
     context: &str,
 ) -> Result<(), String> {
@@ -407,18 +474,14 @@ fn compare_models(
             expected.variables().len()
         ));
     }
-    let targets: Vec<String> = result
-        .variables()
-        .iter()
-        .map(|variable| variable.identifier().to_string())
-        .collect();
-    // The comparison matches variables by name, so the two models need the same names: a round
-    // trip that rewrote a name is aligned by position — the converters keep the order of their
-    // source, and the positional mapping is sound for them. A round trip through a format
-    // without a variable list — `.aeon` collects its variables in the order they first appear —
-    // can reorder them, and the positional alignment would then map the wrong names to each
-    // other: when the two name sets are equal there is nothing to align and the comparison
-    // matches by name whatever the order.
+    // The comparison matches variables by name, so the two models need the same names. When the
+    // two name sets are equal there is nothing to align and the comparison matches by name
+    // whatever the order of the two models. When a round trip rewrote a name, the report says
+    // which name to which — the mapping the conversion applied, exact whatever the order — and
+    // the expected model takes it by name. (A positional alignment is not an option: a round
+    // trip through a format without a variable list — `.aeon` collects its variables in the
+    // order they first appear — reorders them, and the positional mapping would then map the
+    // wrong names to each other and rewrite the conditions through the wrong references.)
     let expected_names: BTreeSet<String> = expected
         .variables()
         .iter()
@@ -432,7 +495,7 @@ fn compare_models(
     let aligned = if expected_names == result_names {
         expected.clone()
     } else {
-        rename_positionally(expected, &targets)
+        rename_by_name_map(expected, renames)
     };
     for variable in aligned.variables() {
         let other = result
@@ -528,47 +591,24 @@ fn comparison_mode(source: &LogicalModel, result: &LogicalModel, format: Format)
     }
 }
 
-/// Renames every variable of `model` to the name in the same position of `targets`, through two
-/// passes via temporary names so that a permutation of names cannot collide with a kept one.
-/// The references inside the conditions and the regulations follow the names.
-///
-/// The predicate of [`LogicalModel::rename_invalid_names`] says which names are valid, and valid
-/// names are kept — so a pass that renames everything uses a predicate that accepts exactly the
-/// names the pass must keep: the first pass keeps the temporary names (none exists yet, so every
-/// name is renamed) and accepts a proposal that is one; the second pass keeps the names that are
-/// already targets and accepts a proposal that is one.
-fn rename_positionally(model: &LogicalModel, targets: &[String]) -> LogicalModel {
-    let count = model.variables().len();
-    assert_eq!(count, targets.len(), "one target name per variable");
-    let temporary: Vec<String> = (0..count)
-        .map(|index| format!("__matrix_tmp_{index}__"))
-        .collect();
-    let via = rename_by_map(model, &temporary, &|name| name.starts_with("__matrix_tmp_"));
-    let target_set: BTreeSet<String> = targets.iter().cloned().collect();
-    rename_by_map(&via, targets, &|name| target_set.contains(name))
-}
-
-fn rename_by_map(
-    model: &LogicalModel,
-    targets: &[String],
-    is_kept: &dyn Fn(&str) -> bool,
-) -> LogicalModel {
-    let map: BTreeMap<String, String> = model
-        .variables()
-        .iter()
-        .enumerate()
-        .map(|(index, variable)| (variable.identifier().to_string(), targets[index].clone()))
-        .collect();
+/// Applies a (source, target) mapping to a model by name: the names the mapping holds are the
+/// ones to rewrite, and every other name stays. The predicate of
+/// [`LogicalModel::rename_invalid_names`] says which names are valid, and valid names are kept,
+/// so the predicate here is "the name is not in the mapping" and a proposal — a target, which is
+/// no name of the mapping — passes it. The references inside the conditions and the regulations
+/// follow the names.
+fn rename_by_name_map(model: &LogicalModel, renames: &[(String, String)]) -> LogicalModel {
+    let map: BTreeMap<String, String> = renames.iter().cloned().collect();
     let rewriting = model
         .rename_invalid_names(
-            |name| is_kept(name),
+            |name| !map.contains_key(name),
             |name| {
                 map.get(name)
                     .cloned()
-                    .unwrap_or_else(|| panic!("the rename map holds every name, not `{name}`"))
+                    .unwrap_or_else(|| panic!("the rename mapping holds every name, not `{name}`"))
             },
         )
-        .unwrap_or_else(|error| panic!("the positional rename failed: {error}"));
+        .unwrap_or_else(|error| panic!("the name alignment failed: {error}"));
     rewriting.model().clone()
 }
 
@@ -1456,7 +1496,7 @@ fn run_model(
     // first round is through the same format reuses it. Every round actually runs — a
     // predicted error must come out of the converter, never be synthesized: the matrix
     // verifies that the converter gives the error it is documented to give.
-    let mut from_start: Vec<(Format, Result<LogicalModel, RoundError>)> = Vec::new();
+    let mut from_start: Vec<(Format, Result<Round, RoundError>)> = Vec::new();
     for format in FORMATS {
         let round_started = std::time::Instant::now();
         let outcome = round_trip(format, &model.model, options);
@@ -1589,21 +1629,21 @@ fn run_pair(
     a: Format,
     b: Format,
     options: &ConversionOptions,
-    from_start: &[(Format, Result<LogicalModel, RoundError>)],
+    from_start: &[(Format, Result<Round, RoundError>)],
 ) -> PairOutcome {
     // Round one: the starting model through format A.
     let (_, first) = from_start
         .iter()
         .find(|(format, _)| *format == a)
         .expect("one outcome per format");
-    let first_model = match first {
-        Ok(model) => {
+    let (first_model, first_renames) = match first {
+        Ok(round) => {
             if let Some(code) = expected_error(start, a) {
                 return PairOutcome::Failed(format!(
                     "{id}: the round through {a} succeeded, but the matrix predicts `{code}`"
                 ));
             }
-            model.clone()
+            (round.model.clone(), round.renames.clone())
         }
         Err(error) => {
             return asserted_or_failed(id, a, error, expected_error(start, a));
@@ -1621,6 +1661,7 @@ fn run_pair(
     let cmp = compare_models(
         &expected_first,
         &first_model,
+        &first_renames,
         comparison_mode(&expected_first, &first_model, a),
         &format!("{id}: the round through {a}"),
     );
@@ -1656,14 +1697,14 @@ fn run_pair(
         }
         outcome
     };
-    let second_model = match second {
-        Ok(model) => {
+    let (second_model, second_renames) = match second {
+        Ok(round) => {
             if let Some(code) = expected_error(&first_model, b) {
                 return PairOutcome::Failed(format!(
                     "{id}: the round through {b} succeeded, but the matrix predicts `{code}`"
                 ));
             }
-            model
+            (round.model, round.renames)
         }
         Err(error) => {
             return asserted_or_failed(id, b, &error, expected_error(&first_model, b));
@@ -1678,6 +1719,7 @@ fn run_pair(
     let cmp = compare_models(
         &expected_second,
         &second_model,
+        &second_renames,
         comparison_mode(&expected_second, &second_model, b),
         &format!("{id}: the round through {b} (after {a})"),
     );
