@@ -44,7 +44,10 @@ Boolean and multi-valued models alike). Still placeholders: the Python layer.
 The workspace builds with Rust 1.95 or newer (edition 2024):
 
 ```sh
-make verify    # every gate: fmt, clippy (warnings denied), tests, minimum-Rust build, docs
+make verify    # the fast tier: fmt, clippy (warnings denied), debug tests,
+               # minimum-Rust build, docs. make verify-corpus adds the corpus-gated
+               # suites and the conversion matrix; verify-matrix and verify-full
+               # run the matrix alone and every gate (AGENTS.md holds the policy).
 ```
 
 ## Documentation

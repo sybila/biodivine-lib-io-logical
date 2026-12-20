@@ -1140,11 +1140,7 @@ fn apply_default_exclusions(mut cohort: Cohort) -> Cohort {
         .find(|(name, _)| *name == cohort.name)
         .map(|(_, ids)| ids.to_vec())
         .unwrap_or_default();
-    let present: BTreeSet<String> = cohort
-        .models
-        .iter()
-        .map(|model| model.id.clone())
-        .collect();
+    let present: BTreeSet<String> = cohort.models.iter().map(|model| model.id.clone()).collect();
     // An id the cohort does not hold is a stale list entry: it must fail, in both modes.
     for id in &documented {
         assert!(
@@ -1647,7 +1643,9 @@ enum PairOutcome {
 /// starts through this format shares the outcome, and it is computed once.
 enum Round1 {
     Failed(String),
-    Asserted { code: String },
+    Asserted {
+        code: String,
+    },
     Ok {
         model: Arc<LogicalModel>,
         renames: Vec<(String, String)>,
@@ -1824,11 +1822,9 @@ fn compute_round1(run: &CohortRun, model_index: usize, format: Format) -> Round1
                     "{context} failed with an unpredicted error: {}",
                     error.message
                 )),
-                Some(code) if error.codes.iter().any(|entry| entry == code) => {
-                    Round1::Asserted {
-                        code: code.to_owned(),
-                    }
-                }
+                Some(code) if error.codes.iter().any(|entry| entry == code) => Round1::Asserted {
+                    code: code.to_owned(),
+                },
                 Some(code) => Round1::Failed(format!(
                     "{context} failed with {} instead of the predicted `{code}`: {}",
                     error.codes.join(", "),
@@ -1891,8 +1887,7 @@ fn compute_round1(run: &CohortRun, model_index: usize, format: Format) -> Round1
 fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairOutcome {
     let (format_a, format_b) = ordered_pairs_shared()[pair_index];
     let cohort_model = &run.models[model_index];
-    let round1 = run
-        .phase_a[model_index][fmt_index(format_a)]
+    let round1 = run.phase_a[model_index][fmt_index(format_a)]
         .lock()
         .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
         .clone()
@@ -1903,12 +1898,10 @@ fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairO
             return PairOutcome::AssertedError {
                 format: format_a,
                 code: code.clone(),
-            }
+            };
         }
         Round1::Ok {
-            model,
-            encoding,
-            ..
+            model, encoding, ..
         } => (model, encoding),
     };
     // Round two: the read-back of round one through the second format. When round one gave
@@ -1916,21 +1909,18 @@ fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairO
     // round of that format — its comparison against the start (or the encoding of the start)
     // is the one this pair's second round would run, so it is not run twice.
     let (second_model, second_renames) = if **first_model == cohort_model.model {
-        let cached = run
-            .phase_a[model_index][fmt_index(format_b)]
+        let cached = run.phase_a[model_index][fmt_index(format_b)]
             .lock()
             .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
             .clone()
             .expect("the first round of every format is computed before the pairs");
         match &*cached {
-            Round1::Ok {
-                model, renames, ..
-            } => (Arc::clone(model), renames.clone()),
+            Round1::Ok { model, renames, .. } => (Arc::clone(model), renames.clone()),
             Round1::Asserted { code } => {
                 return PairOutcome::AssertedError {
                     format: format_b,
                     code: code.clone(),
-                }
+                };
             }
             Round1::Failed(problem) => return PairOutcome::Failed(problem.clone()),
         }
@@ -1943,7 +1933,7 @@ fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairO
                     format_b,
                     &error,
                     expected_error(first_model, format_b),
-                )
+                );
             }
             Ok(round) => {
                 if let Some(code) = expected_error(first_model, format_b) {
@@ -1986,8 +1976,7 @@ fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairO
 /// through. A pair whose first round failed or gave its asserted error carries that outcome
 /// whatever the sampling — only a pair whose first round held becomes *first-round-only*.
 fn project_round1(run: &CohortRun, model_index: usize, format: Format) -> PairOutcome {
-    let round1 = run
-        .phase_a[model_index][fmt_index(format)]
+    let round1 = run.phase_a[model_index][fmt_index(format)]
         .lock()
         .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
         .clone()
@@ -2054,8 +2043,8 @@ fn run_cohort(cohort: Cohort) {
             let encoding = Arc::new(run.models[model_index].model.boolean_encoding());
             run.start_encoding
                 .lock()
-                .unwrap_or_else(|error| panic!("the matrix encoding lock: {error}"))
-                [model_index] = Some(encoding);
+                .unwrap_or_else(|error| panic!("the matrix encoding lock: {error}"))[model_index] =
+                Some(encoding);
             record_work(&run, model_index, true, started.elapsed().as_secs_f64());
         }));
     }
@@ -2135,7 +2124,10 @@ fn run_cohort(cohort: Cohort) {
     let mut asserted = 0;
     let mut first_round_only = 0;
     let mut failed = 0;
-    let outcomes = run.outcomes.lock().unwrap_or_else(|error| panic!("the matrix outcome lock: {error}"));
+    let outcomes = run
+        .outcomes
+        .lock()
+        .unwrap_or_else(|error| panic!("the matrix outcome lock: {error}"));
     for (model_index, cohort_model) in run.models.iter().enumerate() {
         for (pair_index, (pair, per_pair)) in tally.iter_mut().enumerate() {
             // A slot without an outcome is a pair whose second round did not run: the first
@@ -2153,7 +2145,10 @@ fn run_cohort(cohort: Cohort) {
         }
     }
     drop(outcomes);
-    assert_eq!(failed, 0, "the matrix has unpredicted failures; see the FAILED lines below");
+    assert_eq!(
+        failed, 0,
+        "the matrix has unpredicted failures; see the FAILED lines below"
+    );
     if full_mode() {
         assert_eq!(
             first_round_only, 0,
@@ -2166,7 +2161,11 @@ fn run_cohort(cohort: Cohort) {
     report.push_str(&format!(
         "--- the conversion matrix, cohort `{}` ({})",
         run.name,
-        if full_mode() { "full mode" } else { "default mode" }
+        if full_mode() {
+            "full mode"
+        } else {
+            "default mode"
+        }
     ));
     report.push('\n');
     for (model_index, cohort_model) in run.models.iter().enumerate() {
@@ -2188,7 +2187,9 @@ fn run_cohort(cohort: Cohort) {
             match outcome {
                 PairOutcome::Passed => pair_passed += 1,
                 PairOutcome::AssertedError { format, code } => {
-                    *pair_asserted.entry(format!("{format}: {code}")).or_default() += 1
+                    *pair_asserted
+                        .entry(format!("{format}: {code}"))
+                        .or_default() += 1
                 }
                 PairOutcome::FirstRoundOnly => pair_first_round_only += 1,
                 PairOutcome::Failed(_) => pair_failed += 1,

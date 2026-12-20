@@ -15,11 +15,28 @@ review.
 
 ## Commands
 
-- `make verify` runs every gate: format check, Clippy with warnings denied (default features, no
-  default features and all features of `biodivine-lib-io-logical`), tests, a real build with the
+Verification runs in four tiers (`scripts/verify.sh`, each gate printing its own elapsed time;
+the gates run sequentially under a lock — never start a second verification while one runs, and
+never run this repository's verification and the BMA library's in parallel):
+
+- `make verify` — **the fast tier**, what every change runs (under ten minutes warm): formatting
+  check, Clippy with warnings denied (default features, no default features and all features of
+  `biodivine-lib-io-logical`), the test suites (debug for the default features, release for the
+  default-off feature combinations, whose debug fixtures are measured slow; the corpus suites
+  self-skip: the tier unsets `BIODIVINE_CORPUS` and the `*_REQUIRE` flags), a real build with the
   minimum supported Rust version (1.95), and rustdoc with warnings denied. It must pass before a
   change is committed.
-- `make build`, `make test`, `make lint`, `make docs` run single gates.
+- `make verify-corpus` — **the corpus tier**, what a goal completion runs (about an hour and a
+  half with the corpus): every corpus-gated suite with its `*_REQUIRE` flag set — a self-skipped
+  acceptance test is not a passed test — the release-mode converter and corpus suites, and the
+  conversion matrix in its default mode. Needs `BIODIVINE_CORPUS`.
+- `make verify-matrix` — the conversion matrix alone, in its default mode: what a change to the
+  matrix (or to a converter, when the matrix behaviour is what changed) runs.
+- `make verify-full` — **every gate of the original verification**, with the conversion matrix in
+  its full mode (every one of the 56 pairs of every model, both rounds; about three hours with
+  the corpus). Only at the completion of a major goal and in the final check.
+
+`make build`, `make test`, `make lint`, `make docs` run single gates.
 
 ## Rules
 

@@ -49,7 +49,7 @@ assert_eq!(dialect.print_expression(&tree), "!a & b ^ c");
 
 ## Verification
 
-`make verify` runs every gate: formatting, clippy with warnings denied, the test suites (which
+`make verify` runs the fast tier of the gates (see the repository's `AGENTS.md` for the four tiers; `make verify-corpus` adds every corpus-gated suite): formatting, clippy with warnings denied, the test suites (which
 include the deep-chain and round-trip property tests and run without any external data), a real
 build on the minimum supported Rust version (1.95.0), and rustdoc with warnings denied.
 

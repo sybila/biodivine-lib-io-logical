@@ -78,18 +78,27 @@ a multi-valued model is the error `multi-level-variable` under every option.
 
 ## Verification
 
-`make verify` runs every gate: formatting, clippy over the whole feature matrix, the test suites
-(including the corpus suites, which read the models named by `BIODIVINE_CORPUS` and self-skip
-with a printed message when it is unset), a real build on the minimum supported Rust version
-(1.95.0), and rustdoc with warnings denied. The conversion matrix test
-(`tests/conversion_matrix.rs`) walks every ordered pair of the eight formats over stratified
-cohorts of real models; run it in release with the corpus and the MaBoSS reference tree present:
+Verification runs in four tiers (`make verify`, `make verify-corpus`, `make verify-matrix`,
+`make verify-full`; the repository's `AGENTS.md` and `scripts/verify.sh` hold the policy and the
+per-gate elapsed times). The fast tier (`make verify`) runs formatting, clippy over the whole
+feature matrix, the test suites in debug (the corpus suites self-skip with a printed message
+when `BIODIVINE_CORPUS` is unset), a real build on the minimum supported Rust version (1.95.0),
+and rustdoc with warnings denied. The corpus tier (`make verify-corpus`) runs every corpus-gated
+suite with its `*_REQUIRE` flag set, the release-mode converter and corpus suites, and the
+conversion matrix in its default mode. The conversion matrix test (`tests/conversion_matrix.rs`,
+one test per cohort) walks every ordered pair of the eight formats over stratified cohorts of
+real models; run it in release with the corpus and the MaBoSS reference tree present:
 
 ```text
 BIODIVINE_CORPUS=/path/to/corpus CONVERSION_MATRIX_REQUIRE=1 \
 cargo test -p biodivine-lib-io-logical --all-features --release \
     --test conversion_matrix -- --nocapture
 ```
+
+Add `CONVERSION_MATRIX_FULL=1` for the full mode (every pair of every model, both rounds); the
+default mode runs every first-round conversion and comparison, the second round on a
+deterministic sample of the pairs, and leaves out the models the measured work time excludes
+(both lists are asserted in both directions by the test).
 
 ## Licence
 

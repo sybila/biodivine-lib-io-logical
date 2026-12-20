@@ -71,7 +71,7 @@ assert_eq!(again, model);
 
 ## Verification
 
-`make verify` runs every gate: formatting, clippy with warnings denied, the test suites (which
+`make verify` runs the fast tier of the gates (see the repository's `AGENTS.md` for the four tiers; `make verify-corpus` adds every corpus-gated suite): formatting, clippy with warnings denied, the test suites (which
 run without any external data; the corpus suite reads `BIODIVINE_CORPUS` and self-skips with a
 printed message when it is unset; the lexer-comparison suite checks this crate's lexer against a
 self-contained reproduction of the reference tokenizer on the same inputs), a real build on the

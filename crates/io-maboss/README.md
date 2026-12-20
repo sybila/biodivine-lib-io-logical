@@ -62,7 +62,7 @@ assert_eq!(derivation.nodes().len(), 2);
 
 ## Verification
 
-`make verify` runs every gate: formatting, clippy with warnings denied, the test suites, a real
+`make verify` runs the fast tier of the gates (see the repository's `AGENTS.md` for the four tiers; `make verify-corpus` adds every corpus-gated suite): formatting, clippy with warnings denied, the test suites, a real
 build on the minimum supported Rust version (1.95.0), and rustdoc with warnings denied. The
 acceptance suite reads every `.bnd` and `.cfg` file of the MaBoSS reference repository
 (`BIODIVINE_MABOSS`, `MABOSS_REQUIRE=1` to require it) and asserts that each one parses and

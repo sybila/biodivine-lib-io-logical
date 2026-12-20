@@ -74,7 +74,7 @@ assert_eq!(again, model);
 
 ## Verification
 
-`make verify` runs every gate: formatting, clippy with warnings denied (the `xlsx` feature
+`make verify` runs the fast tier of the gates (see the repository's `AGENTS.md` for the four tiers; `make verify-corpus` adds every corpus-gated suite): formatting, clippy with warnings denied (the `xlsx` feature
 included), the test suites, a real build on the minimum supported Rust version (1.95.0), and
 rustdoc with warnings denied. The interoperation suite with the reference implementation runs
 with `TABULARQUAL_REQUIRE=1`, where a missing interpreter fails the gate instead of skipping.
