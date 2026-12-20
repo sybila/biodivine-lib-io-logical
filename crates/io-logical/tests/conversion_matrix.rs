@@ -93,6 +93,28 @@
 //! suites, which round-trip every model of every format without those rewrites, still cover the
 //! excluded models.
 //!
+//! # The two modes
+//!
+//! The test binary holds one test per cohort (`matrix_cohort_boolean`,
+//! `matrix_cohort_multivalued_sbml`, `matrix_cohort_ginsim`, `matrix_cohort_maboss`), and the
+//! run has two modes:
+//!
+//! - **Default mode** (no environment variable): the first round of every pair runs on every
+//!   model of the cohort — the starting model is written to every format and read back, and the
+//!   read-back model is compared — so every first-round conversion and every first-round
+//!   comparison is checked. The second round (writing the result of round one to the second
+//!   format and reading it back) runs on a *deterministic sample* of the pairs: for every model
+//!   and every target format, the pair whose (model, source, target) hash is smallest gets its
+//!   second round, so every format is a second-round target of every model and the sample is the
+//!   same on every run. The models the measured run time excludes ([`DEFAULT_EXCLUDED`]) do not
+//!   run at all in this mode. A pair whose first round already passed is reported
+//!   *first-round-only* when its second round is sampled out; a pair whose first round gave an
+//!   error carries that outcome whatever the sampling.
+//! - **Full mode** (`CONVERSION_MATRIX_FULL=1`): every one of the 56 pairs of every model runs
+//!   both rounds, and no model is excluded beyond the term budget. This is the mode the
+//!   repository's full verification runs; the default mode is the mode the corpus verification
+//!   runs, and it keeps the run within a practical time budget.
+//!
 //! # Run it in release mode
 //!
 //! The matrix is heavy: the corpus holds models of several megabytes and the comparisons walk
@@ -105,18 +127,27 @@
 //!     --test conversion_matrix -- --nocapture
 //! ```
 //!
-//! The test needs the corpus and the MaBoSS reference tree (`BIODIVINE_MABOSS`, default
-//! `/sandbox/reference/MaBoSS`), and self-skips with a printed message when either is absent;
+//! (add `CONVERSION_MATRIX_FULL=1` for the full mode). The tests need the corpus and, for the
+//! MaBoSS cohort, the MaBoSS reference tree (`BIODIVINE_MABOSS`, default `/sandbox/reference/
+//! MaBoSS`), and self-skip with a printed message when the data is absent;
 //! `CONVERSION_MATRIX_REQUIRE=1` turns that skip into a failure, so a self-skipped acceptance
-//! test is not a passed test. The measurement knobs `CONVERSION_MATRIX_MODELS` (a
-//! comma-separated list of model ids, applied to every cohort) and `CONVERSION_MATRIX_COHORTS`
-//! (a comma-separated list of cohort names) exist for timing experiments and narrow the run; the
-//! default run uses every cohort in full. The cohorts run on their own threads, the models of
-//! a cohort on a few worker threads, and the pairs of one model on a few more — the three levels
-//! are independent of each other and the run is heavy — and the outcomes are merged in the
-//! order of the models and of the pairs, so the printed tallies are deterministic whatever order
-//! the workers finish in. The run needs memory for the heaviest models of all four cohorts at
-//! once (tens of gigabytes on the corpus's own models).
+//! test is not a passed test. The measurement knob `CONVERSION_MATRIX_MODELS` (a comma-
+//! separated list of model ids, applied to every cohort) exists for timing experiments and
+//! narrows the run; a single cohort runs alone with the test name filter
+//! (`cargo test --test conversion_matrix matrix_cohort_ginsim`).
+//!
+//! # How the run is scheduled
+//!
+//! One flat worker pool (a number of threads the machine offers, `available_parallelism`) runs
+//! every job of every cohort: the jobs are the round trips and comparisons of the matrix, and
+//! they share nothing — the results of the first-round conversions are cached per model and
+//! format (the multi-valued-to-Boolean encoding of a starting model is computed once and shared
+//! by every pair that needs it), and each job writes only its own outcome slot. The four cohort
+//! tests run concurrently and submit their jobs to the one pool. The outcomes are merged in the
+//! order of the models and of the pairs, and every cohort prints its tally as one block, so the
+//! printed tallies are deterministic whatever order the workers finish in. The run needs memory
+//! for the models of one cohort's cached first rounds plus the jobs in flight (tens of
+//! gigabytes on the corpus's own models in the full mode).
 
 #![cfg(all(
     feature = "aeon",
@@ -131,9 +162,12 @@
 
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Instant;
 
 use biodivine_lib_bdd::Bdd;
 use biodivine_lib_io_aeon::AeonModel;
@@ -172,7 +206,7 @@ const MAX_ENUMERATED_STATES: u64 = 1_000_000;
 // ---------------------------------------------------------------------------------------------
 
 /// One of the eight formats of the matrix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Format {
     Aeon,
     Bnet,
@@ -1015,6 +1049,9 @@ struct Cohort {
     models: Vec<CohortModel>,
     /// The models the term budget excluded, with their term count.
     excluded: Vec<(String, usize)>,
+    /// The models the default mode's measured-time budget excluded (filled in by
+    /// `apply_default_exclusions`; the full mode leaves it empty).
+    default_excluded: Vec<String>,
 }
 
 /// Splits a cohort's models at the term budget: the models at or below it run, the models above
@@ -1048,6 +1085,7 @@ fn split_by_budget(name: &'static str, models: Vec<CohortModel>) -> Cohort {
         name,
         models: kept,
         excluded,
+        default_excluded: Vec::new(),
     }
 }
 
@@ -1068,6 +1106,137 @@ fn assert_excluded_list(name: &'static str, excluded: &[(String, usize)]) {
     );
 }
 
+// ---------------------------------------------------------------------------------------------
+// The two modes: the full matrix, and the default mode's sampled pairs and measured exclusions
+// ---------------------------------------------------------------------------------------------
+
+/// True when the run is the full mode: every one of the 56 pairs of every model runs both
+/// rounds, and no model is excluded beyond the term budget. Set by `CONVERSION_MATRIX_FULL`.
+fn full_mode() -> bool {
+    std::env::var("CONVERSION_MATRIX_FULL").is_ok()
+}
+
+/// The models the *default* mode leaves out of the pairwise run, per cohort. Unlike the term
+/// budget above — which excludes models whose conversions are impractical under any budget —
+/// these models convert, but their measured per-model work time (the full-mode run of this test,
+/// which prints one `model <id>: <seconds>s of work` line per model; the measurement is recorded
+/// in the run's notes) puts them above the default mode's time budget. They stay covered by the
+/// per-format corpus suites, which round-trip every model of every format, and by the full mode
+/// of this test, which runs every pair of every model.
+///
+/// The list is asserted in both directions like the term budget's: an id that the cohort does
+/// not hold fails the run (a stale list), and the set of models the default mode actually leaves
+/// out equals the documented set intersected with the cohort (an undocumented exclusion fails
+/// the run). A measurement filter (`CONVERSION_MATRIX_MODELS`) narrows the cohort and the list
+/// says nothing, as with the term budget.
+const DEFAULT_EXCLUDED: &[(&str, &[&str])] = &[];
+
+/// Removes the default-mode exclusions from a cohort. In the full mode every model stays. The
+/// documented list is checked against the cohort in both directions, as the term budget's list
+/// is.
+fn apply_default_exclusions(mut cohort: Cohort) -> Cohort {
+    let documented: Vec<&str> = DEFAULT_EXCLUDED
+        .iter()
+        .find(|(name, _)| *name == cohort.name)
+        .map(|(_, ids)| ids.to_vec())
+        .unwrap_or_default();
+    let present: BTreeSet<String> = cohort
+        .models
+        .iter()
+        .map(|model| model.id.clone())
+        .collect();
+    // An id the cohort does not hold is a stale list entry: it must fail, in both modes.
+    for id in &documented {
+        assert!(
+            present.contains(*id),
+            "the default-mode exclusion list of cohort `{}` names `{id}`, which the cohort does \
+             not hold; update the list with a reason",
+            cohort.name
+        );
+    }
+    if full_mode() || measurement_filter().is_some() {
+        return cohort;
+    }
+    let (kept, skipped_models): (Vec<CohortModel>, Vec<CohortModel>) = cohort
+        .models
+        .into_iter()
+        .partition(|model| !documented.contains(&model.id.as_str()));
+    let skipped: Vec<String> = skipped_models.into_iter().map(|model| model.id).collect();
+    // The exclusion is asserted in both directions: what the run skipped is exactly the
+    // documented set intersected with the cohort.
+    let mut skipped_ids: Vec<&str> = skipped.iter().map(String::as_str).collect();
+    skipped_ids.sort_unstable();
+    let mut expected_ids: Vec<&str> = documented
+        .iter()
+        .copied()
+        .filter(|id| present.contains(*id))
+        .collect();
+    expected_ids.sort_unstable();
+    assert_eq!(
+        skipped_ids, expected_ids,
+        "the default-mode exclusions of cohort `{}` changed; update the documented list with a \
+         reason",
+        cohort.name
+    );
+    if !skipped.is_empty() {
+        println!(
+            "cohort `{}`: {} models are left out of the default pairwise run (measured work \
+             time above the budget; the full mode and the per-format corpus suites cover them):",
+            cohort.name,
+            skipped.len()
+        );
+        for id in &skipped {
+            println!("  {id}");
+        }
+    }
+    cohort.models = kept;
+    cohort.default_excluded = skipped;
+    cohort
+}
+
+/// A stable 64-bit hash (FNV-1a) of the bytes, so the sampled pairs are the same on every run
+/// and on every machine.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The pairs of one model whose second round runs in the default mode: for every target format,
+/// the pair `(source, target)` with the smallest hash of `(model id, source, target)`. Every
+/// format is thus a second-round target of every model, and the sample is deterministic. The
+/// full mode samples nothing.
+fn sampled_pairs(model_id: &str) -> Vec<(Format, Format)> {
+    if full_mode() {
+        return Format::ordered_pairs();
+    }
+    let mut sampled = Vec::new();
+    for target in FORMATS {
+        let mut best: Option<(u64, Format)> = None;
+        for source in FORMATS {
+            if source == target {
+                continue;
+            }
+            let mut key = model_id.as_bytes().to_vec();
+            key.push(b'|');
+            key.extend_from_slice(source.name().as_bytes());
+            key.push(b'|');
+            key.extend_from_slice(target.name().as_bytes());
+            let hash = fnv1a(&key);
+            if best.is_none_or(|(best_hash, _)| hash < best_hash) {
+                best = Some((hash, source));
+            }
+        }
+        let (_, source) = best.expect("every format has seven partners");
+        sampled.push((source, target));
+    }
+    sampled.sort();
+    sampled
+}
+
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
 }
@@ -1081,21 +1250,6 @@ fn measurement_filter() -> Option<Vec<String>> {
             .filter(|id| !id.is_empty())
             .collect()
     })
-}
-
-/// The cohorts the measurement knob names, or all of them. `CONVERSION_MATRIX_MODELS` narrows
-/// every cohort to the named model ids; `CONVERSION_MATRIX_COHORTS` narrows the run to the named
-/// cohorts. Both exist for timing experiments; the default run uses every cohort in full.
-fn measurement_cohorts() -> Option<Vec<String>> {
-    std::env::var("CONVERSION_MATRIX_COHORTS")
-        .ok()
-        .map(|value| {
-            value
-                .split(',')
-                .map(|name| name.trim().to_string())
-                .filter(|name| !name.is_empty())
-                .collect()
-        })
 }
 
 fn keep_for_measurement(models: Vec<CohortModel>) -> Vec<CohortModel> {
@@ -1454,287 +1608,633 @@ fn has_duplicate_regulations(model: &LogicalModel) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The matrix run
+// The matrix run: one flat worker pool, batches per cohort, cached first rounds
 // ---------------------------------------------------------------------------------------------
+
+/// The 56 ordered pairs, in order, shared by every cohort and every job.
+fn ordered_pairs_shared() -> &'static [(Format, Format)] {
+    static PAIRS: OnceLock<Vec<(Format, Format)>> = OnceLock::new();
+    PAIRS.get_or_init(Format::ordered_pairs)
+}
+
+/// The position of a format in [`FORMATS`].
+fn fmt_index(format: Format) -> usize {
+    FORMATS
+        .iter()
+        .position(|entry| *entry == format)
+        .expect("every format is in the list")
+}
 
 /// One cohort's tally: the 56 pairs in order, each with the outcome per model.
 type Tally = Vec<((Format, Format), Vec<(String, PairOutcome)>)>;
 
 /// The outcome of one pair over one model.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum PairOutcome {
-    /// Both rounds succeeded and every comparison held.
+    /// Both rounds ran and every comparison held.
     Passed,
     /// A round gave exactly the error the cohort documentation predicts.
     AssertedError { format: Format, code: String },
+    /// The first round ran and held; the default mode sampled the second round out. The full
+    /// mode never produces this outcome, and the test asserts that.
+    FirstRoundOnly,
     /// Something the run does not accept.
     Failed(String),
 }
 
-/// The number of worker threads the models of one cohort run on. The models are independent —
-/// the round trips and the comparisons of one model share nothing with another's, and the BDD
-/// library keeps no state between them — and the run is heavy (the MaBoSS derivation of a
-/// model of a score of variables enumerates its state space, and the comparison of a
-/// multi-valued model after a BMA round walks a large condition), so the cohort runs on a few
-/// threads at a time. Each worker runs on a large stack: the comparisons walk deep conditions.
-const MATRIX_WORKERS: usize = 8;
-
-/// The number of threads the pairs of one model run on. The pairs are independent — each reads
-/// the round trips from the start and writes only its own outcome — and one heavy pair dominates
-/// a model's time, so the pairs of a model run in parallel as well as the models of a cohort.
-const PAIR_WORKERS: usize = 4;
-
-/// The 56 pair outcomes of one model, in the order of the pairs.
-fn run_model(
-    cohort_name: &'static str,
-    model: &CohortModel,
-    options: &ConversionOptions,
-    pairs: &[(Format, Format)],
-) -> Vec<(usize, PairOutcome)> {
-    let id = model.id.clone();
-    let started = std::time::Instant::now();
-    eprintln!("[matrix:{cohort_name}] {id}");
-    // The round trips from the starting model, one per format, computed once: a pair whose
-    // first round is through the same format reuses it. Every round actually runs — a
-    // predicted error must come out of the converter, never be synthesized: the matrix
-    // verifies that the converter gives the error it is documented to give.
-    let mut from_start: Vec<(Format, Result<Round, RoundError>)> = Vec::new();
-    for format in FORMATS {
-        let round_started = std::time::Instant::now();
-        let outcome = round_trip(format, &model.model, options);
-        let elapsed = round_started.elapsed();
-        if elapsed.as_millis() > 500 {
-            eprintln!(
-                "[matrix:{cohort_name}] {id}: the round trip from the start through {format} \
-                 took {:.1}s",
-                elapsed.as_secs_f64()
-            );
-        }
-        from_start.push((format, outcome));
-    }
-
-    // The pairs of one model run on a few threads: they are independent of each other — each
-    // reads the round trips from the start and writes only its own outcome — and one heavy pair
-    // (a MaBoSS derivation of a model whose expressions hold a few hundred terms, measured at
-    // 60–90 minutes) dominates the model's time. The outcomes are merged in the order of the
-    // pairs, so the tally is deterministic whatever order the workers finish in.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let next_ref = &next;
-    let id_ref = &id;
-    let from_start_ref = &from_start;
-    let outcomes: Vec<(usize, PairOutcome)> = std::thread::scope(|scope| {
-        let pair_workers = PAIR_WORKERS.min(pairs.len());
-        let mut handles = Vec::new();
-        for _ in 0..pair_workers {
-            let handle = std::thread::Builder::new()
-                .stack_size(1 << 30)
-                .spawn_scoped(scope, move || {
-                    let mut local = Vec::new();
-                    loop {
-                        let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        if index >= pairs.len() {
-                            break;
-                        }
-                        let (a, b) = pairs[index];
-                        let pair_started = std::time::Instant::now();
-                        let outcome =
-                            run_pair(id_ref, &model.model, a, b, options, from_start_ref);
-                        if pair_started.elapsed().as_secs_f64() > 1.0 {
-                            eprintln!(
-                                "[matrix:{cohort_name}] {id_ref}: the pair ({a} → {b}) took                                  {:.1}s",
-                                pair_started.elapsed().as_secs_f64()
-                            );
-                        }
-                        local.push((index, outcome));
-                    }
-                    local
-                })
-                .expect("spawn a matrix pair worker");
-            handles.push(handle);
-        }
-        let mut all = Vec::new();
-        for handle in handles {
-            all.extend(handle.join().expect("a matrix pair worker panicked"));
-        }
-        all.sort_by_key(|(index, _)| *index);
-        all
-    });
-    eprintln!(
-        "[matrix:{cohort_name}] {id}: done in {:.1}s",
-        started.elapsed().as_secs_f64()
-    );
-    outcomes
+/// The outcome of the first round of one model through one format: the round trip from the
+/// start, the predicted-error check and the comparison of the read-back model. Every pair that
+/// starts through this format shares the outcome, and it is computed once.
+enum Round1 {
+    Failed(String),
+    Asserted { code: String },
+    Ok {
+        model: Arc<LogicalModel>,
+        renames: Vec<(String, String)>,
+        /// The multi-valued-to-Boolean encoding of `model`, computed once: every pair whose
+        /// second round writes to a Boolean format needs it as the expected model. `None` when
+        /// the read-back model is Boolean.
+        encoding: Option<Arc<LogicalModel>>,
+    },
 }
 
-fn run_cohort(cohort: &Cohort) -> Tally {
-    let options = ConversionOptions::new()
-        .with_renaming(Renaming::Allow)
-        .with_dynamics(Dynamics::Allow);
-    let pairs = Format::ordered_pairs();
-    let models = &cohort.models;
+// ---------------------------------------------------------------------------------------------
+// The worker pool
+// ---------------------------------------------------------------------------------------------
 
-    // The models run on a pool of worker threads: every worker takes the next model from a
-    // shared counter, so a worker that drew a heavy model does not hold the run — the static
-    // split did, on a cohort whose heavy models cluster (measured: one worker holding the tail
-    // for hours). The outcomes are merged in the order of the models, so the tally is
-    // deterministic whatever order the workers finish in.
-    let workers = MATRIX_WORKERS.min(models.len().max(1));
-    let options_ref: &ConversionOptions = &options;
-    let pairs_ref: &[(Format, Format)] = &pairs;
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let next_ref = &next;
-    let per_model: Vec<(usize, Vec<(usize, PairOutcome)>)> = std::thread::scope(|scope| {
-        let mut handles = Vec::new();
+/// The one flat worker pool of the matrix: every job of every cohort runs here, on a number of
+/// threads the machine offers (`available_parallelism`). A job shares nothing but the cohort
+/// context (an `Arc`, with every write to a slot under that slot's lock), and a job never waits
+/// for another job: a cohort submits its batches in dependency order — the encodings, then the
+/// first rounds, then the second rounds — and waits for each batch before submitting the next.
+/// The pool outlives every cohort (the test process ends when the last test returns), so its
+/// storage is leaked once; the worker threads run on large stacks, because the comparisons walk
+/// deep conditions.
+struct Pool {
+    state: Mutex<PoolState>,
+    cv: Condvar,
+}
+
+struct PoolState {
+    queue: VecDeque<Box<dyn FnOnce() + Send>>,
+}
+
+/// The number of jobs of one batch that have not finished.
+struct Batch {
+    remaining: AtomicUsize,
+}
+
+static POOL: OnceLock<&'static Pool> = OnceLock::new();
+
+fn pool() -> &'static Pool {
+    POOL.get_or_init(|| {
+        let pool: &'static Pool = Box::leak(Box::new(Pool {
+            state: Mutex::new(PoolState {
+                queue: VecDeque::new(),
+            }),
+            cv: Condvar::new(),
+        }));
+        let workers = std::thread::available_parallelism()
+            .map_or(4, |count| count.get())
+            .max(1);
         for _ in 0..workers {
-            let name = cohort.name;
-            let handle = std::thread::Builder::new()
+            std::thread::Builder::new()
                 .stack_size(1 << 30)
-                .spawn_scoped(scope, move || {
-                    let mut outcomes = Vec::new();
-                    loop {
-                        let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        if index >= models.len() {
-                            break;
-                        }
-                        outcomes.push((
-                            index,
-                            run_model(name, &models[index], options_ref, pairs_ref),
-                        ));
-                    }
-                    outcomes
-                })
-                .expect("spawn a matrix worker");
-            handles.push(handle);
+                .spawn(move || worker_loop(pool))
+                .expect("spawn a matrix pool worker");
         }
-        let mut all = Vec::new();
-        for handle in handles {
-            all.extend(handle.join().expect("a matrix worker panicked"));
-        }
-        all.sort_by_key(|(index, _)| *index);
-        all
-    });
-
-    let mut tally: Tally = pairs.iter().map(|pair| (*pair, Vec::new())).collect();
-    for (model_index, outcomes) in per_model {
-        for (pair_index, outcome) in outcomes {
-            tally[pair_index]
-                .1
-                .push((models[model_index].id.clone(), outcome));
-        }
-    }
-    tally
+        pool
+    })
 }
 
-fn run_pair(
-    id: &str,
-    start: &LogicalModel,
-    a: Format,
-    b: Format,
-    options: &ConversionOptions,
-    from_start: &[(Format, Result<Round, RoundError>)],
-) -> PairOutcome {
-    // Round one: the starting model through format A.
-    let (_, first) = from_start
-        .iter()
-        .find(|(format, _)| *format == a)
-        .expect("one outcome per format");
-    let (first_model, first_renames) = match first {
-        Ok(round) => {
-            if let Some(code) = expected_error(start, a) {
-                return PairOutcome::Failed(format!(
-                    "{id}: the round through {a} succeeded, but the matrix predicts `{code}`"
-                ));
+/// One pool worker: takes the next job from the shared queue and runs it.
+fn worker_loop(pool: &'static Pool) {
+    loop {
+        let job = {
+            let mut state = pool
+                .state
+                .lock()
+                .unwrap_or_else(|error| panic!("the matrix pool lock: {error}"));
+            loop {
+                if let Some(job) = state.queue.pop_front() {
+                    break job;
+                }
+                state = pool
+                    .cv
+                    .wait(state)
+                    .unwrap_or_else(|error| panic!("the matrix pool condvar: {error}"));
             }
-            (round.model.clone(), round.renames.clone())
-        }
-        Err(error) => {
-            return asserted_or_failed(id, a, error, expected_error(start, a));
-        }
-    };
-    // The comparison of round one: the expected model is the starting one, except that a
-    // Boolean format reached with `Dynamics::Allow` from a multi-valued model applies the
-    // multi-valued-to-Boolean encoding, and the round trip must then reproduce the encoding.
-    let expected_first = if is_multivalued(start) && a.is_boolean() && a != Format::MaBoSS {
-        start.boolean_encoding()
-    } else {
-        start.clone()
-    };
-    let cmp_started = std::time::Instant::now();
-    let cmp = compare_models(
-        &expected_first,
-        &first_model,
-        &first_renames,
-        comparison_mode(&expected_first, &first_model, a),
-        &format!("{id}: the round through {a}"),
-    );
-    if cmp_started.elapsed().as_millis() > 500 {
-        eprintln!(
-            "{id}: the comparison of the round through {a} took {:.1}s",
-            cmp_started.elapsed().as_secs_f64()
-        );
+        };
+        job();
     }
-    if let Err(problem) = cmp {
-        return PairOutcome::Failed(problem);
-    }
+}
 
-    // Round two: the result of round one through format B. When round one gave back exactly the
-    // starting model, the round through B is the cached one from the start.
-    let second = if first_model == *start {
-        from_start
-            .iter()
-            .find(|(format, _)| *format == b)
-            .expect("one outcome per format")
-            .1
-            .clone()
-    } else {
-        let chained_started = std::time::Instant::now();
-        let outcome = round_trip(b, &first_model, options);
-        let elapsed = chained_started.elapsed();
-        if elapsed.as_millis() > 500 {
-            eprintln!(
-                "{id}: the chained round trip through {b} (after a round that changed the \
-                 model) took {:.1}s",
-                elapsed.as_secs_f64()
-            );
-        }
-        outcome
-    };
-    let (second_model, second_renames) = match second {
-        Ok(round) => {
-            if let Some(code) = expected_error(&first_model, b) {
-                return PairOutcome::Failed(format!(
-                    "{id}: the round through {b} succeeded, but the matrix predicts `{code}`"
-                ));
+impl Pool {
+    /// Queues `jobs` and returns once every one of them has run. The jobs of one batch are
+    /// independent of each other; a batch that depends on another is submitted after the
+    /// first has finished, so no job ever waits inside the pool.
+    fn submit(&'static self, jobs: Vec<Box<dyn FnOnce() + Send>>) {
+        let batch = Arc::new(Batch {
+            remaining: AtomicUsize::new(jobs.len()),
+        });
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|error| panic!("the matrix pool lock: {error}"));
+            for job in jobs {
+                let batch = Arc::clone(&batch);
+                state.queue.push_back(Box::new(move || {
+                    job();
+                    // The count and the notify are under the queue's lock, so a waiter that
+                    // has read a non-zero count cannot miss the wakeup: it holds the lock
+                    // until it waits, and the notify needs that lock.
+                    let guard = self
+                        .state
+                        .lock()
+                        .unwrap_or_else(|error| panic!("the matrix pool lock: {error}"));
+                    batch.remaining.fetch_sub(1, Ordering::SeqCst);
+                    self.cv.notify_all();
+                    drop(guard);
+                }));
             }
-            (round.model, round.renames)
+            self.cv.notify_all();
         }
-        Err(error) => {
-            return asserted_or_failed(id, b, &error, expected_error(&first_model, b));
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|error| panic!("the matrix pool lock: {error}"));
+        while batch.remaining.load(Ordering::SeqCst) > 0 {
+            state = self
+                .cv
+                .wait(state)
+                .unwrap_or_else(|error| panic!("the matrix pool condvar: {error}"));
         }
-    };
-    let expected_second = if is_multivalued(&first_model) && b.is_boolean() && b != Format::MaBoSS {
-        first_model.boolean_encoding()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// One cohort's run
+// ---------------------------------------------------------------------------------------------
+
+/// One cohort's run context, shared by its jobs behind an `Arc`.
+struct CohortRun {
+    name: &'static str,
+    models: Vec<Arc<CohortModel>>,
+    options: ConversionOptions,
+    /// The multi-valued-to-Boolean encoding of each starting model, computed once per
+    /// multi-valued model.
+    start_encoding: Mutex<Vec<Option<Arc<LogicalModel>>>>,
+    /// The first-round outcome of each model through each format (indexed by [`fmt_index`]).
+    phase_a: Vec<Vec<Mutex<Option<Arc<Round1>>>>>,
+    /// The outcome of each model and pair (indexed `model * 56 + pair`).
+    outcomes: Mutex<Vec<Option<PairOutcome>>>,
+    /// The measured work seconds of each model: the first-round phase, then the second-round
+    /// phase. One line per model, in the order of the models, so the measurement behind the
+    /// default mode's exclusion list is in every log.
+    work: Mutex<Vec<(f64, f64)>>,
+}
+
+/// Adds `seconds` to one phase of one model's measured work.
+fn record_work(run: &CohortRun, model_index: usize, first_round: bool, seconds: f64) {
+    let mut work = run
+        .work
+        .lock()
+        .unwrap_or_else(|error| panic!("the matrix work lock: {error}"));
+    if first_round {
+        work[model_index].0 += seconds;
     } else {
-        first_model.clone()
+        work[model_index].1 += seconds;
+    }
+}
+
+/// The first round of one model through one format, computed once for every pair that starts
+/// through it: the round trip from the start, the predicted-error check, and the comparison of
+/// the read-back model against the start (or, for a Boolean format reached from a multi-valued
+/// model, against the multi-valued-to-Boolean encoding of the start).
+fn compute_round1(run: &CohortRun, model_index: usize, format: Format) -> Round1 {
+    let cohort_model = &run.models[model_index];
+    let context = format!("{}: the round through {format}", cohort_model.id);
+    let start = &cohort_model.model;
+    let round = round_trip(format, start, &run.options);
+    let round = match round {
+        Err(error) => {
+            return match expected_error(start, format) {
+                None => Round1::Failed(format!(
+                    "{context} failed with an unpredicted error: {}",
+                    error.message
+                )),
+                Some(code) if error.codes.iter().any(|entry| entry == code) => {
+                    Round1::Asserted {
+                        code: code.to_owned(),
+                    }
+                }
+                Some(code) => Round1::Failed(format!(
+                    "{context} failed with {} instead of the predicted `{code}`: {}",
+                    error.codes.join(", "),
+                    error.message
+                )),
+            };
+        }
+        Ok(round) => round,
     };
-    let cmp_started = std::time::Instant::now();
-    let cmp = compare_models(
-        &expected_second,
+    if let Some(code) = expected_error(start, format) {
+        return Round1::Failed(format!(
+            "{context} succeeded, but the matrix predicts `{code}`"
+        ));
+    }
+    // The expected model: the start, except that a Boolean format reached with
+    // `Dynamics::Allow` from a multi-valued model applies the multi-valued-to-Boolean encoding,
+    // and the round trip must then reproduce the encoding (computed once, above).
+    let start_encoding: Option<Arc<LogicalModel>> =
+        if is_multivalued(start) && format.is_boolean() && format != Format::MaBoSS {
+            Some(
+                run.start_encoding
+                    .lock()
+                    .unwrap_or_else(|error| panic!("the matrix encoding lock: {error}"))
+                    [model_index]
+                    .clone()
+                    .expect("the encoding of a multi-valued start is computed first"),
+            )
+        } else {
+            None
+        };
+    let expected: &LogicalModel = start_encoding.as_deref().unwrap_or(start);
+    let comparison = compare_models(
+        expected,
+        &round.model,
+        &round.renames,
+        comparison_mode(expected, &round.model, format),
+        &context,
+    );
+    match comparison {
+        Err(problem) => Round1::Failed(problem),
+        Ok(()) => {
+            let model = Arc::new(round.model);
+            let encoding = if is_multivalued(&model) {
+                Some(Arc::new(model.boolean_encoding()))
+            } else {
+                None
+            };
+            Round1::Ok {
+                model,
+                renames: round.renames,
+                encoding,
+            }
+        }
+    }
+}
+
+/// The outcome of one pair of one model: the first round's outcome, then — when the pair runs
+/// its second round — the round from the first round's read-back through the second format and
+/// its comparison.
+fn compute_pair(run: &CohortRun, model_index: usize, pair_index: usize) -> PairOutcome {
+    let (format_a, format_b) = ordered_pairs_shared()[pair_index];
+    let cohort_model = &run.models[model_index];
+    let round1 = run
+        .phase_a[model_index][fmt_index(format_a)]
+        .lock()
+        .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
+        .clone()
+        .expect("the first round of every format is computed before the pairs");
+    let (first_model, first_encoding) = match &*round1 {
+        Round1::Failed(problem) => return PairOutcome::Failed(problem.clone()),
+        Round1::Asserted { code } => {
+            return PairOutcome::AssertedError {
+                format: format_a,
+                code: code.clone(),
+            }
+        }
+        Round1::Ok {
+            model,
+            encoding,
+            ..
+        } => (model, encoding),
+    };
+    // Round two: the read-back of round one through the second format. When round one gave
+    // back exactly the starting model, the round through the second format is the cached first
+    // round of that format — its comparison against the start (or the encoding of the start)
+    // is the one this pair's second round would run, so it is not run twice.
+    let (second_model, second_renames) = if **first_model == cohort_model.model {
+        let cached = run
+            .phase_a[model_index][fmt_index(format_b)]
+            .lock()
+            .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
+            .clone()
+            .expect("the first round of every format is computed before the pairs");
+        match &*cached {
+            Round1::Ok {
+                model, renames, ..
+            } => (Arc::clone(model), renames.clone()),
+            Round1::Asserted { code } => {
+                return PairOutcome::AssertedError {
+                    format: format_b,
+                    code: code.clone(),
+                }
+            }
+            Round1::Failed(problem) => return PairOutcome::Failed(problem.clone()),
+        }
+    } else {
+        let round = round_trip(format_b, first_model, &run.options);
+        match round {
+            Err(error) => {
+                return asserted_or_failed(
+                    &cohort_model.id,
+                    format_b,
+                    &error,
+                    expected_error(first_model, format_b),
+                )
+            }
+            Ok(round) => {
+                if let Some(code) = expected_error(first_model, format_b) {
+                    return PairOutcome::Failed(format!(
+                        "{}: the round through {format_b} succeeded, but the matrix predicts \
+                         `{code}`",
+                        cohort_model.id
+                    ));
+                }
+                (Arc::new(round.model), round.renames)
+            }
+        }
+    };
+    // The comparison of round two: the expected model is the read-back of round one, except
+    // that a Boolean format reached with `Dynamics::Allow` from a multi-valued model applies
+    // the multi-valued-to-Boolean encoding, and the round trip must then reproduce the
+    // encoding (computed once with the first round and cached).
+    let expected: &LogicalModel = if format_b.is_boolean() && format_b != Format::MaBoSS {
+        first_encoding.as_deref().unwrap_or(first_model)
+    } else {
+        first_model
+    };
+    let context = format!(
+        "{}: the round through {format_b} (after {format_a})",
+        cohort_model.id
+    );
+    match compare_models(
+        expected,
         &second_model,
         &second_renames,
-        comparison_mode(&expected_second, &second_model, b),
-        &format!("{id}: the round through {b} (after {a})"),
+        comparison_mode(expected, &second_model, format_b),
+        &context,
+    ) {
+        Err(problem) => PairOutcome::Failed(problem),
+        Ok(()) => PairOutcome::Passed,
+    }
+}
+
+/// The outcome of a pair whose second round did not run: the first round's outcome, carried
+/// through. A pair whose first round failed or gave its asserted error carries that outcome
+/// whatever the sampling — only a pair whose first round held becomes *first-round-only*.
+fn project_round1(run: &CohortRun, model_index: usize, format: Format) -> PairOutcome {
+    let round1 = run
+        .phase_a[model_index][fmt_index(format)]
+        .lock()
+        .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
+        .clone()
+        .expect("the first round of every format is computed before the pairs");
+    match &*round1 {
+        Round1::Failed(problem) => PairOutcome::Failed(problem.clone()),
+        Round1::Asserted { code } => PairOutcome::AssertedError {
+            format,
+            code: code.clone(),
+        },
+        Round1::Ok { .. } => PairOutcome::FirstRoundOnly,
+    }
+}
+
+/// Runs one cohort: the encodings of the multi-valued starts, the first rounds, then the
+/// second rounds — each phase a batch of jobs on the one pool — and then assembles the tally in
+/// the order of the models and of the pairs and prints it as one block, so the log is
+/// deterministic whatever order the workers finished in.
+fn run_cohort(cohort: Cohort) {
+    let pool = pool();
+    let model_count = cohort.models.len();
+    let pair_count = ordered_pairs_shared().len();
+    let term_excluded = cohort.excluded.len();
+    let default_excluded = cohort.default_excluded.len();
+    let mut phase_a = Vec::with_capacity(model_count);
+    for _ in 0..model_count {
+        let mut row = Vec::with_capacity(FORMATS.len());
+        for _ in 0..FORMATS.len() {
+            row.push(Mutex::new(None));
+        }
+        phase_a.push(row);
+    }
+    let run = Arc::new(CohortRun {
+        name: cohort.name,
+        models: cohort.models.into_iter().map(Arc::new).collect(),
+        options: ConversionOptions::new()
+            .with_renaming(Renaming::Allow)
+            .with_dynamics(Dynamics::Allow),
+        start_encoding: Mutex::new((0..model_count).map(|_| None).collect()),
+        phase_a,
+        outcomes: Mutex::new((0..model_count * pair_count).map(|_| None).collect()),
+        work: Mutex::new((0..model_count).map(|_| (0.0, 0.0)).collect()),
+    });
+    println!(
+        "[matrix:{}] {} models, mode: {}",
+        run.name,
+        model_count,
+        if full_mode() {
+            "full (every pair runs both rounds)"
+        } else {
+            "default (the second round runs on a deterministic sample of the pairs)"
+        }
     );
-    if cmp_started.elapsed().as_millis() > 500 {
-        eprintln!(
-            "{id}: the comparison of the round through {b} (after {a}) took {:.1}s",
-            cmp_started.elapsed().as_secs_f64()
+
+    // Phase one: the encoding of every multi-valued starting model, computed once.
+    let mut jobs: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+    for (model_index, cohort_model) in run.models.iter().enumerate() {
+        if !is_multivalued(&cohort_model.model) {
+            continue;
+        }
+        let run = Arc::clone(&run);
+        jobs.push(Box::new(move || {
+            let started = Instant::now();
+            let encoding = Arc::new(run.models[model_index].model.boolean_encoding());
+            run.start_encoding
+                .lock()
+                .unwrap_or_else(|error| panic!("the matrix encoding lock: {error}"))
+                [model_index] = Some(encoding);
+            record_work(&run, model_index, true, started.elapsed().as_secs_f64());
+        }));
+    }
+    pool.submit(jobs);
+
+    // Phase two: the first round of every model through every format.
+    let mut jobs: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+    for (model_index, cohort_model) in run.models.iter().enumerate() {
+        for format in FORMATS {
+            let run = Arc::clone(&run);
+            let id = cohort_model.id.clone();
+            jobs.push(Box::new(move || {
+                let started = Instant::now();
+                let round1 = compute_round1(&run, model_index, format);
+                let elapsed = started.elapsed().as_secs_f64();
+                if elapsed > 1.0 {
+                    eprintln!(
+                        "[matrix:{}] {id}: the first round through {format} took {:.1}s",
+                        run.name, elapsed
+                    );
+                }
+                record_work(&run, model_index, true, elapsed);
+                *run.phase_a[model_index][fmt_index(format)]
+                    .lock()
+                    .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}")) =
+                    Some(Arc::new(round1));
+            }));
+        }
+    }
+    pool.submit(jobs);
+
+    // Phase three: the second rounds. A pair runs its second round when the first round held
+    // and — in the default mode — when the pair is in the model's deterministic sample. A pair
+    // whose first round did not hold needs no second round: its outcome is the first round's.
+    let mut jobs: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+    for (model_index, cohort_model) in run.models.iter().enumerate() {
+        let samples: BTreeSet<(Format, Format)> =
+            sampled_pairs(&cohort_model.id).into_iter().collect();
+        for (pair_index, &(format_a, format_b)) in ordered_pairs_shared().iter().enumerate() {
+            let held = run.phase_a[model_index][fmt_index(format_a)]
+                .lock()
+                .unwrap_or_else(|error| panic!("the matrix first-round lock: {error}"))
+                .as_ref()
+                .is_some_and(|round1| matches!(&**round1, Round1::Ok { .. }));
+            if !held {
+                continue;
+            }
+            if !full_mode() && !samples.contains(&(format_a, format_b)) {
+                continue;
+            }
+            let run = Arc::clone(&run);
+            let id = cohort_model.id.clone();
+            jobs.push(Box::new(move || {
+                let started = Instant::now();
+                let outcome = compute_pair(&run, model_index, pair_index);
+                let elapsed = started.elapsed().as_secs_f64();
+                if elapsed > 1.0 {
+                    eprintln!(
+                        "[matrix:{}] {id}: the pair ({format_a} -> {format_b}) took {:.1}s",
+                        run.name, elapsed
+                    );
+                }
+                record_work(&run, model_index, false, elapsed);
+                run.outcomes
+                    .lock()
+                    .unwrap_or_else(|error| panic!("the matrix outcome lock: {error}"))
+                    [model_index * pair_count + pair_index] = Some(outcome);
+            }));
+        }
+    }
+    pool.submit(jobs);
+
+    // The tally, in the order of the models and of the pairs.
+    let pairs = ordered_pairs_shared();
+    let mut tally: Tally = pairs.iter().map(|pair| (*pair, Vec::new())).collect();
+    let mut passed = 0;
+    let mut asserted = 0;
+    let mut first_round_only = 0;
+    let mut failed = 0;
+    let outcomes = run.outcomes.lock().unwrap_or_else(|error| panic!("the matrix outcome lock: {error}"));
+    for (model_index, cohort_model) in run.models.iter().enumerate() {
+        for (pair_index, (pair, per_pair)) in tally.iter_mut().enumerate() {
+            // A slot without an outcome is a pair whose second round did not run: the first
+            // round's outcome, carried through.
+            let outcome = outcomes[model_index * pair_count + pair_index]
+                .clone()
+                .unwrap_or_else(|| project_round1(&run, model_index, pair.0));
+            match outcome {
+                PairOutcome::Passed => passed += 1,
+                PairOutcome::AssertedError { .. } => asserted += 1,
+                PairOutcome::FirstRoundOnly => first_round_only += 1,
+                PairOutcome::Failed(_) => failed += 1,
+            }
+            per_pair.push((cohort_model.id.clone(), outcome));
+        }
+    }
+    drop(outcomes);
+    assert_eq!(failed, 0, "the matrix has unpredicted failures; see the FAILED lines below");
+    if full_mode() {
+        assert_eq!(
+            first_round_only, 0,
+            "the full mode runs the second round of every pair"
         );
     }
-    if let Err(problem) = cmp {
-        return PairOutcome::Failed(problem);
+
+    // The report: one block per cohort, so the four cohorts' lines never interleave.
+    let mut report = String::new();
+    report.push_str(&format!(
+        "--- the conversion matrix, cohort `{}` ({})",
+        run.name,
+        if full_mode() { "full mode" } else { "default mode" }
+    ));
+    report.push('\n');
+    for (model_index, cohort_model) in run.models.iter().enumerate() {
+        let (first_seconds, second_seconds) = run.work.lock().unwrap()[model_index];
+        report.push_str(&format!(
+            "model {}: {:.1}s of work ({:.1}s first round, {:.1}s second round)\n",
+            cohort_model.id,
+            first_seconds + second_seconds,
+            first_seconds,
+            second_seconds
+        ));
     }
-    PairOutcome::Passed
+    for ((a, b), per_pair) in &tally {
+        let mut pair_passed = 0;
+        let mut pair_asserted: BTreeMap<String, usize> = BTreeMap::new();
+        let mut pair_first_round_only = 0;
+        let mut pair_failed = 0;
+        for (_, outcome) in per_pair {
+            match outcome {
+                PairOutcome::Passed => pair_passed += 1,
+                PairOutcome::AssertedError { format, code } => {
+                    *pair_asserted.entry(format!("{format}: {code}")).or_default() += 1
+                }
+                PairOutcome::FirstRoundOnly => pair_first_round_only += 1,
+                PairOutcome::Failed(_) => pair_failed += 1,
+            }
+        }
+        let errors: Vec<String> = pair_asserted
+            .iter()
+            .map(|(what, count)| format!("{what} x{count}"))
+            .collect();
+        report.push_str(&format!(
+            "pair ({a} -> {b}): {pair_passed} passed, {} asserted-error{}{}{}{}\n",
+            pair_asserted.values().sum::<usize>(),
+            if pair_asserted.is_empty() { "" } else { "s" },
+            if errors.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", errors.join("; "))
+            },
+            if pair_first_round_only == 0 {
+                String::new()
+            } else {
+                format!(", {pair_first_round_only} first-round-only")
+            },
+            if pair_failed == 0 {
+                String::new()
+            } else {
+                format!(", {pair_failed} FAILED")
+            },
+        ));
+        if pair_failed > 0 {
+            for (id, outcome) in per_pair {
+                if let PairOutcome::Failed(problem) = outcome {
+                    report.push_str(&format!("  FAILED {id}: {problem}\n"));
+                }
+            }
+        }
+    }
+    report.push_str(&format!(
+        "cohort `{}`: {} pairs over {} models ({term_excluded} excluded above the term budget, \
+         {default_excluded} excluded from the default run), {passed} passed, {asserted} \
+         asserted-error, {first_round_only} first-round-only, {failed} failed",
+        run.name,
+        model_count * pair_count,
+        model_count,
+    ));
+    println!("{report}");
 }
 
 fn asserted_or_failed(
@@ -1748,7 +2248,7 @@ fn asserted_or_failed(
             "{id}: the round through {format} failed with an unpredicted error: {}",
             error.message
         )),
-        Some(code) if error.codes.iter().any(|c| c == code) => PairOutcome::AssertedError {
+        Some(code) if error.codes.iter().any(|entry| entry == code) => PairOutcome::AssertedError {
             format,
             code: code.to_owned(),
         },
@@ -1761,120 +2261,14 @@ fn asserted_or_failed(
     }
 }
 
-/// Prints one tally line per pair and returns the totals.
-fn print_tally(cohort: &str, tally: &Tally) -> (usize, usize, usize) {
-    let mut passed = 0;
-    let mut asserted = 0;
-    let mut failed = 0;
-    println!("--- the conversion matrix, cohort `{cohort}`");
-    for ((a, b), outcomes) in tally {
-        let mut pair_passed = 0;
-        let mut pair_asserted: BTreeMap<String, usize> = BTreeMap::new();
-        let mut pair_failed = 0;
-        for (_, outcome) in outcomes {
-            match outcome {
-                PairOutcome::Passed => pair_passed += 1,
-                PairOutcome::AssertedError { format, code } => {
-                    *pair_asserted
-                        .entry(format!("{format}: {code}"))
-                        .or_default() += 1
-                }
-                PairOutcome::Failed(_) => pair_failed += 1,
-            }
-        }
-        passed += pair_passed;
-        asserted += pair_asserted.values().sum::<usize>();
-        failed += pair_failed;
-        let errors: Vec<String> = pair_asserted
-            .iter()
-            .map(|(what, count)| format!("{what} ×{count}"))
-            .collect();
-        println!(
-            "pair ({a} → {b}): {pair_passed} passed, {} asserted-error{}{}",
-            if errors.is_empty() {
-                0
-            } else {
-                asserted_count(&pair_asserted)
-            },
-            if errors.is_empty() { "" } else { "s" },
-            if errors.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", errors.join("; "))
-            },
-        );
-        if pair_failed > 0 {
-            for (id, outcome) in outcomes {
-                if let PairOutcome::Failed(problem) = outcome {
-                    println!("  FAILED {id}: {problem}");
-                }
-            }
-        }
-    }
-    (passed, asserted, failed)
-}
+// ---------------------------------------------------------------------------------------------
+// The tests: one per cohort
+// ---------------------------------------------------------------------------------------------
 
-fn asserted_count(counts: &BTreeMap<String, usize>) -> usize {
-    counts.values().sum()
-}
-
-fn run(corpus: PathBuf, reference: PathBuf) {
-    let only = measurement_cohorts();
-    let all = vec![
-        boolean_cohort(&corpus),
-        multivalued_cohort(&corpus),
-        ginsim_cohort(&corpus),
-        maboss_cohort(&reference),
-    ];
-    let cohorts: Vec<Cohort> = match only {
-        None => all,
-        Some(names) => all
-            .into_iter()
-            .filter(|cohort| names.iter().any(|name| name == cohort.name))
-            .collect(),
-    };
-    // The cohorts run on their own threads: they are independent — no model belongs to two
-    // cohorts — and each is heavy enough that a sequential run is the sum of the four. The
-    // tallies are printed in the order of the cohorts after all of them finish, so the log is
-    // deterministic; the models inside a cohort run on their own worker threads.
-    let tallies: Vec<Tally> = std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for cohort in &cohorts {
-            let handle = std::thread::Builder::new()
-                .stack_size(1 << 26)
-                .spawn_scoped(scope, move || run_cohort(cohort))
-                .expect("spawn a cohort thread");
-            handles.push(handle);
-        }
-        handles
-            .into_iter()
-            .map(|handle| handle.join().expect("a cohort thread panicked"))
-            .collect()
-    });
-
-    let mut total_failed = 0;
-    for (cohort, tally) in cohorts.iter().zip(tallies) {
-        let (passed, asserted, failed) = print_tally(cohort.name, &tally);
-        println!(
-            "cohort `{}`: {} pairs-run over {} models ({} excluded above the term budget), \
-             {passed} passed, {asserted} asserted-error, {failed} failed",
-            cohort.name,
-            cohort.models.len() * 56,
-            cohort.models.len(),
-            cohort.excluded.len()
-        );
-        total_failed += failed;
-    }
-    assert_eq!(
-        total_failed, 0,
-        "the matrix has unpredicted failures; see the FAILED lines above"
-    );
-    println!("the conversion matrix: every pair passes or gives its asserted error");
-}
-
-#[test]
-fn the_conversion_matrix_of_every_ordered_pair() {
-    let corpus = match std::env::var("BIODIVINE_CORPUS") {
+/// The corpus root, or the skip: with `CONVERSION_MATRIX_REQUIRE` set, the skip is a failure,
+/// so a self-skipped acceptance test is not a passed test.
+fn corpus_or_skip() -> Option<PathBuf> {
+    match std::env::var("BIODIVINE_CORPUS") {
         Ok(value) => Some(PathBuf::from(value)),
         Err(_) => {
             let message = "BIODIVINE_CORPUS is not set; skipping the conversion matrix";
@@ -1882,30 +2276,81 @@ fn the_conversion_matrix_of_every_ordered_pair() {
                 panic!("{message}, and CONVERSION_MATRIX_REQUIRE is set");
             }
             eprintln!("{message}");
-            return;
+            None
         }
-    };
-    let corpus = corpus.expect("the corpus is set");
+    }
+}
+
+/// The MaBoSS reference tree, or the skip, as [`corpus_or_skip`].
+fn reference_or_skip() -> Option<PathBuf> {
     let reference = PathBuf::from(
         std::env::var("BIODIVINE_MABOSS").unwrap_or_else(|_| "/sandbox/reference/MaBoSS".into()),
     );
-    if !reference.is_dir() {
-        let message = format!(
-            "the MaBoSS reference tree is not at {}; skipping the conversion matrix",
-            reference.display()
-        );
-        if std::env::var("CONVERSION_MATRIX_REQUIRE").is_ok() {
-            panic!("{message}, and CONVERSION_MATRIX_REQUIRE is set");
-        }
-        eprintln!("{message}");
-        return;
+    if reference.is_dir() {
+        return Some(reference);
     }
-    // The comparisons walk deep conditions (a corpus line is a chain of a hundred thousand
-    // operators), so the run happens on a thread with a large stack.
+    let message = format!(
+        "the MaBoSS reference tree is not at {}; skipping the conversion matrix",
+        reference.display()
+    );
+    if std::env::var("CONVERSION_MATRIX_REQUIRE").is_ok() {
+        panic!("{message}, and CONVERSION_MATRIX_REQUIRE is set");
+    }
+    eprintln!("{message}");
+    None
+}
+
+/// Runs `work` on a thread with a large stack: the cohort builds walk deep conditions, and the
+/// comparisons do too.
+fn on_big_stack(work: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(1 << 30)
-        .spawn(move || run(corpus, reference))
-        .expect("spawn the matrix thread")
+        .spawn(work)
+        .expect("spawn a matrix thread")
         .join()
         .expect("the matrix thread did not panic");
+}
+
+#[test]
+fn matrix_cohort_boolean() {
+    let Some(corpus) = corpus_or_skip() else {
+        return;
+    };
+    on_big_stack(move || {
+        let cohort = apply_default_exclusions(boolean_cohort(&corpus));
+        run_cohort(cohort);
+    });
+}
+
+#[test]
+fn matrix_cohort_multivalued_sbml() {
+    let Some(corpus) = corpus_or_skip() else {
+        return;
+    };
+    on_big_stack(move || {
+        let cohort = apply_default_exclusions(multivalued_cohort(&corpus));
+        run_cohort(cohort);
+    });
+}
+
+#[test]
+fn matrix_cohort_ginsim() {
+    let Some(corpus) = corpus_or_skip() else {
+        return;
+    };
+    on_big_stack(move || {
+        let cohort = apply_default_exclusions(ginsim_cohort(&corpus));
+        run_cohort(cohort);
+    });
+}
+
+#[test]
+fn matrix_cohort_maboss() {
+    let Some(reference) = reference_or_skip() else {
+        return;
+    };
+    on_big_stack(move || {
+        let cohort = apply_default_exclusions(maboss_cohort(&reference));
+        run_cohort(cohort);
+    });
 }
