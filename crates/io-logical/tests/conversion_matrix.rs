@@ -128,7 +128,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -510,17 +510,28 @@ fn comparison_mode(source: &LogicalModel, result: &LogicalModel, format: Format)
 /// Renames every variable of `model` to the name in the same position of `targets`, through two
 /// passes via temporary names so that a permutation of names cannot collide with a kept one.
 /// The references inside the conditions and the regulations follow the names.
+///
+/// The predicate of [`LogicalModel::rename_invalid_names`] says which names are valid, and valid
+/// names are kept — so a pass that renames everything uses a predicate that accepts exactly the
+/// names the pass must keep: the first pass keeps the temporary names (none exists yet, so every
+/// name is renamed) and accepts a proposal that is one; the second pass keeps the names that are
+/// already targets and accepts a proposal that is one.
 fn rename_positionally(model: &LogicalModel, targets: &[String]) -> LogicalModel {
     let count = model.variables().len();
     assert_eq!(count, targets.len(), "one target name per variable");
     let temporary: Vec<String> = (0..count)
         .map(|index| format!("__matrix_tmp_{index}__"))
         .collect();
-    let via = rename_by_map(model, &temporary);
-    rename_by_map(&via, targets)
+    let via = rename_by_map(model, &temporary, &|name| name.starts_with("__matrix_tmp_"));
+    let target_set: BTreeSet<String> = targets.iter().cloned().collect();
+    rename_by_map(&via, targets, &|name| target_set.contains(name))
 }
 
-fn rename_by_map(model: &LogicalModel, targets: &[String]) -> LogicalModel {
+fn rename_by_map(
+    model: &LogicalModel,
+    targets: &[String],
+    is_kept: &dyn Fn(&str) -> bool,
+) -> LogicalModel {
     let map: BTreeMap<String, String> = model
         .variables()
         .iter()
@@ -529,7 +540,7 @@ fn rename_by_map(model: &LogicalModel, targets: &[String]) -> LogicalModel {
         .collect();
     let rewriting = model
         .rename_invalid_names(
-            |_| true,
+            |name| is_kept(name),
             |name| {
                 map.get(name)
                     .cloned()

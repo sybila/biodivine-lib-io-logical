@@ -228,3 +228,35 @@ fn booleannet_expression_mapping_is_total() {
         error.entries()
     );
 }
+
+/// A `.bnet` file defines its variables by its rules, and the common model keeps the order of
+/// its source: forward references (a rule whose function names a variable whose own rule comes
+/// later) do not move that variable. Names that appear only inside functions — inputs the file
+/// references without a rule — follow, in the order of their first appearance.
+#[test]
+fn bnet_to_logical_keeps_the_order_of_the_file() {
+    // `C` is referenced by the rule of `A`, whose target rule comes later; `D` has no rule.
+    let model = BnetModel::parse("targets, factors\nA, B & C\nB, C\nC, D\n")
+        .expect("parses")
+        .into_value();
+    let logical = bnet::to_logical(&model).expect("converts").into_value();
+    let order: Vec<&str> = logical
+        .variables()
+        .iter()
+        .map(|variable| variable.identifier().as_str())
+        .collect();
+    // The targets keep the file order; `D`, which only a function references, follows.
+    assert_eq!(order, ["A", "B", "C", "D"]);
+
+    // An input the file references without a rule follows the defined variables.
+    let model = BnetModel::parse("targets, factors\nA, D\nB, C\n")
+        .expect("parses")
+        .into_value();
+    let logical = bnet::to_logical(&model).expect("converts").into_value();
+    let order: Vec<&str> = logical
+        .variables()
+        .iter()
+        .map(|variable| variable.identifier().as_str())
+        .collect();
+    assert_eq!(order, ["A", "B", "D", "C"]);
+}

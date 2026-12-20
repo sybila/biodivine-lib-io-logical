@@ -371,14 +371,21 @@ pub fn to_logical(model: &bnet::BnetModel) -> Result<Conversion<LogicalModel>, C
         return Err(ConversionError::new(errors).expect("errors are not empty"));
     }
 
-    // The variables, in order of first appearance: a target, then the names its function
-    // references (a referenced-only name is an input).
+    // The variables: the rule targets, in the order of the file — a .bnet file defines its
+    // variables by its rules, and the common model keeps the order of its source — then the
+    // names that appear only inside functions (a referenced-only name is an input), in the
+    // order of their first appearance.
     let mut ordered: Vec<VariableName> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for rule in model.rules() {
-        for name in std::iter::once(rule.target().as_str().to_owned())
-            .chain(collect_identifiers(rule.function()))
+        if seen.insert(rule.target().as_str().to_owned())
+            && let Ok(identifier) = VariableName::new(rule.target().as_str())
         {
+            ordered.push(identifier);
+        }
+    }
+    for rule in model.rules() {
+        for name in collect_identifiers(rule.function()) {
             if seen.insert(name.clone())
                 && let Ok(identifier) = VariableName::new(name)
             {
