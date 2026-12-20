@@ -1391,35 +1391,35 @@ fn run_cohort(cohort: &Cohort) -> Tally {
     let pairs = Format::ordered_pairs();
     let models = &cohort.models;
 
-    // The models run on a few worker threads at a time, and the outcomes are merged in the
-    // order of the models, so the tally is deterministic.
+    // The models run on a pool of worker threads: every worker takes the next model from a
+    // shared counter, so a worker that drew a heavy model does not hold the run — the static
+    // split did, on a cohort whose heavy models cluster (measured: one worker holding the tail
+    // for hours). The outcomes are merged in the order of the models, so the tally is
+    // deterministic whatever order the workers finish in.
     let workers = MATRIX_WORKERS.min(models.len().max(1));
-    let chunk = models.len().div_ceil(workers.max(1));
     let options_ref: &ConversionOptions = &options;
     let pairs_ref: &[(Format, Format)] = &pairs;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let next_ref = &next;
     let per_model: Vec<(usize, Vec<(usize, PairOutcome)>)> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        for chunk_index in 0..workers {
-            let start = chunk_index * chunk;
-            let end = ((chunk_index + 1) * chunk).min(models.len());
-            if start >= end {
-                continue;
-            }
-            let slice = &models[start..end];
+        for _ in 0..workers {
             let name = cohort.name;
             let handle = std::thread::Builder::new()
                 .stack_size(1 << 30)
                 .spawn_scoped(scope, move || {
-                    slice
-                        .iter()
-                        .enumerate()
-                        .map(|(offset, model)| {
-                            (
-                                start + offset,
-                                run_model(name, model, options_ref, pairs_ref),
-                            )
-                        })
-                        .collect::<Vec<_>>()
+                    let mut outcomes = Vec::new();
+                    loop {
+                        let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if index >= models.len() {
+                            break;
+                        }
+                        outcomes.push((
+                            index,
+                            run_model(name, &models[index], options_ref, pairs_ref),
+                        ));
+                    }
+                    outcomes
                 })
                 .expect("spawn a matrix worker");
             handles.push(handle);
