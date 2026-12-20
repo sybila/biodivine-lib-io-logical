@@ -1129,7 +1129,25 @@ fn full_mode() -> bool {
 /// out equals the documented set intersected with the cohort (an undocumented exclusion fails
 /// the run). A measurement filter (`CONVERSION_MATRIX_MODELS`) narrows the cohort and the list
 /// says nothing, as with the term budget.
-const DEFAULT_EXCLUDED: &[(&str, &[&str])] = &[];
+const DEFAULT_EXCLUDED: &[(&str, &[&str])] = &[
+    // Measured in the full-mode run of the matrix (every pair, both rounds; the per-model work
+    // times it prints are the measurement, recorded in the run's notes):
+    //   248 and 253 (boolean): the two corpus models whose second-round work dominates the
+    //     cohort — 6,731 s and 7,086 s of work each, the 9.7 MB model 253 alone running its
+    //     heaviest pairs for up to an hour; their first rounds are minutes each.
+    //   146 (multivalued-sbml, `146_BUDDING-YEAST-FAURE-2009.sbml`): 610 s of work, its
+    //     multi-valued second rounds the heaviest of the cohort.
+    //   026, 090, 091, 096, 147 (ginsim): the MaBoSS derivations of their models — 147 alone
+    //     13,773 s of work (one pair, the derivation of its encoded model, ran 3,893 s), and
+    //     026/090/096 each near 5,000 s. A sampled pair that reaches MaBoSS from an encoded
+    //     model costs as much as the heaviest full-mode pair of the model.
+    // The rest of the matrix stays under a couple of minutes a model in the default mode; the
+    // excluded models keep their full coverage in the full mode and in the per-format corpus
+    // suites, which round-trip every model of every format.
+    ("boolean", &["248", "253"]),
+    ("multivalued-sbml", &["146_BUDDING-YEAST-FAURE-2009.sbml"]),
+    ("ginsim", &["026", "090", "091", "096", "147"]),
+];
 
 /// Removes the default-mode exclusions from a cohort. In the full mode every model stays. The
 /// documented list is checked against the cohort in both directions, as the term budget's list
