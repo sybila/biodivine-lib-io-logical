@@ -124,10 +124,7 @@ impl PyConversion {
     ///
     /// The Rust bridge: code in another crate that converts a model (the aggregate extension's
     /// conversions between the BMA wrapper and the common model) wraps its result through it.
-    pub fn new(
-        value: Py<PyAny>,
-        report: &biodivine_lib_io_logical::ConversionReport,
-    ) -> Self {
+    pub fn new(value: Py<PyAny>, report: &biodivine_lib_io_logical::ConversionReport) -> Self {
         PyConversion {
             value,
             report: PyConversionReport::from(report),
