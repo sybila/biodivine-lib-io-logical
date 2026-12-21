@@ -82,9 +82,10 @@ impl ModelFormat {
     ///
     /// The extensions follow the formats as they are conventionally named: `.aeon`, `.bnet`,
     /// `.booleannet`, and a `.txt` whose stem ends in `.booleannet` (the `model.booleannet.txt`
-    /// convention); `.zginml`, `.xlsx`, `.bnd`, `.sbml`; a `.csv` whose stem ends in one of the
-    /// four sheet names of TabularQual (`<prefix>_<Sheet>.csv`); and a `.json` whose stem ends in
-    /// `.bma` (the `model.bma.json` convention).
+    /// convention); `.zginml`, `.xlsx`, `.bnd`, `.sbml` and `.xml` (the extension of the
+    /// workspace's XML model formats, where SBML is the one a bare name suggests); a `.csv`
+    /// whose stem ends in one of the four sheet names of TabularQual (`<prefix>_<Sheet>.csv`);
+    /// and a `.json` whose stem ends in `.bma` (the `model.bma.json` convention).
     ///
     /// ```
     /// use biodivine_lib_io_logical::ModelFormat;
@@ -116,6 +117,10 @@ impl ModelFormat {
             Some("xlsx") => Some(ModelFormat::TabularQual),
             Some("bnd") => Some(ModelFormat::MaBoSS),
             Some("sbml") => Some(ModelFormat::Sbml),
+            // `.xml` is the extension of the workspace's XML model formats; SBML is the one a
+            // bare name suggests, and the content decides between the two when there is any:
+            // a BMA XML document is recognized by its root element whatever the extension.
+            Some("xml") => Some(ModelFormat::Sbml),
             // The `<prefix>_<Sheet>.csv` convention of the TabularQual CSV export.
             Some("csv") if is_tabular_qual_csv(path) => Some(ModelFormat::TabularQual),
             // The `model.bma.json` convention: a `.json` whose stem ends in `.bma`.

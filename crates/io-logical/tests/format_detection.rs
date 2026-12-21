@@ -117,6 +117,16 @@ fn a_tabular_qual_csv_is_detected_by_its_file_name() {
     );
     // An ordinary CSV is no format.
     assert_eq!(ModelFormat::from_path(Path::new("data.csv")), None);
+    // `.xml` suggests the workspace's XML model format, SBML ...
+    assert_eq!(
+        ModelFormat::from_path(Path::new("model.xml")),
+        Some(ModelFormat::Sbml)
+    );
+    // ... but a BMA XML document is recognized by its content inside a `.xml` file.
+    assert_eq!(
+        ModelFormat::detect(Some(Path::new("model.xml")), BMA_XML),
+        Some(ModelFormat::Bma)
+    );
 }
 
 #[test]
