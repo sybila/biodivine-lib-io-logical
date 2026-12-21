@@ -109,6 +109,9 @@ pub use crate::conversion::{
 };
 pub use crate::diagnostics::{PyDiagnostic, PyParsed, PySeverity};
 pub use crate::errors::{PyConversionError, PyFormatError, PyIoLogicalError, PyParseError};
+// The error mapping, for the Rust bridge: the aggregate extension converts a wrapped BMA model to
+// the common model and back, and maps the conversion errors through the same function.
+pub use crate::errors::conversion_error_to_pyerr;
 pub use crate::format::PyModelFormat;
 pub use crate::logical::{
     PyAnnotation, PyAnnotations, PyComparisonOperator, PyCondition, PyEssentiality, PyLogicalModel,
