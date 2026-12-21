@@ -178,7 +178,9 @@ format does this only when an option asks for it.
 
 ## Current state
 
-The crates in this workspace are placeholders: they compile and carry documentation describing
-their format, but no format logic is implemented yet. The dependencies that the finished crates
-will need are added as the corresponding functionality lands; a dependency that cannot be resolved
-in an offline build environment is deferred rather than faked, and is noted here when that happens.
+Every format crate and the intermediate model are implemented, and the Python layer
+(`biodivine-lib-io-logical-py-sys`) mirrors the library: one Python class or function per Rust
+item, the SBML converter taking and returning the SBML wrapper crate's classes, the GIL released
+around parsing, writing and conversion. Dependencies are added as the functionality that needs
+them lands; a dependency that cannot be resolved in an offline build environment is deferred rather
+than faked, and is noted in the run's notes when that happens.

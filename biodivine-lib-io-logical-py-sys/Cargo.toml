@@ -3,12 +3,11 @@
 # `biodivine-sys` extension of the `biodivine-py` repository, where the idiomatic Python module
 # (`biodivine.io_logical`) lives.
 #
-# This crate is a placeholder: it has no dependencies and no code yet. The PyO3 dependency is
-# added when the bindings are written; a change to the public Rust API usually needs a matching
-# change to the wrappers here and to the Python package.
+# A change to the public Rust API usually needs a matching change to the wrappers here and to the
+# Python package.
 [package]
 name = "biodivine-lib-io-logical-py-sys"
-description = "Thin PyO3 wrappers of the Biodivine model I/O libraries (placeholder)."
+description = "Thin PyO3 wrappers of the Biodivine model I/O libraries."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +18,67 @@ publish = false
 [lib]
 name = "biodivine_lib_io_logical_py_sys"
 path = "src/lib.rs"
+
+# One feature per format, mirroring the features of `biodivine-lib-io-logical` one for one: a
+# format wrapper exists exactly when the converter behind it exists. The three Boolean text formats
+# are on by default, like the library's; the rest are opt-in. `xlsx` pulls in the XLSX support of
+# the TabularQual crate and implies `tabular-qual`, as in the library.
+[features]
+default = ["aeon", "bnet", "booleannet"]
+aeon = ["dep:biodivine-lib-io-aeon", "biodivine-lib-io-logical/aeon"]
+bnet = ["dep:biodivine-lib-io-bnet", "biodivine-lib-io-logical/bnet"]
+booleannet = [
+    "dep:biodivine-lib-io-booleannet",
+    "biodivine-lib-io-logical/booleannet",
+]
+tabular-qual = [
+    "dep:biodivine-lib-io-tabular-qual",
+    "biodivine-lib-io-logical/tabular-qual",
+]
+xlsx = ["tabular-qual", "biodivine-lib-io-tabular-qual/xlsx"]
+ginsim = ["dep:biodivine-lib-io-ginsim", "biodivine-lib-io-logical/ginsim"]
+maboss = ["dep:biodivine-lib-io-maboss", "biodivine-lib-io-logical/maboss"]
+# The SBML wrappers need three things: the SBML library itself (the converter's type), the SBML
+# wrapper crate (whose `Sbml` class the converter takes and returns, so there is exactly one
+# Python class per SBML type) and the XML DOM wrapper crate (the SBML document class reaches its
+# Rust element through it).
+sbml = [
+    "dep:biodivine-lib-sbml",
+    "dep:biodivine-lib-sbml-py-sys",
+    "dep:biodivine-lib-xml-dom-py-sys",
+    "biodivine-lib-io-logical/sbml",
+]
+bma = ["dep:biodivine-lib-io-bma", "biodivine-lib-io-logical/bma"]
+
+[dependencies]
+# The shared layer: diagnostics, parse errors and parsed results.
+biodivine-lib-io-core = { path = "../crates/io-core" }
+# The common intermediate model, the conversions and the format detection.
+biodivine-lib-io-logical = { path = "../crates/io-logical" }
+# The format crates, one optional dependency per feature. `biodivine-lib-io-bma` and
+# `biodivine-lib-sbml` live in their own repositories next to this one.
+biodivine-lib-io-aeon = { path = "../crates/io-aeon", optional = true }
+biodivine-lib-io-bnet = { path = "../crates/io-bnet", optional = true }
+biodivine-lib-io-booleannet = { path = "../crates/io-booleannet", optional = true }
+biodivine-lib-io-tabular-qual = { path = "../crates/io-tabular-qual", optional = true }
+biodivine-lib-io-ginsim = { path = "../crates/io-ginsim", optional = true }
+biodivine-lib-io-maboss = { path = "../crates/io-maboss", optional = true }
+# release: switch to a version
+biodivine-lib-io-bma = { path = "../../biodivine-lib-io-bma", optional = true, default-features = false }
+# release: switch to a version
+biodivine-lib-sbml = { path = "../../biodivine-lib-sbml", optional = true }
+# release: switch to a version
+biodivine-lib-sbml-py-sys = { path = "../../biodivine-lib-sbml/biodivine-lib-sbml-py-sys", optional = true }
+# The same source the SBML wrapper crate declares for it (a git tag of the `biodivine-lib-xml-dom`
+# repository); the workspace `[patch]` resolves both to the local checkout, so one copy backs both.
+biodivine-lib-xml-dom-py-sys = { git = "https://github.com/sybila/biodivine-lib-xml-dom", tag = "v0.2.0", optional = true }
+pyo3 = { version = "0.29", features = ["macros"] }
+
+[dev-dependencies]
+# `auto-initialize` is what lets `cargo test` start an interpreter in-process. The `extension-module`
+# and `abi3` features belong to the aggregate extension (`biodivine-py-sys`), not here: this crate
+# is a library of wrapper types, and its tests link libpython like any other Rust test binary.
+pyo3 = { version = "0.29", features = ["auto-initialize"] }
 
 [lints]
 workspace = true

@@ -44,3 +44,12 @@ iter_over_hash_type = "warn"
 # library to the one local checkout.
 [patch.crates-io]
 biodivine-lib-xml-dom = { path = "../biodivine-lib-xml-dom" }
+
+# `biodivine-lib-sbml-py-sys` (which `biodivine-lib-io-logical-py-sys` depends on by path, so the
+# SBML converter keeps exactly one Python class per SBML type) takes its XML DOM wrappers from the
+# `biodivine-lib-xml-dom` repository by git tag. This patch resolves that git dependency to the
+# local checkout of the same release, which is also where the crates.io patch above points: the
+# whole workspace then holds one copy of the XML DOM library and one of its wrappers, and no git
+# checkout is fetched at all. The same pairing the `biodivine-book` Makefile passes to cargo.
+[patch."https://github.com/sybila/biodivine-lib-xml-dom"]
+biodivine-lib-xml-dom-py-sys = { path = "../biodivine-lib-xml-dom/biodivine-lib-xml-dom-py-sys" }

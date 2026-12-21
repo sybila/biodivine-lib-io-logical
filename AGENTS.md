@@ -66,6 +66,6 @@ never run this repository's verification and the BMA library's in parallel):
 | `crates/io-ginsim` | the GINsim archive format (uses `biodivine-lib-xml-dom`) |
 | `crates/io-maboss` | the MaBoSS format |
 | `crates/io-logical` | the intermediate model and all conversions, one feature per format |
-| `biodivine-lib-io-logical-py-sys` | the thin PyO3 layer (placeholder) |
+| `biodivine-lib-io-logical-py-sys` | the thin PyO3 layer: one Python class per Rust item |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |

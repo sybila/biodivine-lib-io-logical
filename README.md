@@ -37,7 +37,9 @@ parameter entries and both), the MaBoSS format (`io-maboss`: the `.bnd` and `.cf
 Boolean function of every node derived from its rates with the parameter values of a
 configuration) and the BMA format (`biodivine-lib-io-bma`, converted through the `bma` feature of
 `io-logical`: the function tables read within a limit the options can raise, and written back for
-Boolean and multi-valued models alike). Still placeholders: the Python layer.
+Boolean and multi-valued models alike). The Python layer (`biodivine-lib-io-logical-py-sys`) is
+the thin PyO3 mirror of the whole library; the Pythonic package lives in the `biodivine-py`
+repository.
 
 ## Building
 
