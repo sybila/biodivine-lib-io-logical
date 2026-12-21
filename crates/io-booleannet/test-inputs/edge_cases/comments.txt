@@ -1,0 +1,5 @@
+# a whole-line comment
+A* = B  # trailing comment
+#
+B* = not A
+   # indented comment

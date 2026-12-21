@@ -1,6 +1,6 @@
 [package]
-name = "io-aeon"
-description = "Reading and writing the .aeon format for Boolean networks."
+name = "biodivine-lib-io-aeon"
+description = "Reading and writing the .aeon format: regulations and update functions with uninterpreted function parameters."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,6 @@ authors.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core" }

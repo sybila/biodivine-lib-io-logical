@@ -1,5 +1,5 @@
 [package]
-name = "io-core"
+name = "biodivine-lib-io-core"
 description = "Shared building blocks (diagnostics, spans, expression parsing) for the Biodivine model I/O libraries."
 version.workspace = true
 edition.workspace = true
@@ -9,3 +9,6 @@ authors.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+thiserror = "2"

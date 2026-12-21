@@ -1,5 +1,5 @@
 [package]
-name = "io-bnet"
+name = "biodivine-lib-io-bnet"
 description = "Reading and writing the .bnet truth-table format for Boolean networks."
 version.workspace = true
 edition.workspace = true
@@ -9,3 +9,6 @@ authors.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core" }

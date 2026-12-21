@@ -1,0 +1,7 @@
+A = B = C = False
+D = True
+
+1: A* = B
+2: B* = A and B
+C* = not C
+D* = A

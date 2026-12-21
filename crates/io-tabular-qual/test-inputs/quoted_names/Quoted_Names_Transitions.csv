@@ -1,0 +1,3 @@
+Transitions_ID,Name,Target,Level,Rule
+tr_C,NF-κB complex formation,"NF-κB complex",1,"""NFκB protein p50 subunit"" & IKK"
+tr_NFkB1,NFKB1 expression,NFkB1,1,IKK | C

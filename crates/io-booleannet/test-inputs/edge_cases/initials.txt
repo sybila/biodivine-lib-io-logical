@@ -1,0 +1,5 @@
+A = B = C = False
+D = True
+E = Random
+G = H
+I = J and K

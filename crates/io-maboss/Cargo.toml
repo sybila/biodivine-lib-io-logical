@@ -1,5 +1,5 @@
 [package]
-name = "io-maboss"
+name = "biodivine-lib-io-maboss"
 description = "Reading and writing the MaBoSS format for Boolean networks with stochastic rates."
 version.workspace = true
 edition.workspace = true
@@ -9,3 +9,9 @@ authors.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core" }
+# The error type of the crate carries data and implements `Error`; every other crate of the
+# workspace uses thiserror for the same purpose (io-core among them).
+thiserror = "2"

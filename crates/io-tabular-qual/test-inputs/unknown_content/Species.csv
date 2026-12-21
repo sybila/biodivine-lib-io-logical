@@ -1,0 +1,3 @@
+Species_ID,Name,Foo,Relation1,Identifier1,Bar2,Type,Constant,MaxLevel
+A,Alpha,ignored,is,uniprot:P12345,also ignored,Internal,False,1
+B,,x,,y,z,Weird,MAYBE,2

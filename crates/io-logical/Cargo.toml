@@ -1,11 +1,63 @@
 [package]
-name = "io-logical"
-description = "Conversion between the supported logical model formats through a common intermediate model."
+name = "biodivine-lib-io-logical"
+description = "Conversion between logical model formats through a common intermediate model."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+
+# One feature per format. The three Boolean text formats are on by default; everything else is
+# opt-in, so the default build stays small. `xlsx` pulls in the XLSX support of the TabularQual
+# crate and implies `tabular-qual`.
+[features]
+default = ["aeon", "bnet", "booleannet"]
+aeon = ["dep:biodivine-lib-io-aeon"]
+bnet = ["dep:biodivine-lib-io-bnet"]
+booleannet = ["dep:biodivine-lib-io-booleannet"]
+tabular-qual = ["dep:biodivine-lib-io-tabular-qual"]
+xlsx = ["tabular-qual", "biodivine-lib-io-tabular-qual/xlsx"]
+ginsim = ["dep:biodivine-lib-io-ginsim"]
+maboss = ["dep:biodivine-lib-io-maboss"]
+# The SBML-qual converter (feature `sbml`). `biodivine-lib-sbml` was not resolvable from the
+# offline cargo cache when this feature was a placeholder (missing transitive crates); the build
+# environment has network access, so the missing crates are fetched from crates.io on the first
+# build (recorded in the run's `decisions.md`). The library itself never contacts the network.
+sbml = ["dep:biodivine-lib-sbml", "dep:biodivine-lib-xml-dom"]
+bma = ["dep:biodivine-lib-io-bma"]
+
+[dependencies]
+# The shared expression layer: the format crates hand their update functions to the converters of
+# this crate as `biodivine-lib-io-core` expression trees, which the converters walk into
+# `Condition`s. It is a plain dependency (not feature-gated) because every format module that
+# exists needs it; with no format feature on, it is simply unused.
+biodivine-lib-io-core = { path = "../io-core" }
+biodivine-lib-io-aeon = { path = "../io-aeon", optional = true }
+biodivine-lib-io-bnet = { path = "../io-bnet", optional = true }
+biodivine-lib-io-booleannet = { path = "../io-booleannet", optional = true }
+biodivine-lib-io-tabular-qual = { path = "../io-tabular-qual", optional = true }
+biodivine-lib-io-ginsim = { path = "../io-ginsim", optional = true }
+biodivine-lib-io-maboss = { path = "../io-maboss", optional = true }
+# release: switch to a version
+biodivine-lib-io-bma = { path = "../../../biodivine-lib-io-bma", optional = true, default-features = false }
+# release: switch to a version
+biodivine-lib-sbml = { path = "../../../biodivine-lib-sbml", optional = true }
+# The RDF annotation mapping of the SBML converter builds elements and attributes in namespaces
+# that `biodivine-lib-sbml` exposes only as raw XML (its own API has no typed annotation
+# accessor); the names of those elements and attributes come from the XML DOM library, which the
+# workspace `[patch.crates-io]` resolves to the one local copy.
+# release: switch to a version
+biodivine-lib-xml-dom = { path = "../../../biodivine-lib-xml-dom", optional = true }
+
+[dev-dependencies]
+# Used only by the test utility that compares two models' update functions as BDDs, so it is a
+# dev-dependency and never appears in the library's public API. The same version requirement the
+# other Biodivine libraries use.
+biodivine-lib-bdd = ">=0.6.2, <1.0.0"
+# The GINsim converter tests build `.zginml` archives in memory from hand-written fixtures, the
+# way the format crate's own test fixtures do; `zip` is the same version the format crate reads
+# archives with, already in the workspace's dependency tree.
+zip = "9.9.0"
 
 [lints]
 workspace = true

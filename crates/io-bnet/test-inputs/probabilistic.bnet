@@ -1,0 +1,5 @@
+targets, factors, probabilities
+A, B, 0.5
+A, C, 0.5
+B, A | C
+C, 1

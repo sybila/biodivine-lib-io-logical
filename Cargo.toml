@@ -2,7 +2,7 @@
 # foundation crate, and the crate `biodivine-lib-io-logical`, which converts between the formats.
 # See `docs/design.md` for the layout and the reasons behind it.
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "biodivine-lib-io-logical-py-sys"]
 resolver = "3"
 
 [workspace.package]
@@ -35,3 +35,21 @@ checked_conversions = "warn"
 # and the insertion history; the libraries promise deterministic output, so iterating one is an
 # error. Hash containers stay allowed as pure lookup maps, which are never iterated.
 iter_over_hash_type = "warn"
+
+# `biodivine-lib-sbml` depends on `biodivine-lib-xml-dom` (a crates.io requirement; a `[patch]`
+# written inside that library's own manifest is ignored once it is a dependency here). Without the
+# patch below, the graph would contain two copies of the XML DOM library — the crates.io one that
+# `biodivine-lib-sbml` pulls in and the local checkout that `io-ginsim` depends on by path — and
+# their types do not match. The patch makes the whole workspace resolve every copy of the XML DOM
+# library to the one local checkout.
+[patch.crates-io]
+biodivine-lib-xml-dom = { path = "../biodivine-lib-xml-dom" }
+
+# `biodivine-lib-sbml-py-sys` (which `biodivine-lib-io-logical-py-sys` depends on by path, so the
+# SBML converter keeps exactly one Python class per SBML type) takes its XML DOM wrappers from the
+# `biodivine-lib-xml-dom` repository by git tag. This patch resolves that git dependency to the
+# local checkout of the same release, which is also where the crates.io patch above points: the
+# whole workspace then holds one copy of the XML DOM library and one of its wrappers, and no git
+# checkout is fetched at all. The same pairing the `biodivine-book` Makefile passes to cargo.
+[patch."https://github.com/sybila/biodivine-lib-xml-dom"]
+biodivine-lib-xml-dom-py-sys = { path = "../biodivine-lib-xml-dom/biodivine-lib-xml-dom-py-sys" }
