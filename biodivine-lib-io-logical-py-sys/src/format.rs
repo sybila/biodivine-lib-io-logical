@@ -6,11 +6,12 @@ use std::path::Path;
 use biodivine_lib_io_logical::ModelFormat;
 use pyo3::prelude::*;
 
-/// A logical model format: which of the text formats a file holds.
+/// A logical model format: which of the file formats a model is in.
 ///
-/// The mirror of `biodivine_lib_io_logical::ModelFormat`. The enum grows with the formats whose
-/// detection is implemented; `kind` is the format's name (`"aeon"`, `"bnet"`, `"booleannet"`).
-/// Build one only through the three static constructors, which are the Rust type's own.
+/// The mirror of `biodivine_lib_io_logical::ModelFormat`: every format of the library has a
+/// variant, and `kind` is the format's name (`"aeon"`, `"bnet"`, `"booleannet"`,
+/// `"tabular-qual"`, `"ginsim"`, `"maboss"`, `"sbml"`, `"bma"`). Build one only through the
+/// static constructors, which are the Rust type's own.
 #[pyclass(
     module = "biodivine_sys.io_logical",
     frozen,
@@ -46,12 +47,36 @@ impl PyModelFormat {
         ModelFormat::from_content(text).map(PyModelFormat::from)
     }
 
+    /// The format the bytes are, or `None`: the zip containers (a GINsim archive, an XLSX
+    /// workbook) by their signature and entry names, every text format by its content read as
+    /// UTF-8.
+    #[staticmethod]
+    fn from_bytes(data: &[u8]) -> Option<PyModelFormat> {
+        ModelFormat::from_bytes(data).map(PyModelFormat::from)
+    }
+
     /// The format of a file with this extension (when there is one) and this content: the content
     /// decides when it speaks, the extension is the fallback.
     #[staticmethod]
     fn detect(path: Option<&Bound<'_, PyAny>>, text: &str) -> PyResult<Option<PyModelFormat>> {
         let path = path.map(path_string).transpose()?;
         Ok(ModelFormat::detect(path.as_deref().map(Path::new), text).map(PyModelFormat::from))
+    }
+
+    /// The format of a file with this extension (when there is one) and these bytes: the content
+    /// decides when it speaks, the extension is the fallback. Use this for files whose content
+    /// may be binary (a `.zginml` archive, an XLSX workbook), which [`detect`](Self::detect)
+    /// cannot take as text.
+    #[staticmethod]
+    fn detect_bytes(
+        path: Option<&Bound<'_, PyAny>>,
+        data: &[u8],
+    ) -> PyResult<Option<PyModelFormat>> {
+        let path = path.map(path_string).transpose()?;
+        Ok(
+            ModelFormat::detect_bytes(path.as_deref().map(Path::new), data)
+                .map(PyModelFormat::from),
+        )
     }
 
     /// The name of the format.
@@ -61,6 +86,11 @@ impl PyModelFormat {
             ModelFormat::Aeon => "aeon",
             ModelFormat::Bnet => "bnet",
             ModelFormat::Booleannet => "booleannet",
+            ModelFormat::TabularQual => "tabular-qual",
+            ModelFormat::Ginsim => "ginsim",
+            ModelFormat::MaBoSS => "maboss",
+            ModelFormat::Sbml => "sbml",
+            ModelFormat::Bma => "bma",
             // The enum is `#[non_exhaustive]`: a format whose detection arrives later reports
             // as unknown until this match grows with it.
             _ => "unknown",

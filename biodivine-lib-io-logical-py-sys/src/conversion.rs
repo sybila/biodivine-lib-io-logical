@@ -327,8 +327,10 @@ impl PyConversionOptions {
 }
 
 impl PyConversionOptions {
-    /// The Rust options behind the wrapper.
-    pub(crate) fn inner(&self) -> &biodivine_lib_io_logical::ConversionOptions {
+    /// The Rust options behind the wrapper. Public for the bridge of the aggregate extension
+    /// (`biodivine-py-sys`), which converts BMA models through the converters of this crate
+    /// with the options of the caller.
+    pub fn inner(&self) -> &biodivine_lib_io_logical::ConversionOptions {
         &self.inner
     }
 }

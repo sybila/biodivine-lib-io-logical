@@ -295,6 +295,15 @@ impl PyBmaImportOptions {
     }
 }
 
+impl PyBmaImportOptions {
+    /// The Rust options behind the wrapper. Public for the bridge of the aggregate extension
+    /// (`biodivine-py-sys`), which converts BMA models through the converters of this crate
+    /// with the options of the caller.
+    pub fn inner(&self) -> &biodivine_lib_io_logical::bma::BmaImportOptions {
+        &self.inner
+    }
+}
+
 /// Reads a BMA model into the common model, with the default options.
 ///
 /// The mirror of `biodivine_lib_io_logical::bma::to_logical`. The GIL is released around the
