@@ -154,6 +154,11 @@ run_fast_tier() {
     run cargo clippy -p biodivine-lib-io-logical --no-default-features --features maboss --all-targets -- -D warnings
     run cargo clippy -p biodivine-lib-io-logical --no-default-features --features bma --all-targets -- -D warnings
     run cargo clippy -p biodivine-lib-io-tabular-qual --all-features --all-targets -- -D warnings
+    # The py-sys crate: the same three configurations as the library — default, no default
+    # features, and every feature at once (its acceptance test needs the `sbml` path).
+    run cargo clippy -p biodivine-lib-io-logical-py-sys --all-targets -- -D warnings
+    run cargo clippy -p biodivine-lib-io-logical-py-sys --no-default-features --all-targets -- -D warnings
+    run cargo clippy -p biodivine-lib-io-logical-py-sys --all-features --all-targets -- -D warnings
     # The `param-bn` feature of the BMA crate stays out of the graph of this crate: the path
     # dependency carries `default-features = false`, and these two assertions hold it — the `bma`
     # feature on its own and the default build both show no `param-bn` node.
@@ -177,6 +182,11 @@ run_fast_tier() {
     run cargo test -p biodivine-lib-io-logical --features maboss --release
     run cargo test -p biodivine-lib-io-logical --features bma --release
     run cargo test -p biodivine-lib-io-maboss
+    # The bindings' tests: the acceptance test of the SBML path needs the `sbml` feature, so this
+    # runs every test with every feature at once. The GIL test sizes its input for a debug build
+    # (its discrimination needs the parse to outlast the probe's timeout); it passes either way in
+    # release, which is why it stays in the debug suites.
+    run cargo test -p biodivine-lib-io-logical-py-sys --all-features
 
     # --- minimum supported Rust version (a real build) -----------------------------------------
     if rustc "+$MSRV" --version >/dev/null 2>&1; then
@@ -193,6 +203,9 @@ run_fast_tier() {
         # The MaBoSS crate builds on 1.95.0: it has no dependencies beyond the shared expression
         # layer, and its expression parser is a loop over explicit stacks on every toolchain.
         run cargo "+$MSRV" check -p biodivine-lib-io-maboss --all-targets
+        # The py-sys crate builds on 1.95.0 too: PyO3 0.29 declares 1.83 as its floor, and the
+        # wrapper crates it links (the SBML and XML DOM ones) keep the same floor.
+        run cargo "+$MSRV" check -p biodivine-lib-io-logical-py-sys --all-features --all-targets
         # The BMA crate is a path dependency outside this workspace and an optional one at that, so
         # no gate here can select its features directly; the `--all-features` run above builds it
         # through the `bma` feature of `biodivine-lib-io-logical`, which uses it with its default
@@ -334,7 +347,8 @@ case "$TIER" in
     full)
         corpus_present "$TIER"
         printf '=== tier: verify-full — every gate, the matrix in full mode\n'
-        # The original gate list, unchanged; the one change is the matrix gate'"'"'s
+        # The original gate list, plus the gates of the py-sys crate that joined the workspace
+        # afterwards; the one change to the original gates is the matrix gate'"'"'s
         # CONVERSION_MATRIX_FULL=1 (see below), which makes this the only tier that runs the
         # matrix in full mode.
         # --- format and lint --------------------------------------------------------------------------
@@ -369,6 +383,11 @@ case "$TIER" in
         # empty until the XLSX support lands and must not silently become a surface that compiles to
         # zero tests).
         run cargo clippy -p biodivine-lib-io-tabular-qual --all-features --all-targets -- -D warnings
+        # The py-sys crate: the same three configurations as the library — default, no default
+        # features, and every feature at once (its acceptance test needs the `sbml` path).
+        run cargo clippy -p biodivine-lib-io-logical-py-sys --all-targets -- -D warnings
+        run cargo clippy -p biodivine-lib-io-logical-py-sys --no-default-features --all-targets -- -D warnings
+        run cargo clippy -p biodivine-lib-io-logical-py-sys --all-features --all-targets -- -D warnings
         run cargo test -p biodivine-lib-io-tabular-qual
         run cargo test -p biodivine-lib-io-tabular-qual --all-features
         # The interoperation suite with the reference implementation of TabularQual. It skips with a
@@ -442,6 +461,11 @@ case "$TIER" in
         # that finds none fails. `--nocapture` so the per-tree counts are in the log.
         run cargo clippy -p biodivine-lib-io-logical --no-default-features --features maboss --all-targets -- -D warnings
         run cargo test -p biodivine-lib-io-maboss
+        # The bindings' tests: the acceptance test of the SBML path needs the `sbml` feature, so this
+        # runs every test with every feature at once. The GIL test sizes its input for a debug build
+        # (its discrimination needs the parse to outlast the probe's timeout); it passes either way in
+        # release, which is why it stays in the debug suites.
+        run cargo test -p biodivine-lib-io-logical-py-sys --all-features
         run env MABOSS_REQUIRE=1 BIODIVINE_MABOSS="${BIODIVINE_MABOSS:-/sandbox/reference/MaBoSS}" cargo test -p biodivine-lib-io-maboss --test reference_tree -- --nocapture
 
         # MaBoSS converter: the fixture tests, the acceptance test over the 45 `.bnd` files of the
@@ -503,6 +527,9 @@ case "$TIER" in
             # The MaBoSS crate builds on 1.95.0: it has no dependencies beyond the shared expression
             # layer, and its expression parser is a loop over explicit stacks on every toolchain.
             run cargo "+$MSRV" check -p biodivine-lib-io-maboss --all-targets
+            # The py-sys crate builds on 1.95.0 too: PyO3 0.29 declares 1.83 as its floor, and the
+            # wrapper crates it links (the SBML and XML DOM ones) keep the same floor.
+            run cargo "+$MSRV" check -p biodivine-lib-io-logical-py-sys --all-features --all-targets
             # The BMA crate is a path dependency outside this workspace and an optional one at that, so
             # no gate here can select its features directly; the `--all-features` run above builds it
             # through the `bma` feature of `biodivine-lib-io-logical`, which uses it with its default
