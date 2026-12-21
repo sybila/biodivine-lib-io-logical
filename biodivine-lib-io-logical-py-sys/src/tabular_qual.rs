@@ -300,6 +300,14 @@ impl PyTabularQualModel {
         py.detach(move || model.to_string())
     }
 
+    /// Two models are equal when the Rust models they hold are equal, which for these formats is
+    /// equality of everything the file formats record.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
+    }
+
     /// Reads a model from an XLSX workbook held in memory (the `xlsx` feature).
     #[cfg(feature = "xlsx")]
     #[staticmethod]

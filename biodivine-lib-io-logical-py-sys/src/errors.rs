@@ -73,7 +73,10 @@ pub(crate) fn parse_error_to_pyerr(
 
 /// Builds the `ConversionError` exception for a Rust conversion error, with every entry as its
 /// `entries` attribute.
-pub(crate) fn conversion_error_to_pyerr(
+///
+/// The Rust bridge: code in another crate that converts a model (the aggregate extension's
+/// conversions between the BMA wrapper and the common model) maps its errors through it.
+pub fn conversion_error_to_pyerr(
     py: Python<'_>,
     error: &biodivine_lib_io_logical::ConversionError,
 ) -> PyErr {

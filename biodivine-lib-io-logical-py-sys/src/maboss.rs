@@ -71,6 +71,14 @@ impl PyMaBoSSModel {
         py.detach(move || model.write_parts())
     }
 
+    /// Two models are equal when the Rust models they hold are equal, which for these formats is
+    /// equality of everything the file formats record.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
+    }
+
     /// The network name, as the `.bnd` file declares it.
     #[getter]
     fn network_name(&self) -> &str {
@@ -220,6 +228,14 @@ impl PyBndModel {
         let model = self.inner.clone();
         py.detach(move || model.to_string())
     }
+
+    /// Two models are equal when the Rust models they hold are equal, which for these formats is
+    /// equality of everything the file formats record.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
+    }
 }
 
 impl PyBndModel {
@@ -360,6 +376,14 @@ impl PyRunConfigModel {
     fn __str__(&self, py: Python<'_>) -> String {
         let model = self.inner.clone();
         py.detach(move || model.to_string())
+    }
+
+    /// Two models are equal when the Rust models they hold are equal, which for these formats is
+    /// equality of everything the file formats record.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
     }
 }
 

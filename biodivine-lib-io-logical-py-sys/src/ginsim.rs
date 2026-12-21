@@ -520,6 +520,14 @@ impl PyGinsimModel {
             .map_err(format_error)
     }
 
+    /// Two models are equal when the Rust models they hold are equal, which for these formats is
+    /// equality of everything the file formats record.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
+    }
+
     /// The names of the archive entries, in the order the archive holds them.
     #[getter]
     fn entries(&self) -> Vec<String> {

@@ -43,12 +43,20 @@ pub struct PyLogicalModel {
 
 impl PyLogicalModel {
     /// The Rust model behind the wrapper.
-    pub(crate) fn inner(&self) -> &LogicalModel {
+    ///
+    /// The Rust bridge: code in another crate that holds a wrapped model (the aggregate
+    /// extension's conversions between the BMA wrapper and the common model) reaches the Rust
+    /// value through it.
+    pub fn inner(&self) -> &LogicalModel {
         &self.inner
     }
 
     /// Wraps a Rust model.
-    pub(crate) fn from_inner(inner: LogicalModel) -> Self {
+    ///
+    /// The Rust bridge: code in another crate that converts to the common model (the aggregate
+    /// extension's conversions between the BMA wrapper and the common model) wraps the Rust value
+    /// through it.
+    pub fn from_inner(inner: LogicalModel) -> Self {
         PyLogicalModel { inner }
     }
 }
@@ -89,6 +97,13 @@ impl PyLogicalModel {
     /// The number of variables.
     fn __len__(&self) -> usize {
         self.inner.variables().len()
+    }
+
+    /// Two models are equal when every variable, level, term and regulation is equal.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<Self>()
+            .is_ok_and(|other| self.inner == other.inner)
     }
 
     /// The variable named `name`, or `None`.
