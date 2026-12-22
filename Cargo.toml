@@ -12,6 +12,8 @@ edition = "2024"
 # not just declared. Clippy reads it as its `msrv` as well.
 rust-version = "1.95"
 license = "MIT"
+repository = "https://github.com/sybila/biodivine-lib-io-logical"
+homepage = "https://github.com/sybila/biodivine-lib-io-logical"
 authors = ["Sybila Laboratory <sybila@fi.muni.cz>"]
 
 # Every public item is documented: `missing_docs` makes that a lint, and the documentation gate

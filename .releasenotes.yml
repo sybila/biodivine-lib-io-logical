@@ -1,0 +1,13 @@
+project_type: library
+# `cargo public-api` needs one selected package. This becomes `biodivine-lib-io-logical` once that
+# crate exists, because it is the crate that most users depend on.
+public_api_command: "cargo public-api -p biodivine-lib-io-core --omit blanket-impls,auto-trait-impls,auto-derived-impls"
+
+# The model that writes the release notes (any OpenAI-compatible API).
+base_url: https://openrouter.ai/api/v1
+model: google/gemini-4-neon
+max_context_tokens: 1048576
+
+diff_exclude_paths:
+  - crates/*/tests/data/**
+  - Cargo.lock
