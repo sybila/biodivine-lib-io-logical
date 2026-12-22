@@ -211,7 +211,7 @@ fn fixed_arity_calls_are_expressible_from_data() {
     let error = parse_expression(&bnet, "maj(a, b)").expect_err("maj takes three arguments");
     assert_eq!(error.first().code(), "function-arity-mismatch");
     assert!(error.first().message().contains("maj"));
-    assert_eq!(error.first().position(), Position::new(1, 4));
+    assert_eq!(error.first().position(), Position::new(1, 1));
 
     // A name that is not declared cannot be called.
     let error = parse_expression(&bnet, "f(a)").expect_err("f is not declared");

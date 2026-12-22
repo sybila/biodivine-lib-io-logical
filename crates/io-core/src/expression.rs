@@ -61,7 +61,7 @@ pub enum Expression {
         name: String,
         /// The arguments, in the order they were written.
         arguments: Vec<Expression>,
-        /// The range from the opening to the closing parenthesis.
+        /// The range from the name to the closing parenthesis.
         span: Span,
     },
     /// An operator applied to the one operand that follows it: `!a`.
@@ -137,7 +137,7 @@ impl Expression {
         }
     }
 
-    /// A call `name(arguments)`. The span covers the arguments with their parentheses.
+    /// A call `name(arguments)` at `span`, which covers the whole call.
     pub fn call(name: impl Into<String>, arguments: Vec<Expression>, span: Span) -> Self {
         Expression::Call {
             name: name.into(),
@@ -168,6 +168,9 @@ impl Expression {
     /// An operand that is an application of the same operator is replaced by its own operands. A
     /// single operand is returned as it is. The result is `None` when there are no operands,
     /// because the value of an empty chain depends on the operator.
+    ///
+    /// To build a long chain, pass all operands at once. Adding them one at a time can move the
+    /// earlier operands repeatedly.
     ///
     /// ```
     /// use biodivine_lib_io_core::{Expression, Span};

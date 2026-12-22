@@ -57,7 +57,7 @@ enum Frame<'a> {
     Group { open: Span },
     /// An open call `name(`, with the arguments before the last comma.
     Call {
-        name: &'a str,
+        name: Token,
         open: Span,
         arguments: Vec<Value>,
     },
@@ -169,10 +169,10 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
                     self.check_function(text, span)?;
                     let open = self.tokens.next().map_or(span, |token| token.span());
                     if let Some(close) = self.next_if(TokenKind::RightParenthesis) {
-                        return self.push_call(text, Vec::new(), open, close.span());
+                        return self.push_call(token, Vec::new(), open, close.span());
                     }
                     self.frames.push(Frame::Call {
-                        name: text,
+                        name: token,
                         open,
                         arguments: Vec::new(),
                     });
@@ -354,12 +354,13 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
 
     fn push_call(
         &mut self,
-        name: &str,
+        name: Token,
         arguments: Vec<Value>,
         open: Span,
         close: Span,
     ) -> Result<(), ParseError> {
-        let span = Span::new(open.start(), close.end());
+        let span = Span::new(name.span().start(), close.end());
+        let name = self.text(name);
         if let Some(function) = self.dialect.calls().find_function(name)
             && function.arity() != arguments.len()
         {
@@ -537,6 +538,23 @@ mod tests {
             )
             .expect("there are operands"),
         );
+    }
+
+    #[test]
+    fn the_span_of_a_call_covers_its_name() {
+        let dialect = Dialect::builder()
+            .with_operator(Operator::nary("&", 1))
+            .with_calls(crate::CallSpec::any())
+            .build()
+            .expect("valid");
+        for (text, expected) in [
+            (" f(a, b) ", "f(a, b)"),
+            ("f () & b", "f () & b"),
+            ("(a & f(g()))", "a & f(g())"),
+        ] {
+            let parsed = parse_expression(&dialect, text).expect("valid");
+            assert_eq!(parsed.value().span().text(text), Some(expected));
+        }
     }
 
     #[test]
