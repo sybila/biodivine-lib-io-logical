@@ -100,6 +100,8 @@ mod dialect;
 mod function;
 mod model;
 mod parser;
+#[cfg(test)]
+mod tests;
 
 pub use crate::dialect::dialect;
 pub use crate::model::{BnetModel, ModelError, Rule, VariableName};

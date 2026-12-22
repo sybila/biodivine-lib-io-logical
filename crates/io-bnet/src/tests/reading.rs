@@ -1,6 +1,6 @@
 //! Tests of reading valid files, and of writing them again.
 
-use biodivine_lib_io_bnet::{BnetModel, VariableName};
+use crate::{BnetModel, VariableName};
 
 /// Reads a file without warnings, and checks that writing and reading it gives the same model.
 fn read(input: &str) -> BnetModel {
@@ -24,7 +24,12 @@ fn rewrite(function: &str) -> String {
 
 #[test]
 fn the_example_of_the_documentation_is_kept_exactly() {
-    let text = include_str!("data/example-network.bnet");
+    // This is the example for `loadNetwork` in the documentation of BoolNet.
+    let text = "targets, factors\n\
+                Gene1, !Gene2 | !Gene3\n\
+                Gene2, Gene3 & Gene4\n\
+                Gene3, Gene2 & !Gene1\n\
+                Gene4, 1\n";
     assert_eq!(read(text).to_string(), text);
 }
 

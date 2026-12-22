@@ -1,6 +1,6 @@
 //! Tests of creating and changing a model.
 
-use biodivine_lib_io_bnet::{BnetModel, Expression, ModelError, Span, VariableName, dialect};
+use crate::{BnetModel, Expression, ModelError, Span, VariableName, dialect};
 use biodivine_lib_io_core::parse_expression;
 
 fn name(name: &str) -> VariableName {

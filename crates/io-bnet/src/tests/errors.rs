@@ -1,11 +1,11 @@
 //! Tests of the problems that are reported for invalid files.
 
-use biodivine_lib_io_bnet::BnetModel;
+use crate::BnetModel;
 
 /// The codes and positions of all diagnostics of an invalid file.
 fn problems(input: &str) -> Vec<String> {
     let error = BnetModel::parse(input).expect_err("invalid");
-    let describe = |d: &biodivine_lib_io_bnet::Diagnostic| format!("{} {}", d.code(), d.position());
+    let describe = |d: &crate::Diagnostic| format!("{} {}", d.code(), d.position());
     error.diagnostics().iter().map(describe).collect()
 }
 
