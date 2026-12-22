@@ -109,7 +109,8 @@ impl Token {
 ///
 /// - At every position it first tries the operator symbols of the dialect, longest symbol
 ///   first, so that `>=` is one operator and not `>` followed by `=`. An operator symbol wins
-///   over an identifier or number start even if it begins with such a character.
+///   over an identifier or number start even if it begins with such a character. Only a symbol
+///   that is a word (`not`) does not match the start of a longer identifier (`notch`).
 /// - Then `(`, `)` and `,`, which are always punctuation.
 /// - Then an identifier, when its first character is allowed by the dialect.
 /// - Then a number, when the dialect allows numbers and the character is an ASCII digit.
@@ -161,20 +162,12 @@ pub(crate) fn tokenize_prepared(
         }
 
         // Operator symbols, longest first.
-        let mut matched_operator = false;
-        for &index in dialect.match_order() {
-            let symbol = dialect.operators()[index].symbol();
-            if text[i..].starts_with(symbol) {
-                tokens.push(Token {
-                    kind: TokenKind::Operator,
-                    span: Span::new(i, i + symbol.len()),
-                });
-                i += symbol.len();
-                matched_operator = true;
-                break;
-            }
-        }
-        if matched_operator {
+        if let Some(symbol) = dialect.operator_at(&text[i..]) {
+            tokens.push(Token {
+                kind: TokenKind::Operator,
+                span: Span::new(i, i + symbol.len()),
+            });
+            i += symbol.len();
             continue;
         }
 
@@ -205,7 +198,7 @@ pub(crate) fn tokenize_prepared(
                     crate::Severity::Error,
                     Span::new(i, i + char_len),
                     input.position(i),
-                    "a numeric literal is not valid in this dialect, found the digit `{c}`",
+                    format!("a number is not valid in this dialect, found the digit `{c}`"),
                 ));
                 i += char_len;
                 continue;

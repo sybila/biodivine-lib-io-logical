@@ -94,7 +94,7 @@ fn the_grouping_of_an_nary_operator_is_not_kept() {
 }
 
 #[test]
-fn printing_adds_the_minimal_parentheses_for_each_dialect() {
+fn printing_adds_the_necessary_parentheses_for_each_dialect() {
     let aeon = aeon_like();
     let tq = tabularqual_like();
 

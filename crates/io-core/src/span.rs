@@ -133,11 +133,7 @@ impl Span {
     /// byte that is not a character boundary; spans created by parsers from tokens of valid
     /// UTF-8 text always satisfy this.
     pub fn text<'a>(&self, source: &'a str) -> Option<&'a str> {
-        if self.end > source.len() || !source.is_char_boundary(self.start) {
-            return None;
-        }
-        let end = floor_boundary(source, self.end);
-        source.get(self.start..end)
+        source.get(self.start..self.end)
     }
 }
 
@@ -148,4 +144,17 @@ pub(crate) fn floor_boundary(text: &str, offset: usize) -> usize {
         offset -= 1;
     }
     offset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_needs_a_span_on_character_boundaries_inside_the_source() {
+        assert_eq!(Span::new(0, 2).text("ä"), Some("ä"));
+        assert_eq!(Span::new(0, 1).text("ä"), None);
+        assert_eq!(Span::new(1, 2).text("ä"), None);
+        assert_eq!(Span::new(0, 3).text("ä"), None);
+    }
 }

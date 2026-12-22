@@ -196,7 +196,7 @@ fn the_tokenizer_agrees_with_the_parser_on_random_text() {
 }
 
 /// A word-like prefix operator (`not`, as the BooleanNet format writes it) must be printed
-/// separated from a name operand, or `not a` prints as `nota`, which tokenizes as one name.
+/// separated from a name operand, or `not a` prints as `nota`, which is one name.
 #[test]
 fn word_like_prefix_operators_stay_separated() {
     let dialect = Dialect::builder()
@@ -213,6 +213,7 @@ fn word_like_prefix_operators_stay_separated() {
         "not a and b",
         "not (a or b)",
         "not a or b",
+        "notch or not nota and orb",
     ] {
         let tree = parse_expression(&dialect, text)
             .unwrap_or_else(|e| panic!("{text:?}: {e}"))
@@ -223,5 +224,35 @@ fn word_like_prefix_operators_stay_separated() {
             .into_value();
         assert_eq!(again, tree);
         assert_eq!(dialect.print_expression(&again), printed);
+    }
+}
+
+/// A prefix operator is separated from its operand when the two would be read as a longer operator.
+#[test]
+fn a_prefix_operator_does_not_merge_into_a_longer_one() {
+    let dialect = Dialect::builder()
+        .with_operator(Operator::binary(
+            "--",
+            1,
+            biodivine_lib_io_core::Associativity::Left,
+        ))
+        .with_operator(Operator::prefix("-", 2))
+        .build()
+        .expect("valid");
+    let tree = parse_expression(&dialect, "- - a -- -b").expect("valid");
+    let printed = dialect.print_expression(tree.value());
+    assert_eq!(printed, "- -a -- -b");
+    let again = parse_expression(&dialect, &printed).expect("valid");
+    assert_eq!(again.value(), tree.value());
+}
+
+/// The time to report many problems on one long line grows with the number of problems, not with
+/// its square. (With the square, this test would take minutes.)
+#[test]
+fn many_problems_on_one_line_are_reported_quickly() {
+    let dialect = aeon_like();
+    for text in ["$".repeat(300_000), "(".repeat(300_000) + "a"] {
+        let error = parse_expression(&dialect, &text).expect_err("invalid");
+        assert_eq!(error.diagnostics().len(), 300_000);
     }
 }

@@ -17,7 +17,7 @@ format and contains no rule of any one format.
 - One expression tokenizer, parser and printer for every format, all driven by a `Dialect`: the
   operators (symbol, precedence, associativity, number of operands), the identifier and character
   classes, the numeric literals and the function calls, described in pure data. Each format
-  defines its own dialect, and the printer writes minimal parentheses.
+  defines its own dialect, and the printer adds only the parentheses that are needed.
 - "And" and "or" with any number of operands: `a & b & c` is one node of the expression. The depth
   of an expression is limited, so deeply nested input gives a diagnostic, never a stack overflow.
 

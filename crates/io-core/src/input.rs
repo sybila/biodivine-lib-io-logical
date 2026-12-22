@@ -95,6 +95,9 @@ pub struct TextInput {
     text: String,
     /// Byte offset of the first character of every line, in `text`. Always starts with 0.
     line_starts: Vec<usize>,
+    /// The number of characters that start before every [`BLOCK`]-th byte of `text`. With it, the
+    /// time to resolve a position does not depend on the length of the line.
+    chars_before_block: Vec<usize>,
     had_bom: bool,
     line_endings: LineEndings,
 }
@@ -133,9 +136,18 @@ impl TextInput {
             }
         }
 
+        let mut chars_before_block = Vec::with_capacity(bytes.len() / BLOCK + 1);
+        let mut chars = 0;
+        for block in bytes.chunks(BLOCK) {
+            chars_before_block.push(chars);
+            chars += count_chars(block);
+        }
+        chars_before_block.push(chars);
+
         Self {
             text: body.to_owned(),
             line_starts,
+            chars_before_block,
             had_bom,
             line_endings,
         }
@@ -179,9 +191,28 @@ impl TextInput {
             .saturating_sub(1);
         let line_start = self.line_starts[index];
         let offset = floor_boundary(&self.text, byte_offset);
-        let column = 1 + self.text[line_start..offset].chars().count();
+        let column = 1 + self.chars_before(offset) - self.chars_before(line_start);
         Position::new(index + 1, column)
     }
+
+    /// The number of characters that start before the given byte of the text.
+    fn chars_before(&self, offset: usize) -> usize {
+        let block = offset / BLOCK;
+        let rest = &self.text.as_bytes()[block * BLOCK..offset];
+        self.chars_before_block[block] + count_chars(rest)
+    }
+}
+
+/// The distance of the bytes for which [`TextInput`] stores the number of characters before them.
+const BLOCK: usize = 256;
+
+/// The number of characters that start in a part of a UTF-8 text.
+fn count_chars(bytes: &[u8]) -> usize {
+    // The bytes `10xxxxxx` continue a character.
+    bytes
+        .iter()
+        .filter(|&&b| b & 0b1100_0000 != 0b1000_0000)
+        .count()
 }
 
 #[cfg(test)]
@@ -195,6 +226,22 @@ mod tests {
         assert!(!input.had_bom());
         assert_eq!(input.line_count(), 1);
         assert_eq!(input.position(0), Position::new(1, 1));
+    }
+
+    #[test]
+    fn positions_are_exact_on_long_lines() {
+        // Characters of one to four bytes, so that they cross the ends of the blocks.
+        let text = "aβ→𝄞\n".to_owned() + &"aβ→𝄞".repeat(BLOCK);
+        let input = TextInput::new(&text);
+        for (index, (offset, _)) in text.char_indices().skip(5).enumerate() {
+            assert_eq!(input.position(offset), Position::new(2, index + 1));
+        }
+        assert_eq!(input.position(text.len()), Position::new(2, 4 * BLOCK + 1));
+        // An offset inside of a character belongs to that character.
+        assert_eq!(input.position(text.len() - 1), Position::new(2, 4 * BLOCK));
+        // The text ends exactly at the end of a block.
+        let input = TextInput::new(&"a".repeat(BLOCK));
+        assert_eq!(input.position(BLOCK), Position::new(1, BLOCK + 1));
     }
 
     #[test]

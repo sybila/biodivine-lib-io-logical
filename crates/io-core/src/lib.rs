@@ -33,8 +33,8 @@
 //! this library.
 //!
 //! - [`parse_expression`] parses one expression and returns an [`Expression`] tree.
-//! - [`Dialect::print_expression`] prints a tree back, with the smallest number of parentheses
-//!   that makes it parse again to the same tree.
+//! - [`Dialect::print_expression`] prints a tree back, with the parentheses that make it
+//!   parse again to the same tree.
 //! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
 //!
 //! A format whose grammar has a conditional operator — `c ? a : b`, as MaBoSS does — parses it

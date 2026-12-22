@@ -148,7 +148,7 @@ impl Operator {
 /// A set of characters, described by data: explicit ranges plus two general properties.
 ///
 /// A character is in the class when one of its ranges contains it, or when the class includes
-/// [`CharClass::unicode_letters`] (or [`CharClass::unicode_digits]`) and the character is a
+/// [`CharClass::unicode_letters`] (or [`CharClass::unicode_digits`]) and the character is a
 /// Unicode letter (or number).
 ///
 /// ```
@@ -313,6 +313,13 @@ impl IdentifierSpec {
     pub fn follow(&self) -> &CharClass {
         &self.follow
     }
+
+    /// Whether `text` as a whole has the form of an identifier.
+    fn matches(&self, text: &str) -> bool {
+        let mut chars = text.chars();
+        chars.next().is_some_and(|c| self.first.contains(c))
+            && chars.all(|c| self.follow.contains(c))
+    }
 }
 
 impl Default for IdentifierSpec {
@@ -335,7 +342,7 @@ impl Default for IdentifierSpec {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum NumberSpec {
-    /// Digits are not part of any token; a digit starts no token.
+    /// There are no numeric literals. A digit is valid only in an identifier.
     None,
     /// Unsigned integers: one or more ASCII digits, possibly with leading zeros.
     #[default]
@@ -549,14 +556,22 @@ impl Dialect {
         &self.calls
     }
 
-    /// The indices into `operators` in the order the tokenizer tries them: longest symbol
-    /// first. Internal: the tokenizer needs it, users do not.
-    pub(crate) fn match_order(&self) -> &[usize] {
-        &self.match_order
+    /// The symbol of the operator that `text` starts with: the longest one that matches. A symbol
+    /// that has the form of an identifier (`not`) does not match the start of a longer identifier
+    /// (`notch`).
+    pub(crate) fn operator_at(&self, text: &str) -> Option<&str> {
+        let mut symbols = self.match_order.iter().map(|&i| self.operators[i].symbol());
+        symbols.find(|symbol| {
+            text.strip_prefix(symbol).is_some_and(|rest| {
+                !rest.starts_with(|c| self.identifier.follow.contains(c))
+                    || !self.identifier.matches(symbol)
+            })
+        })
     }
 
-    /// Prints `expression` in this dialect, with the smallest number of parentheses that makes
-    /// the output parse back to the same expression. Operators that bind more tightly than
+    /// Prints `expression` in this dialect, with the parentheses that make the output parse back
+    /// to the same expression. This holds for expressions that only use the operators, names,
+    /// literals and calls of this dialect. Operators that bind more tightly than
     /// their context keep their operands bare; operands that would regroup without them are
     /// wrapped.
     ///
@@ -649,7 +664,7 @@ impl DialectBuilder {
     ///
     /// Returns a [`DialectError`] when two operators of the same kind share a symbol, when an
     /// operator symbol is empty or contains whitespace or the punctuation `(`, `)` or `,`, or
-    /// when two declared functions share a name or a name is empty.
+    /// when two declared functions share a name or a name is not a valid identifier.
     pub fn build(self) -> Result<Dialect, DialectError> {
         let mut seen_symbols: Vec<(&str, bool)> = Vec::with_capacity(self.operators.len());
         for operator in &self.operators {
@@ -686,8 +701,13 @@ impl DialectBuilder {
 
         let mut seen_names: Vec<&str> = Vec::with_capacity(self.calls.functions.len());
         for function in &self.calls.functions {
-            if function.name().is_empty() {
-                return Err(DialectError::EmptyFunctionName);
+            let is_operator = seen_symbols
+                .iter()
+                .any(|(symbol, _)| *symbol == function.name());
+            if is_operator || !self.identifier.matches(function.name()) {
+                return Err(DialectError::InvalidFunctionName {
+                    name: function.name().to_owned(),
+                });
             }
             if seen_names.contains(&function.name()) {
                 return Err(DialectError::DuplicateFunctionName {
@@ -768,9 +788,13 @@ pub enum DialectError {
         /// The precedence that the operators share.
         precedence: u8,
     },
-    /// A declared function has an empty name.
-    #[error("a declared function has an empty name")]
-    EmptyFunctionName,
+    /// The name of a declared function is not an identifier of the dialect, or it is the symbol of
+    /// an operator, so the function could never be called.
+    #[error("the function name `{name}` is not a valid identifier")]
+    InvalidFunctionName {
+        /// The offending name.
+        name: String,
+    },
     /// Two declared functions share a name.
     #[error("the function `{name}` is declared more than once")]
     DuplicateFunctionName {
@@ -866,5 +890,22 @@ mod tests {
         // The first operator in match order must be the longer symbol.
         let first = &dialect.operators[dialect.match_order[0]];
         assert_eq!(first.symbol(), ">=");
+    }
+
+    #[test]
+    fn a_function_name_must_be_an_identifier() {
+        let build = |name: &str| {
+            Dialect::builder()
+                .with_operator(Operator::prefix("not", 1))
+                .with_calls(CallSpec::named([FunctionSpec::new(name, 1)]))
+                .build()
+        };
+        assert!(build("maj_3").is_ok());
+        for name in ["", "f g", "f(", "3f", "not"] {
+            let error = DialectError::InvalidFunctionName {
+                name: name.to_owned(),
+            };
+            assert_eq!(build(name), Err(error));
+        }
     }
 }

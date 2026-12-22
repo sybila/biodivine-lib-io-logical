@@ -1,8 +1,8 @@
 use crate::dialect::{Associativity, Dialect, Operator, OperatorKind};
 use crate::expression::Expression;
 
-/// Prints `expression` in `dialect`, with the smallest number of parentheses that makes the
-/// output parse back to the same expression.
+/// Prints `expression` in `dialect`, with the parentheses that make the output parse back to the
+/// same expression.
 pub(crate) fn print(dialect: &Dialect, expression: &Expression) -> String {
     let mut out = String::new();
     Printer { dialect }.write(&mut out, expression);
@@ -33,14 +33,13 @@ impl Printer<'_> {
                 out.push(')');
             }
             Expression::Prefix { operator, operand } => {
-                out.push_str(operator);
                 let start = out.len();
+                out.push_str(operator);
                 self.write_operand(out, expression, operand, true);
-                // An operator that is a word (`not`) must be separated from an operand that starts
-                // with a name character. Otherwise, the two are read as one name.
-                let in_name = |c: char| self.dialect.identifier().follow().contains(c);
-                if operator.ends_with(in_name) && out[start..].starts_with(in_name) {
-                    out.insert(start, ' ');
+                // The operator can need a space after it: `not a` is not `nota`, and `- -a` is not
+                // `--a` when there is an operator `--`.
+                if self.dialect.operator_at(&out[start..]) != Some(operator) {
+                    out.insert(start + operator.len(), ' ');
                 }
             }
             Expression::Infix { operator, .. } | Expression::Nary { operator, .. } => {
@@ -88,7 +87,10 @@ impl Printer<'_> {
     ///
     /// An operand that binds tighter than its parent needs none, and one that binds looser does.
     /// With the same precedence, the associativity of the parent decides. An operator that the
-    /// dialect does not define gets parentheses everywhere, which is always safe.
+    /// dialect does not define gets parentheses everywhere, to show the structure.
+    ///
+    /// A prefix operator that binds looser than its parent always gets parentheses. The last
+    /// operand could do without them (`a & !b`), but only if no other operator follows it.
     fn needs_parentheses(&self, parent: &Expression, operand: &Expression, is_first: bool) -> bool {
         match (parent, operand) {
             (

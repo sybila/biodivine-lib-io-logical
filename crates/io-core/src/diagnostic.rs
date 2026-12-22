@@ -41,8 +41,8 @@ impl Display for Severity {
 /// Every parser of this workspace reports its problems as diagnostics. A diagnostic carries:
 ///
 /// - a **code**, a stable identifier in kebab-case (for example `unexpected-character`) that
-///   programs can match on instead of the message text. Codes are defined by each format crate
-///   and listed in that crate's documentation; this crate defines no codes of its own.
+///   programs can match on instead of the message text. Each crate lists its codes
+///   in its documentation; the codes for expressions are in the [documentation of this crate](crate).
 /// - a [`Severity`]: an error fails the parse, a warning is accepted with.
 /// - a [`Span`] pointing at the offending source, and the [`Position`] of the start of that
 ///   span (1-based line and 1-based character column), resolved when the diagnostic is created.
