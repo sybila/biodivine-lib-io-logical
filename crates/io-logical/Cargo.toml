@@ -1,0 +1,21 @@
+[package]
+name = "biodivine-lib-io-logical"
+description = "A common model of Boolean and multi-valued networks, independent of file formats."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["logical-model", "boolean-network", "systems-biology"]
+categories = ["science"]
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+cancel-this = { version = "0.6", default-features = false }
+thiserror = "2"

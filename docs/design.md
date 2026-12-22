@@ -118,15 +118,21 @@ format crate and conversion.
 ## 8. Semantics of the intermediate model
 
 - A variable has an identifier, an optional display name, levels `0..=max_level`, an optional
-  initial level, an optional position, and annotations (qualifier and resource pairs, and notes).
-- Its update function is *unknown* (an input if it has no regulators, otherwise partially
-  specified), or an ordered list of `(level, condition)` terms and a default level. The first term
-  that holds wins.
+  initial level, and annotations (qualifier and resource pairs, and notes). The maximum level is
+  limited to 1,000, because functions such as the identity have one term per level.
+- Its update function is missing (the variable is an input if it has no regulators, and partially
+  specified otherwise), or it is an ordered list of `(level, condition)` terms and a default level.
+  The first term that holds wins.
 - Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
   uninterpreted functions, which only the `.aeon` format has.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
   unknown) and an essentiality (yes, no, unknown).
 - Variables keep the order of the source file.
+- The methods of the model prevent errors that concern one variable. Errors that depend on several
+  parts, such as an update function that uses a missing variable, are found by `validate`, so that
+  a model can be built in any order.
+- Validation also finds terms that are in conflict or never used. This is a hard problem in general,
+  so the search has a fixed limit, and it says when it could not decide. It can be cancelled.
 
 ## 9. Rules per format
 
@@ -161,7 +167,8 @@ for every format at once. Variable `x` with maximum level `m` becomes Boolean va
 through `x_bm`, and the value of a state is its highest active bit. Hence `x >= k` becomes
 `x_bk | ... | x_bm`. With `t_k` the condition under which the function selects a level of at least
 `k`, bit `k` updates to `(t_k & x_b(k-1)) | x_b(k+1)`, leaving out the bits that do not exist.
-This moves the level one step at a time, which the documentation states. A conversion to a Boolean
+This moves the level one step at a time, which the documentation states. The size of the result
+grows with the square of `m`, so the highest accepted level is 100. A conversion to a Boolean
 format does this only when an option asks for it.
 
 ## 11. Technical choices
@@ -169,7 +176,8 @@ format does this only when an option asks for it.
 - Edition 2024 and `rust-version = "1.95"` in every crate. The verification script builds with
   1.95, so the floor is checked, not just declared.
 - Parsers are hand-written.
-- The only third-party crates are `thiserror` (errors), `csv` (CSV), `calamine` (read) and
+- The only third-party crates are `thiserror` (errors), `cancel-this` (cancelling a long analysis,
+  as in the other Biodivine libraries), `csv` (CSV), `calamine` (read) and
   `rust_xlsxwriter` (write) for XLSX, `zip` for archives, and `biodivine-lib-xml-dom` for XML. A
   new dependency needs a reason in the commit message.
 - Nothing contacts the network at run time.

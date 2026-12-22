@@ -18,6 +18,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "biodivine-lib-io-logical"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-core",
+ "cancel-this",
+ "thiserror",
+]
+
+[[package]]
+name = "cancel-this"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a76f4c9eda5e4836b5b5f4b60ba80c5fac48364e388fbe6c7c24b396d3fa89d2"
+dependencies = [
+ "dyn-clone",
+ "lazy_static",
+ "log",
+]
+
+[[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
