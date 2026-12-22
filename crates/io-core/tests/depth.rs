@@ -30,6 +30,7 @@ fn check_all_operations(dialect: &Dialect, text: &str) {
     assert_eq!(hash(&parsed_again), hash(&expression));
     assert_eq!(copy.span(), expression.span());
     assert!(!format!("{expression:?}").is_empty());
+    assert!(expression.depth() <= Expression::MAX_DEPTH);
 }
 
 fn nested(open: &str, close: &str, depth: usize) -> String {
@@ -40,6 +41,8 @@ fn nested(open: &str, close: &str, depth: usize) -> String {
 fn every_operation_works_at_the_largest_depth() {
     let depth = Expression::MAX_DEPTH;
     // Negations, calls, a chain that groups to the right and one that groups to the left.
+    let deepest = parse_expression(&aeon_like(), &nested("!", "", depth)).expect("valid");
+    assert_eq!(deepest.value().depth(), depth);
     check_all_operations(&aeon_like(), &nested("!", "", depth));
     check_all_operations(&aeon_like(), &nested("f(", ")", depth));
     check_all_operations(&aeon_like(), &nested("a ^ ", "", depth));

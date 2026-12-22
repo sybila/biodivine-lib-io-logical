@@ -11,7 +11,8 @@
 //!
 //! - [`TextInput`] prepares an input for parsing: it removes a leading byte-order mark and
 //!   resolves byte offsets to 1-based line and character columns exactly, for all three
-//!   line-ending styles (LF, CRLF, CR) and for multi-byte characters.
+//!   line-ending styles (LF, CRLF, CR) and for multi-byte characters. It also splits the text
+//!   into lines.
 //! - [`Span`] marks a range of bytes in the prepared text; [`Position`] is a 1-based line and
 //!   a 1-based column, where the column counts characters, not bytes.
 //! - [`Diagnostic`] is one problem: a stable kebab-case code, a [`Severity`], the span and
@@ -33,6 +34,7 @@
 //! this library.
 //!
 //! - [`parse_expression`] parses one expression and returns an [`Expression`] tree.
+//!   [`parse_expression_at`] does the same for an expression inside a file.
 //! - [`Dialect::print_expression`] prints a tree back, with the parentheses that make it
 //!   parse again to the same tree.
 //! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
@@ -73,37 +75,29 @@
 //! returns all diagnostics together:
 //!
 //! ```
-//! use biodivine_lib_io_core::{Diagnostic, Parsed, ParseError, Severity, Span, TextInput};
+//! use biodivine_lib_io_core::{Diagnostic, Parsed, ParseError, Severity, TextInput};
 //!
 //! // A toy parser: every non-empty line must be of the form `name = value`.
 //! fn parse_rules(input_text: &str) -> Result<Parsed<Vec<String>>, ParseError> {
 //!     let input = TextInput::new(input_text);
 //!     let mut names = Vec::new();
-//!     let mut errors = Vec::new();
-//!     let mut offset = 0;
-//!     for line in input.text().split('\n') {
-//!         let trimmed = line.trim_end_matches(['\n', '\r', ' ']);
-//!         if !trimmed.is_empty() {
-//!             match trimmed.split_once('=') {
+//!     let mut problems = Vec::new();
+//!     for line in input.lines().map(|line| line.trim(input.text())) {
+//!         match line.text(input.text()).expect("a line is a part of the text") {
+//!             "" => {}
+//!             text => match text.split_once('=') {
 //!                 Some((name, _)) => names.push(name.to_owned()),
-//!                 None => {
-//!                     let span = Span::new(offset, offset + trimmed.len());
-//!                     errors.push(Diagnostic::new(
-//!                         "missing-equals",
-//!                         Severity::Error,
-//!                         span,
-//!                         input.position(span.start()),
-//!                         "expected `=` between the name and the value",
-//!                     ));
-//!                 }
-//!             }
+//!                 None => problems.push(Diagnostic::at(
+//!                     &input,
+//!                     "missing-equals",
+//!                     Severity::Error,
+//!                     line,
+//!                     "expected `=` between the name and the value",
+//!                 )),
+//!             },
 //!         }
-//!         offset += line.len() + 1; // plus the `\n` that `split` removed
 //!     }
-//!     match ParseError::new(errors) {
-//!         Some(error) => Err(error),
-//!         None => Ok(Parsed::new(names, Vec::new())),
-//!     }
+//!     Parsed::from_diagnostics(names, problems)
 //! }
 //!
 //! # parse_rules("a = 1\nb = 2\n").unwrap();
@@ -153,6 +147,6 @@ pub use crate::expression::Expression;
 pub use crate::input::{LineEndings, TextInput};
 pub use crate::parse_error::ParseError;
 pub use crate::parsed::Parsed;
-pub use crate::parser::parse_expression;
+pub use crate::parser::{parse_expression, parse_expression_at};
 pub use crate::span::{Position, Span};
 pub use crate::tokenizer::{Token, TokenKind, tokenize};

@@ -9,7 +9,8 @@ format and contains no rule of any one format.
 
 - `TextInput`: the input preparation every text parser starts from — a leading byte-order mark
   is removed, byte offsets resolve to 1-based line and character columns exactly, for all three
-  line-ending styles (LF, CRLF, CR) and for multi-byte characters.
+  line-ending styles (LF, CRLF, CR) and for multi-byte characters. The text can also be read line
+  by line.
 - `Span`, `Position`, `Diagnostic` (a stable kebab-case code, a severity, a span and a message),
   `ParseError` (never empty; holds **all** diagnostics of a failed parse, so one file yields all
   of its problems together) and `Parsed<T>` (the value plus the warnings of a parse that
