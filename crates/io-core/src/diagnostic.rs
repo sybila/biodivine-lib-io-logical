@@ -1,3 +1,4 @@
+use crate::input::TextInput;
 use crate::span::{Position, Span};
 use std::fmt::{self, Display};
 
@@ -89,7 +90,7 @@ impl Diagnostic {
         debug_assert!(
             is_kebab_case(&code),
             "the diagnostic code {code:?} is not kebab-case: codes are stable, lowercase, \
-             hyphen-separated words (for example `nesting-too-deep`)"
+             hyphen-separated words (for example `expression-too-deep`)"
         );
         Self {
             code,
@@ -98,6 +99,27 @@ impl Diagnostic {
             position,
             message: message.into(),
         }
+    }
+
+    /// Creates a diagnostic about the part of `input` that `span` covers. The position is computed
+    /// from the span.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Diagnostic, Severity, Span, TextInput};
+    ///
+    /// let input = TextInput::new("a = 1\nb = ?\n");
+    /// let span = Span::new(10, 11);
+    /// let error = Diagnostic::at(&input, "invalid-value", Severity::Error, span, "not a number");
+    /// assert_eq!(error.position().to_string(), "2:5");
+    /// ```
+    pub fn at(
+        input: &TextInput,
+        code: impl Into<String>,
+        severity: Severity,
+        span: Span,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::new(code, severity, span, input.position(span.start()), message)
     }
 
     /// The stable kebab-case code of the problem, for example `unexpected-character`.

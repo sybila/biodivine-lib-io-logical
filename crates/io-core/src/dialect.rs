@@ -323,7 +323,16 @@ impl IdentifierSpec {
     }
 
     /// Whether `text` as a whole has the form of an identifier.
-    fn matches(&self, text: &str) -> bool {
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::IdentifierSpec;
+    ///
+    /// let c_style = IdentifierSpec::default();
+    /// assert!(c_style.matches("gene_1"));
+    /// assert!(!c_style.matches("1_gene"));
+    /// assert!(!c_style.matches(""));
+    /// ```
+    pub fn matches(&self, text: &str) -> bool {
         let mut chars = text.chars();
         chars.next().is_some_and(|c| self.first.contains(c))
             && chars.all(|c| self.follow.contains(c))

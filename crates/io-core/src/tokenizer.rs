@@ -122,19 +122,22 @@ impl Token {
 /// each. Scanning continues after a problem (the offending character is skipped), so one call
 /// reports all of them.
 pub fn tokenize(dialect: &Dialect, input: &str) -> Result<Vec<Token>, ParseError> {
-    tokenize_prepared(dialect, &TextInput::new(input))
+    let input = TextInput::new(input);
+    tokenize_prepared(dialect, &input, 0, input.text().len())
 }
 
-/// Tokenizes text that is already prepared by a [`TextInput`]. Shared by the public entry point
-/// and the expression parser, so both see the same tokens and positions.
+/// Tokenizes the bytes `start..end` of a text that is already prepared by a [`TextInput`]. Both
+/// ends must be character boundaries.
 pub(crate) fn tokenize_prepared(
     dialect: &Dialect,
     input: &TextInput,
+    start: usize,
+    end: usize,
 ) -> Result<Vec<Token>, ParseError> {
-    let text = input.text();
+    let text = &input.text()[..end];
     let mut tokens: Vec<Token> = Vec::new();
     let mut errors: Vec<Diagnostic> = Vec::new();
-    let mut i = 0;
+    let mut i = start;
 
     while i < text.len() {
         let c = text[i..].chars().next().expect("i is a character boundary");
@@ -193,11 +196,11 @@ pub(crate) fn tokenize_prepared(
         // Numbers.
         if c.is_ascii_digit() {
             if dialect.numbers() == NumberSpec::None {
-                errors.push(Diagnostic::new(
+                errors.push(Diagnostic::at(
+                    input,
                     "unexpected-character",
                     crate::Severity::Error,
                     Span::new(i, i + char_len),
-                    input.position(i),
                     format!("a number is not valid in this dialect, found the digit `{c}`"),
                 ));
                 i += char_len;
@@ -213,11 +216,11 @@ pub(crate) fn tokenize_prepared(
         }
 
         // Nothing matched.
-        errors.push(Diagnostic::new(
+        errors.push(Diagnostic::at(
+            input,
             "unexpected-character",
             crate::Severity::Error,
             Span::new(i, i + char_len),
-            input.position(i),
             format!("expected an identifier, a number, an operator, `(`, `)` or `,`, found `{c}`",),
         ));
         i += char_len;

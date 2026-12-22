@@ -127,6 +127,25 @@ impl Span {
         Position::new(line, column)
     }
 
+    /// The span without the whitespace at its start and end.
+    ///
+    /// When all of the text is whitespace, the result is an empty span at its end. A span that does
+    /// not fit `source` (see [`Span::text`]) is returned as it is.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::Span;
+    ///
+    /// let text = "x,  a & b ";
+    /// assert_eq!(Span::new(2, 10).trim(text), Span::new(4, 9));
+    /// ```
+    pub fn trim(&self, source: &str) -> Span {
+        let Some(text) = self.text(source) else {
+            return *self;
+        };
+        let start = self.end - text.trim_start().len();
+        Span::new(start, start + text.trim().len())
+    }
+
     /// The part of `source` that the span covers.
     ///
     /// Returns `None` if the span does not lie inside `source`, or if either offset falls on a

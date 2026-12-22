@@ -4,7 +4,7 @@ use crate::expression::Expression;
 use crate::input::TextInput;
 use crate::parse_error::ParseError;
 use crate::parsed::Parsed;
-use crate::span::Span;
+use crate::span::{Span, floor_boundary};
 use crate::tokenizer::{Token, TokenKind, tokenize_prepared};
 use std::collections::VecDeque;
 
@@ -37,10 +37,51 @@ use std::collections::VecDeque;
 /// ```
 pub fn parse_expression(dialect: &Dialect, input: &str) -> Result<Parsed<Expression>, ParseError> {
     let input = TextInput::new(input);
-    let tokens = tokenize_prepared(dialect, &input)?;
+    let whole = Span::new(0, input.text().len());
+    parse_expression_at(dialect, &input, whole)
+}
+
+/// Parses one expression from the part of `input` that `span` covers.
+///
+/// This is the function for a parser that finds expressions inside a file. The spans of the
+/// expression and the positions of the diagnostics refer to the whole input. A span that does not
+/// fit the text is shortened to the part that does.
+///
+/// # Errors
+///
+/// Returns the same errors as [`parse_expression`].
+///
+/// # Example
+///
+/// ```
+/// use biodivine_lib_io_core::{
+///     Dialect, Operator, Position, Span, TextInput, parse_expression_at,
+/// };
+///
+/// let dialect = Dialect::builder()
+///     .with_operator(Operator::nary("&", 1))
+///     .build()
+///     .expect("valid");
+///
+/// let input = TextInput::new("x = a & b;\ny = c &;");
+/// let first = parse_expression_at(&dialect, &input, Span::new(4, 9)).expect("valid");
+/// assert_eq!(first.value().span().text(input.text()), Some("a & b"));
+///
+/// let error = parse_expression_at(&dialect, &input, Span::new(15, 18)).unwrap_err();
+/// assert_eq!(error.first().position(), Position::new(2, 8));
+/// ```
+pub fn parse_expression_at(
+    dialect: &Dialect,
+    input: &TextInput,
+    span: Span,
+) -> Result<Parsed<Expression>, ParseError> {
+    let end = floor_boundary(input.text(), span.end());
+    let start = floor_boundary(input.text(), span.start());
+    let tokens = tokenize_prepared(dialect, input, start, end)?;
     let parser = ExpressionParser {
         dialect,
-        input: &input,
+        input,
+        end,
         tokens: tokens.iter().copied(),
         values: Vec::new(),
         frames: Vec::new(),
@@ -140,6 +181,8 @@ impl Value {
 struct ExpressionParser<'a, T> {
     dialect: &'a Dialect,
     input: &'a TextInput,
+    /// Where the text of the expression ends.
+    end: usize,
     tokens: T,
     /// Complete operands, the last one on top.
     values: Vec<Value>,
@@ -391,14 +434,11 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
     }
 
     fn error(&self, code: &str, span: Span, message: impl Into<String>) -> ParseError {
-        let position = self.input.position(span.start());
-        ParseError::single(Diagnostic::new(
-            code,
-            Severity::Error,
-            span,
-            position,
-            message,
-        ))
+        ParseError::single(self.diagnostic(code, span, message))
+    }
+
+    fn diagnostic(&self, code: &str, span: Span, message: impl Into<String>) -> Diagnostic {
+        Diagnostic::at(self.input, code, Severity::Error, span, message)
     }
 
     fn unexpected(&self, token: Token, expected: &str) -> ParseError {
@@ -410,21 +450,18 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
     /// there is none.
     fn unexpected_end(&self) -> ParseError {
         let unclosed = self.frames.iter().rev().filter_map(|frame| match frame {
-            Frame::Group { open } | Frame::Call { open, .. } => Some(Diagnostic::new(
+            Frame::Group { open } | Frame::Call { open, .. } => Some(self.diagnostic(
                 "expected-closing-parenthesis",
-                Severity::Error,
                 *open,
-                self.input.position(open.start()),
                 "this `(` is never closed",
             )),
             Frame::Operator { .. } => None,
         });
         ParseError::new(unclosed.collect()).unwrap_or_else(|| {
-            let end = self.input.text().len();
             self.error(
                 "unexpected-end-of-input",
-                Span::new(end, end),
-                "expected an expression, found the end of the input",
+                Span::new(self.end, self.end),
+                "expected an expression, found its end",
             )
         })
     }
@@ -485,6 +522,24 @@ mod tests {
     fn prefix_operator_needs_an_operand() {
         let error = parse_expression(&simple(), "!").unwrap_err();
         assert_eq!(error.first().code(), "unexpected-end-of-input");
+    }
+
+    #[test]
+    fn a_part_of_the_input_is_parsed_alone() {
+        let input = TextInput::new("\u{FEFF}β: (a & b), c");
+        let parse = |start, end| parse_expression_at(&simple(), &input, Span::new(start, end));
+        let parsed = parse(3, 11).expect("valid");
+        assert_eq!(parsed.value().span(), Span::new(5, 10));
+        // The text after the span is not read, not even to close a parenthesis.
+        let error = parse(3, 10).unwrap_err();
+        assert_eq!(error.first().code(), "expected-closing-parenthesis");
+        assert_eq!(error.first().position().to_string(), "1:4");
+        let error = parse(5, 8).unwrap_err();
+        assert_eq!(error.first().span(), Span::new(8, 8));
+        // Spans that do not fit the text do not panic.
+        assert!(parse(12, 1000).is_ok());
+        assert!(parse(1, 1).is_err());
+        assert!(parse(500, 1000).is_err());
     }
 
     #[test]

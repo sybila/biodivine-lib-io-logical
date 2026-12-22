@@ -1,4 +1,4 @@
-use crate::span::{Position, floor_boundary};
+use crate::span::{Position, Span, floor_boundary};
 use std::fmt::{self, Display};
 
 /// Which line-ending styles appear in a text.
@@ -175,6 +175,33 @@ impl TextInput {
         self.line_starts.len()
     }
 
+    /// The lines of the text, each without its line end. The number of lines is
+    /// [`TextInput::line_count`], so the last line of a text that ends with a line end is empty.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::TextInput;
+    ///
+    /// let input = TextInput::new("one\r\ntwo\nthree");
+    /// let lines: Vec<_> = input.lines().map(|line| line.text(input.text())).collect();
+    /// assert_eq!(lines, [Some("one"), Some("two"), Some("three")]);
+    /// ```
+    pub fn lines(&self) -> impl Iterator<Item = Span> {
+        let next_starts = self.line_starts.iter().skip(1).copied().map(Some);
+        let next_starts = next_starts.chain([None]);
+        self.line_starts
+            .iter()
+            .zip(next_starts)
+            .map(|(&start, next)| {
+                let Some(next) = next else {
+                    return Span::new(start, self.text.len());
+                };
+                let line = &self.text[start..next];
+                let line = line.strip_suffix('\n').unwrap_or(line);
+                let line = line.strip_suffix('\r').unwrap_or(line);
+                Span::new(start, start + line.len())
+            })
+    }
+
     /// The position of a byte offset in the prepared text, as a 1-based line and a 1-based
     /// character column.
     ///
@@ -226,6 +253,21 @@ mod tests {
         assert!(!input.had_bom());
         assert_eq!(input.line_count(), 1);
         assert_eq!(input.position(0), Position::new(1, 1));
+    }
+
+    #[test]
+    fn lines_have_no_line_ends() {
+        let lines = |text: &str| -> Vec<String> {
+            let input = TextInput::new(text);
+            let lines: Vec<_> = input.lines().collect();
+            assert_eq!(lines.len(), input.line_count());
+            let text = |line: &Span| line.text(input.text()).expect("a line").to_owned();
+            lines.iter().map(text).collect()
+        };
+        assert_eq!(lines(""), [""]);
+        assert_eq!(lines("a\n"), ["a", ""]);
+        assert_eq!(lines("\u{FEFF}a\nβ\r\nc\rd"), ["a", "β", "c", "d"]);
+        assert_eq!(lines("\n\r\n\r\r"), ["", "", "", "", ""]);
     }
 
     #[test]

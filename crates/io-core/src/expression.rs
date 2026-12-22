@@ -217,6 +217,23 @@ impl Expression {
         }
     }
 
+    /// The depth of this expression, as defined by [`Expression::MAX_DEPTH`].
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Expression, Span};
+    ///
+    /// let a = Expression::identifier("a", Span::new(0, 1));
+    /// assert_eq!(a.depth(), 0);
+    /// let and = Expression::nary("&", [a.clone(), a.clone(), Expression::prefix("!", a)]);
+    /// assert_eq!(and.unwrap().depth(), 2);
+    /// ```
+    pub fn depth(&self) -> usize {
+        match self {
+            Expression::Identifier { .. } | Expression::Literal { .. } => 0,
+            _ => 1 + self.children().map(Expression::depth).max().unwrap_or(0),
+        }
+    }
+
     /// The direct parts of this expression in the order they are written: the arguments of a
     /// call, the operands of an operator, or the three parts of a conditional.
     ///

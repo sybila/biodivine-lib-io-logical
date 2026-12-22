@@ -44,6 +44,7 @@ review.
 | path | content |
 | --- | --- |
 | `crates/io-core` | diagnostics, spans, expression parsing shared by the format crates |
+| `crates/io-bnet` | the `.bnet` format |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |
 
