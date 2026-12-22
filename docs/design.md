@@ -82,10 +82,11 @@ Each report entry has a stable kebab-case code, the affected variable, and a mes
 for it. Everything else that is dropped or rewritten — a comment, a layout position, a renamed
 variable — is a report entry, never a silent loss.
 
-## 6. Parsers report every problem, with its position
+## 6. Parsers report problems from the whole file, with positions
 
 A parser recovers at the next line or element and returns all diagnostics together, each with a
-line and a column. Unknown content is never skipped silently. Syntax that lies outside a format's
+line and a column. Within one expression, it reports only the first syntax problem, because the
+later ones are often only its consequences. Unknown content is never skipped silently. Syntax that lies outside a format's
 own grammar but that older parsers in this ecosystem accepted (for example `=>` in `.bnet` files)
 is accepted with a warning, so that existing files keep working while the user learns what the
 format really allows.

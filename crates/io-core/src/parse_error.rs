@@ -2,9 +2,10 @@ use crate::diagnostic::Diagnostic;
 
 /// The failure of a parse: every diagnostic the parser found, together.
 ///
-/// A parser never gives up at the first problem. It recovers at the next line or element and
-/// keeps going, so that one call to a parser tells the user about all the problems in the
-/// file, not just the first one. If at least one [`crate::Severity::Error`] diagnostic was found, the
+/// The parser of a file format recovers at the next line or element and keeps going, so that one
+/// call tells the user about the problems in the whole file. Within one expression,
+/// [`parse_expression`](crate::parse_expression) stops at the first syntax problem, because the
+/// later ones are often only its consequences. If at least one [`crate::Severity::Error`] diagnostic was found, the
 /// parse fails with a [`ParseError`] holding **all** diagnostics — errors and warnings alike,
 /// in the order they were found. Warnings without any error are not a failure: they come back
 /// in the [`crate::Parsed`] value instead.
