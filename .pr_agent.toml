@@ -1,0 +1,64 @@
+# Repository-level configuration for PR-Agent (https://docs.pr-agent.ai).
+#
+# Endpoint, model, context length and credentials are deliberately not configured here: those
+# are host-controlled settings supplied through the GitHub Actions variables and secrets that are
+# documented in `.github/workflows/pr-review.yml`. PR-Agent reads this file from the default
+# branch, so a change takes effect once it is merged. Any setting can also be changed for one
+# command in its comment, e.g. `/review --pr_reviewer.num_max_findings=40`.
+
+[config]
+# Spend more reasoning on each request: slower and more expensive, but more thorough. Only
+# applies to models that support a reasoning effort.
+reasoning_effort = "high"
+
+[ignore]
+# Test data: reviewing the code that reads it is enough. The lock file is listed so that dependency
+# updates do not use up the context window.
+glob = [
+    "crates/*/tests/data/**",
+    "Cargo.lock",
+    ".idea/**",
+]
+
+[pr_reviewer]
+# Report up to this many findings per review (PR-Agent's default of 6 hides most of them on a
+# large pull request).
+num_max_findings = 20
+# When the diff does not fit into the context window, review it in chunks and merge the results
+# instead of leaving files out.
+enable_large_pr_chunking = true
+max_number_of_calls = 6
+# Keep the review comment short: the findings are what matters, and they are also posted as inline
+# comments. The merge recommendation is kept as a one-line verdict; the sections that mostly
+# repeat the findings in another form are turned off.
+require_merge_recommendation = true
+require_estimate_effort_to_review = false
+require_ticket_analysis_review = false
+# The deterministic risk checks flag every change to the workflows and Cargo.toml.
+enable_risk_checks = false
+# AGENTS.md is included as context by default, and remains the source of truth for conventions.
+# These instructions only add the review focus that is specific to this repository.
+extra_instructions = """
+Report every defect you find, including minor ones; do not stop at the few most important.
+Keep each finding short: two or three sentences that name the input or situation and the wrong
+result. Do not restate what the pull request does, and do not give general advice.
+
+Project-specific review focus:
+
+- Round trips: reading a file, writing it and reading it again must give the same model.
+- Input from a file must produce a diagnostic with a position, never a panic, a stack overflow or
+  memory use out of proportion to the input.
+- Expressions: "and" and "or" have a list of operands. The depth of a parsed expression is limited,
+  so recursion over expressions is fine and is not a defect.
+- Conversions: everything that a conversion drops or changes must be in its report.
+- Determinism: nothing that reaches the output may iterate a hash container.
+- Dependencies: a format crate depends on biodivine-lib-io-core and on no other crate of this
+  repository.
+- Tests and documentation: new behavior needs a test, and the README files, docs/ and the rustdoc
+  must change with the API they describe.
+"""
+
+[pr_code_suggestions]
+extra_instructions = """
+Suggest every improvement you find, including small ones. Follow the conventions in AGENTS.md.
+"""
