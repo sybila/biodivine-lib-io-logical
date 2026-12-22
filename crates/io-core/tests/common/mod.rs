@@ -72,6 +72,22 @@ pub fn bnet_like() -> Dialect {
         .expect("the fixture dialect is valid")
 }
 
+/// A dialect with several prefix operators: looser, tighter, and as tight as the other operators.
+/// One of them is also a binary operator, and one is the start of a longer operator.
+pub fn many_prefixes() -> Dialect {
+    Dialect::builder()
+        .with_operator(Operator::nary("|", 1))
+        .with_operator(Operator::nary("&", 2))
+        .with_operator(Operator::binary("-", 3, Associativity::Left))
+        .with_operator(Operator::binary("!=", 4, Associativity::NonAssociative))
+        .with_operator(Operator::prefix("^", 0))
+        .with_operator(Operator::prefix("!", 2))
+        .with_operator(Operator::prefix("-", 5))
+        .with_operator(Operator::prefix("!!", 3))
+        .build()
+        .expect("the fixture dialect is valid")
+}
+
 /// xorshift64 with a fixed seed: deterministic, so a failing run is always reproducible.
 pub struct Rng(u64);
 

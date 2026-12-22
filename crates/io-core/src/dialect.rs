@@ -314,6 +314,14 @@ impl IdentifierSpec {
         &self.follow
     }
 
+    /// Whether an identifier could contain whitespace or the punctuation `(`, `)` or `,`.
+    fn has_separators(&self) -> bool {
+        // The last whitespace character of Unicode is the ideographic space.
+        ('\0'..='\u{3000}')
+            .filter(|c| c.is_whitespace() || matches!(c, '(' | ')' | ','))
+            .any(|c| self.first.contains(c) || self.follow.contains(c))
+    }
+
     /// Whether `text` as a whole has the form of an identifier.
     fn matches(&self, text: &str) -> bool {
         let mut chars = text.chars();
@@ -663,8 +671,8 @@ impl DialectBuilder {
     /// # Errors
     ///
     /// Returns a [`DialectError`] when two operators of the same kind share a symbol, when an
-    /// operator symbol is empty or contains whitespace or the punctuation `(`, `)` or `,`, or
-    /// when two declared functions share a name or a name is not a valid identifier.
+    /// operator symbol is empty, when an operator symbol or an identifier can contain whitespace
+    /// or the punctuation `(`, `)` or `,`, or when two declared functions share a name or a name is not a valid identifier.
     pub fn build(self) -> Result<Dialect, DialectError> {
         let mut seen_symbols: Vec<(&str, bool)> = Vec::with_capacity(self.operators.len());
         for operator in &self.operators {
@@ -699,6 +707,9 @@ impl DialectBuilder {
             }
         }
 
+        if self.identifier.has_separators() {
+            return Err(DialectError::InvalidIdentifierSpec);
+        }
         let mut seen_names: Vec<&str> = Vec::with_capacity(self.calls.functions.len());
         for function in &self.calls.functions {
             let is_operator = seen_symbols
@@ -788,6 +799,9 @@ pub enum DialectError {
         /// The precedence that the operators share.
         precedence: u8,
     },
+    /// The identifiers can contain whitespace or one of `(`, `)` or `,`, which separate them.
+    #[error("an identifier cannot contain whitespace or the punctuation `(`, `)` or `,`")]
+    InvalidIdentifierSpec,
     /// The name of a declared function is not an identifier of the dialect, or it is the symbol of
     /// an operator, so the function could never be called.
     #[error("the function name `{name}` is not a valid identifier")]
@@ -890,6 +904,20 @@ mod tests {
         // The first operator in match order must be the longer symbol.
         let first = &dialect.operators[dialect.match_order[0]];
         assert_eq!(first.symbol(), ">=");
+    }
+
+    #[test]
+    fn an_identifier_cannot_contain_separators() {
+        let build = |c: char| {
+            let follow = CharClass::ascii_letters().with_char(c);
+            Dialect::builder()
+                .with_identifier_spec(IdentifierSpec::new(CharClass::ascii_letters(), follow))
+                .build()
+        };
+        assert!(build('.').is_ok());
+        for c in [' ', '\n', '\u{3000}', '(', ')', ','] {
+            assert_eq!(build(c), Err(DialectError::InvalidIdentifierSpec));
+        }
     }
 
     #[test]

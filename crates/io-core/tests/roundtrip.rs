@@ -19,7 +19,7 @@ use biodivine_lib_io_core::{
     Dialect, Expression, NumberSpec, Operator, OperatorKind, Span, parse_expression, tokenize,
 };
 
-use common::{Rng, aeon_like, bnet_like, tabularqual_like};
+use common::{Rng, aeon_like, bnet_like, many_prefixes, tabularqual_like};
 
 /// The number of generated expressions checked per fixture dialect.
 const EXPRESSIONS: usize = 2_000;
@@ -156,6 +156,7 @@ fn printing_and_parsing_are_inverse_for_generated_expressions() {
     check_expressions(&aeon_like(), 0x0a30_1e00_0000_0001);
     check_expressions(&tabularqual_like(), 0x0a30_1e00_0000_0002);
     check_expressions(&bnet_like(), 0x0a30_1e00_0000_0003);
+    check_expressions(&many_prefixes(), 0x0a30_1e00_0000_0004);
 }
 
 #[test]
@@ -163,6 +164,7 @@ fn printing_and_parsing_are_inverse_for_random_text() {
     check_texts(&aeon_like(), 0x0a30_1e00_0000_0101);
     check_texts(&tabularqual_like(), 0x0a30_1e00_0000_0102);
     check_texts(&bnet_like(), 0x0a30_1e00_0000_0103);
+    check_texts(&many_prefixes(), 0x0a30_1e00_0000_0104);
 }
 
 #[test]

@@ -109,10 +109,9 @@ impl Printer<'_> {
         };
         let (outer_binds, inner_binds) = (outer.precedence(), inner.precedence());
         match (outer.kind(), inner.kind()) {
-            (OperatorKind::Prefix, OperatorKind::Prefix) => false,
             // A prefix operator binds tighter than another operator of the same precedence.
-            (OperatorKind::Prefix, _) => inner_binds <= outer_binds,
             (_, OperatorKind::Prefix) => inner_binds < outer_binds,
+            (OperatorKind::Prefix, _) => inner_binds <= outer_binds,
             _ if inner_binds == outer_binds => match outer.associativity() {
                 Associativity::Left => !is_first,
                 Associativity::Right => is_first,
