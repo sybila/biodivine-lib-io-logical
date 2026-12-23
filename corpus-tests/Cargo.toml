@@ -1,0 +1,22 @@
+# A program that converts a large collection of published models, and checks that their behavior
+# stays the same. The models are not a part of this repository.
+[package]
+name = "corpus-tests"
+description = "Checks the conversions with a collection of published models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+biodivine-lib-io-aeon = { path = "../crates/io-aeon" }
+biodivine-lib-io-bma = "0.2.0"
+biodivine-lib-io-bnet = { path = "../crates/io-bnet" }
+biodivine-lib-io-booleannet = { path = "../crates/io-booleannet" }
+biodivine-lib-io-logical = { path = "../crates/io-logical" }
+biodivine-lib-io-maboss = { path = "../crates/io-maboss" }

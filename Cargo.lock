@@ -301,6 +301,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "corpus-tests"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-aeon",
+ "biodivine-lib-io-bma",
+ "biodivine-lib-io-bnet",
+ "biodivine-lib-io-booleannet",
+ "biodivine-lib-io-logical",
+ "biodivine-lib-io-maboss",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
