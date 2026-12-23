@@ -1,4 +1,4 @@
-use crate::search::{Satisfiability, Search};
+use crate::logical_model::search::{Satisfiability, Search};
 use crate::{Condition, LogicalModel, Term, UpdateFunction};
 use cancel_this::Cancellable;
 

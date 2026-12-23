@@ -1,4 +1,4 @@
-use crate::unique_names::UniqueNames;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{FunctionName, FunctionSymbol, Level, LogicalModel, Variable, VariableName};
 use std::collections::HashMap;
 

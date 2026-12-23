@@ -1,4 +1,4 @@
-use crate::search::{Satisfiability, Search, State};
+use crate::logical_model::search::{Satisfiability, Search, State};
 use crate::{
     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
     VariableName,

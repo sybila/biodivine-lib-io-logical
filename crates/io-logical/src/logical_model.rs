@@ -1,3 +1,12 @@
+mod boolean_encoding;
+mod disjoint_terms;
+mod search;
+mod unique_names;
+mod unknown_functions;
+mod validation;
+
+pub use self::validation::ValidationIssue;
+
 use crate::{
     Annotations, Essentiality, FunctionName, FunctionSymbol, LevelKind, ModelError, Regulation,
     UpdateFunction, Variable, VariableName,
@@ -39,9 +48,9 @@ use std::collections::{BTreeMap, HashSet};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct LogicalModel {
-    pub(crate) variables: Vec<Variable>,
-    pub(crate) regulations: Vec<Regulation>,
-    pub(crate) functions: Vec<FunctionSymbol>,
+    variables: Vec<Variable>,
+    regulations: Vec<Regulation>,
+    functions: Vec<FunctionSymbol>,
     annotations: Annotations,
 }
 

@@ -1,4 +1,4 @@
-use crate::unique_names::UniqueNames;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{
     Condition, Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel,
     Regulation, UpdateFunction, VariableName,

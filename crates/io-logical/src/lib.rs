@@ -89,8 +89,6 @@
 
 mod annotations;
 mod condition;
-mod disjoint;
-mod encoding;
 mod error;
 mod function_symbol;
 mod level;
@@ -98,13 +96,9 @@ mod level_expression;
 mod logical_model;
 mod name;
 mod regulation;
-mod search;
 #[cfg(test)]
 mod tests;
-mod unique_names;
-mod unknown_functions;
 mod update_function;
-mod validation;
 mod variable;
 
 pub use crate::annotations::{Annotation, Annotations, Person};
@@ -113,10 +107,9 @@ pub use crate::error::{LevelKind, ModelError};
 pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::level_expression::LevelExpression;
-pub use crate::logical_model::LogicalModel;
+pub use crate::logical_model::{LogicalModel, ValidationIssue};
 pub use crate::name::{FunctionName, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::update_function::{Term, UpdateFunction};
-pub use crate::validation::ValidationIssue;
 pub use crate::variable::Variable;
 pub use biodivine_lib_io_core::Severity;
