@@ -130,7 +130,7 @@ fn update_functions_are_read() {
 #[test]
 fn problems_of_a_file_are_errors() {
     let file = parse(
-        r#"<node id="a" maxvalue="1001"/>
+        r#"<node id="a" maxvalue="101"/>
         <node id="b" maxvalue="1"><value val="1"><exp str="a &amp;"/></value></node>
         <node id="c" maxvalue="1"><value val="1"><exp str="x"/></value></node>"#,
     );

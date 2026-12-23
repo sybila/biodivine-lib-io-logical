@@ -424,7 +424,7 @@ fn errors_describe_what_is_not_possible() {
         reasons(to_logical(&file)),
         [
             "`a`: the lowest level 3 is higher than the highest level 1 [invalid-range]",
-            "`b`: the range from 0 to 2000 has more than 1000 steps [too-many-levels]",
+            "`b`: the range from 0 to 2000 has more than 100 steps [too-many-levels]",
             "`d`: another variable also has the id 3 [duplicate-variable]",
             "`a`: the update function uses the id 9, which does not exist [unknown-variable]",
             "`b`: Invalid expression `var(`: No identifier found in `var` expression at position \
