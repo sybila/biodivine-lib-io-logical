@@ -66,6 +66,7 @@
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `invalid-initial-values-dropped` | report | initial values are for unknown nodes, or cannot be computed |
 //! | `logic-disagrees` | report | the attribute `logic` is not the same function as the rates |
 //! | `logic-not-compared` | report | it is not known if `logic` is the same function as the rates |

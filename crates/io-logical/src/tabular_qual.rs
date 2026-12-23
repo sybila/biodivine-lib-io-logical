@@ -74,6 +74,7 @@
 //! | `compartments-dropped` | report | the common model has no compartments |
 //! | `constants-dropped` | report | the common model does not say that a species is constant |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `maximum-level-raised` | report | a species uses levels above its maximum level |
 //! | `model-fields-dropped` | report | the common model has no such information about the model |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |

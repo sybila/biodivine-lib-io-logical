@@ -2,6 +2,7 @@ use crate::{
     Annotations, Conversion, ConversionError, Essentiality, LogicalModel, Regulation, ReportEntry,
     VariableName,
 };
+use std::collections::HashSet;
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -70,12 +71,28 @@ impl Log {
         self.dropped("essentiality-dropped", count, "essentiality statement");
     }
 
-    /// Fails if a part of the model uses something that is not in the model.
+    /// Fails if a part of the model uses something that is not in the model. Reports the
+    /// uninterpreted functions that are not used.
     pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
         for issue in model.validate_structure() {
             self.error(issue.code(), Some(issue.variable()), issue.to_string());
         }
-        self.check()
+        self.check()?;
+        self.dropped_functions(model);
+        Ok(())
+    }
+
+    /// Reports the uninterpreted functions that are declared, but not used. No format can express
+    /// them, because `.aeon` files have no declarations.
+    fn dropped_functions(&mut self, model: &LogicalModel) {
+        let calls: HashSet<&str> = model
+            .find_calls()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let functions = model.functions().iter();
+        let count = functions.filter(|it| !calls.contains(it.name())).count();
+        self.dropped("functions-dropped", count, "unused uninterpreted function");
     }
 
     /// Fails if there was an error.

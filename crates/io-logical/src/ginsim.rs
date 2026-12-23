@@ -89,6 +89,7 @@
 //! | `archive-files-dropped` | report | the archive has other files, such as perturbations or simulation settings |
 //! | `display-names-dropped` | report | an XML file cannot contain a display name |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | an initial state has several levels for a variable, a level that is too high, or an unknown variable |
 //! | `initial-state-names-dropped` | report | the common model has no name of the initial state |
 //! | `initial-states-dropped` | report | there are several initial states, so none is used |
