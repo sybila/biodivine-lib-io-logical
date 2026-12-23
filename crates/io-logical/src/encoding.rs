@@ -23,6 +23,9 @@ impl LogicalModel {
     /// | 1 | 1 | 0 | 2 |
     /// | 1 | 1 | 1 | 3 |
     ///
+    /// The states in which a lower variable is not active, but a higher one is, do not represent a
+    /// level. They are never reached from the other states.
+    ///
     /// The variable `x_bk` is updated to `(f & x_b(k-1)) | x_b(k+1)`, where `f` is the condition
     /// under which the update function of `x` selects at least the level `k`. The update functions
     /// of all variables are changed to use the new variables.
