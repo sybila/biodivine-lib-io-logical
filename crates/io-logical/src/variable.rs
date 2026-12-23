@@ -46,6 +46,9 @@ impl Variable {
     }
 
     /// The name that identifies the variable.
+    ///
+    /// Other parts of a model refer to this name, so it can only be changed in the whole model, with
+    /// [`LogicalModel::rename_variables`](crate::LogicalModel::rename_variables).
     pub fn name(&self) -> &VariableName {
         &self.name
     }
