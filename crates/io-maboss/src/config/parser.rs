@@ -53,8 +53,8 @@ impl Parser<'_> {
         }
 
         let name = self.0.name("a declaration")?;
-        if name == POPULATION_SETTING {
-            let span = Span::new(start, self.0.position());
+        if name == POPULATION_SETTING && self.0.peek() == Some('=') {
+            let span = Span::new(start, start + name.len());
             self.0.population_error(span, "`custom_pop_output`");
             return None;
         }
