@@ -6,7 +6,8 @@ use super::{
 };
 use crate::aeon::{from_logical, to_logical};
 use crate::{
-    Condition, ConversionOptions, Essentiality, LogicalModel, Regulation, Sign, UpdateFunction,
+    Condition, ConversionOptions, Essentiality, FunctionSymbol, LogicalModel, Regulation, Sign,
+    UpdateFunction,
 };
 use biodivine_lib_io_aeon::AeonModel;
 
@@ -216,14 +217,33 @@ fn the_deepest_functions_are_converted() {
 }
 
 #[test]
+fn functions_are_declared_in_the_order_of_their_use() {
+    let file: AeonModel = "$a: g(f(a), h) | f(b)\na -> a\nb -> a\n$b: h => f(k)\n"
+        .parse()
+        .unwrap();
+    let mut model = to_logical(&file).unwrap().into_value();
+    let functions = model.functions().iter().map(|it| (it.name(), it.arity()));
+    let expected = [("g", 2), ("f", 1), ("h", 0), ("k", 0)];
+    assert_eq!(functions.collect::<Vec<_>>(), expected);
+    assert_eq!(model.validate(), Ok(vec![]));
+
+    let unused = FunctionSymbol::new("not valid", 3).unwrap();
+    model.add_function(unused).unwrap();
+    let report = report(from_logical(&model, &ConversionOptions::default()));
+    let message = "1 unused uninterpreted function is not included [functions-dropped]";
+    assert!(report.iter().any(|it| it == message), "{report:?}");
+    assert!(!report.iter().any(|it| it.contains("not valid")));
+}
+
+#[test]
 fn errors_describe_what_is_not_possible() {
     check_common_errors(from_logical);
     let one = at_least("a", 1);
     let calls = [call("f", &[]), call("f", &[one])];
     let a = UpdateFunction::boolean(Condition::or(calls));
     let model = model(&[("a", 1, Some(a))]);
-    let expected = "`a`: the number of arguments of the function `f` is 1 here, but 0 elsewhere \
-                    [function-not-expressible]";
+    let expected = "`a`: the update function of `a` uses the function `f` with the wrong number of \
+                    arguments (1 instead of 0) [wrong-argument-count]";
     assert_eq!(
         reasons(from_logical(&model, &ConversionOptions::default())),
         [expected]
