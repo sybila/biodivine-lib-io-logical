@@ -115,7 +115,7 @@ impl ModelFormat {
         if is_node
             && words
                 .next()
-                .is_some_and(|name| !name.starts_with(['=', '*']))
+                .is_some_and(|name| !name.starts_with(['=', '*', '-']))
         {
             return Some(Self::MaBoSS);
         }
@@ -136,14 +136,14 @@ impl ModelFormat {
 fn skip_comments(mut text: &str) -> Option<&str> {
     loop {
         text = text.trim_start();
-        let end = if text.starts_with('#') || text.starts_with("//") {
-            "\n"
+        let (start, end) = if text.starts_with('#') || text.starts_with("//") {
+            ("", "\n")
         } else if text.starts_with("/*") {
-            "*/"
+            ("/*", "*/")
         } else {
             return Some(text);
         };
-        text = text.split_once(end)?.1;
+        text = text[start.len()..].split_once(end)?.1;
     }
 }
 
@@ -151,16 +151,16 @@ fn skip_comments(mut text: &str) -> Option<&str> {
 fn root_element(mut text: &str) -> Option<&str> {
     loop {
         text = text.split_once('<')?.1;
-        let end = if text.starts_with('?') {
-            "?>"
+        let (start, end) = if text.starts_with('?') {
+            ("?", "?>")
         } else if text.starts_with("!--") {
-            "-->"
+            ("!--", "-->")
         } else if text.starts_with('!') {
-            ">"
+            ("!", ">")
         } else {
             break;
         };
-        text = text.split_once(end)?.1;
+        text = text[start.len()..].split_once(end)?.1;
     }
     let name = text
         .split(|c: char| c.is_whitespace() || matches!(c, '>' | '/'))

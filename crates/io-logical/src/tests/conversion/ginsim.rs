@@ -154,7 +154,7 @@ fn losses_of_reading_are_reported() {
             <annotation><linklist><link xlink:href="pubmed:1"/></linklist><comment>note</comment></annotation>
             <nodevisualsetting><point x="1" y="2"/></nodevisualsetting>
         </node>
-        <edge id="a:i" from="a" to="i"/>
+        <edge id="a:i" from="a" to="i"><annotation><comment>input</comment></annotation></edge>
         <edge id="i:a" from="i" to="a" minvalue="5"/>
         <edge id="a:a" from="a" to="a" minvalue="1" maxvalue="1" effects="1:positive 2:negative">
             <annotation><comment>edge</comment></annotation>
@@ -169,7 +169,7 @@ fn losses_of_reading_are_reported() {
             "1 update function is not included [input-functions-dropped]",
             "1 regulation is not included [regulations-dropped]",
             "1 threshold is not included [thresholds-dropped]",
-            "annotations of edges are added to their targets (1) [annotations-moved]",
+            "annotations of edges are added to their targets (2) [annotations-moved]",
             "2 layout settings are not included [layout-dropped]",
             "2 other elements are not included [unknown-content-dropped]",
             "1 model identifier is not included [model-id-dropped]",
@@ -349,6 +349,14 @@ fn functions_are_changed_for_the_format() {
     add_regulation(&mut constant, "a", "b");
     assert_eq!(expressions(&write(&constant), "b"), ["2: a | !a"]);
     assert_same_behavior(&constant, &read(&write(&constant)));
+}
+
+#[test]
+fn large_functions_with_calls_are_errors() {
+    let calls = Condition::Or(vec![crate::tests::call("f", &[]); 2000]);
+    let original = model(&[("a", 1, Some(crate::UpdateFunction::boolean(calls)))]);
+    let error = from_logical(&original, &ConversionOptions::default()).unwrap_err();
+    assert_eq!(error.reasons()[0].code(), "function-not-expressible");
 }
 
 #[test]

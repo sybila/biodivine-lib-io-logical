@@ -141,7 +141,8 @@ impl FormulaReader<'_> {
         depth: usize,
     ) -> Result<Condition, FormulaError> {
         self.is_changed = true;
-        let left = self.read(left, depth + 1)?;
+        // The left side is in two new conditions: the negation, and the "or".
+        let left = self.read(left, depth + 2)?;
         Ok(Condition::or([!left, self.read(right, depth + 1)?]))
     }
 
