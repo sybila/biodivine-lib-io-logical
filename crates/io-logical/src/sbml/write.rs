@@ -260,7 +260,7 @@ impl Writer {
             Sign::Positive => Some("positive"),
             Sign::Negative => Some("negative"),
             Sign::Dual => Some("dual"),
-            Sign::Unknown => None,
+            Sign::Unrestricted => None,
         };
         if let Some(sign) = sign {
             self.qual_attribute(&input, "sign", sign);
