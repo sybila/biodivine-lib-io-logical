@@ -17,7 +17,7 @@ fn a_model_is_the_same_after_writing_and_reading() {
     for seed in 0..500 {
         let original = Random::new(seed).model_without_calls();
         let written = from_logical(&original, &permissive()).unwrap().into_value();
-        let mut expected = original.boolean_encoding().unwrap();
+        let mut expected = original.boolean_encoding();
         expected.turn_inputs_into_identities();
         let converted = to_logical(&parse(&written.to_string())).unwrap();
         assert_same_behavior(&expected, converted.value());

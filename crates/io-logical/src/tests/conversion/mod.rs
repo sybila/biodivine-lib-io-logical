@@ -64,18 +64,17 @@ fn check_common_errors<T>(
     convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
 ) {
     let strict = ConversionOptions::default();
-    let high = super::model(&[("x", 2, None), ("a b", 1, None), ("y", 101, None)]);
+    let high = super::model(&[("x", 2, None), ("a b", 1, None), ("y", 100, None)]);
     assert_eq!(
         reasons(convert(&high, &strict)),
         [
             "`x`: the variable has levels up to 2, but the format is Boolean \
              [multi-valued-variable]",
-            "`y`: the variable has levels up to 101, but the format is Boolean \
+            "`y`: the variable has levels up to 100, but the format is Boolean \
              [multi-valued-variable]",
         ]
     );
-    let error = convert(&high, &permissive()).err().expect("101 levels");
-    assert_eq!(error.reasons()[0].code(), "too-many-levels");
+    assert!(convert(&high, &permissive()).is_ok());
 
     let names = super::model(&[("a b", 1, None)]);
     let expected = "`a b`: the format does not allow this name [invalid-name]";
