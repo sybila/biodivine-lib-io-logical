@@ -342,7 +342,8 @@ impl<'a> Reader<'a> {
     fn read_parameters(&mut self, terms: &mut Vec<(u32, Expression)>) {
         let count = self.variable.parameters().count();
         let sources: usize = self.ranges.iter().map(|range| range.source.len()).sum();
-        if count.saturating_mul(sources) > MAX_PARAMETER_BYTES {
+        // The base level also has a condition with all edges.
+        if count.saturating_add(1).saturating_mul(sources) > MAX_PARAMETER_BYTES {
             let edges = self.ranges.len();
             let message = format!(
                 "the conditions of {count} parameters for {edges} edges to the variable are too \
