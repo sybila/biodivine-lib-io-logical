@@ -154,5 +154,5 @@ pub use crate::evaluate::{EvaluationError, evaluate};
 pub use crate::model::MaBoSSModel;
 pub use crate::network::{Attribute, AttributeValue, BndModel, Element, NodeDecl, NodeItem};
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Diagnostic, Dialect, Expression, ParseError, Parsed, Position, Severity, Span,
 };
