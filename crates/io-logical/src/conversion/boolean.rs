@@ -21,6 +21,7 @@ pub(crate) fn prepare(
         log.error(issue.code(), Some(issue.variable()), issue.to_string());
     }
     log.check()?;
+    log.dropped_functions(model);
 
     let mut multi_valued = model
         .variables()

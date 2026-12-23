@@ -9,7 +9,9 @@ mod random;
 mod validation;
 
 use crate::ComparisonOperator::{Equal, GreaterOrEqual};
-use crate::{Condition, Level, LogicalModel, Term, UpdateFunction, Variable, VariableName};
+use crate::{
+    Condition, FunctionSymbol, Level, LogicalModel, Term, UpdateFunction, Variable, VariableName,
+};
 use std::collections::BTreeMap;
 
 pub(crate) type State = BTreeMap<VariableName, Level>;
@@ -41,13 +43,24 @@ pub(crate) fn function(terms: &[(u32, Condition)], default: u32) -> UpdateFuncti
     UpdateFunction::new(terms.collect(), Level::new(default))
 }
 
-/// A model given by the names, maximum levels and update functions of its variables.
+/// A model given by the names, maximum levels and update functions of its variables. It declares
+/// each uninterpreted function with the number of arguments of the first call.
 pub(crate) fn model(variables: &[(&str, u32, Option<UpdateFunction>)]) -> LogicalModel {
     let mut model = LogicalModel::new();
     for (name, max_level, function) in variables {
         let mut variable = Variable::new(self::name(name));
         variable.set_max_level(Level::new(*max_level)).unwrap();
         variable.set_update_function(function.clone()).unwrap();
+        let mut calls = Vec::new();
+        for term in function.iter().flat_map(UpdateFunction::terms) {
+            term.condition().find_calls(&mut calls);
+        }
+        for (name, arity) in calls {
+            if model.find_function(name).is_none() {
+                let function = FunctionSymbol::new(name, arity).unwrap();
+                model.add_function(function).unwrap();
+            }
+        }
         model.add_variable(variable).unwrap();
     }
     model
