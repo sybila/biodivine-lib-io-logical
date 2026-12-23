@@ -7,7 +7,7 @@ use crate::{
     UpdateFunction,
 };
 use biodivine_lib_io_bma::update_function::{
-    AggregateFn, BmaExpressionNodeData, BmaUpdateFunction,
+    AggregateFn, BmaExpressionNodeData, BmaUpdateFunction, Literal,
 };
 use biodivine_lib_io_bma::{
     BmaLayout, BmaModel, BmaNetwork, BmaRelationship, BmaVariable, Decimal, Formula,
@@ -429,7 +429,7 @@ fn errors_describe_what_is_not_possible() {
             "`a`: the update function uses the id 9, which does not exist [unknown-variable]",
             "`b`: Invalid expression `var(`: No identifier found in `var` expression at position \
              `4` [invalid-function]",
-            "the relationship from the id 1 to the id 8 uses a variable that does not exist \
+            "`a`: the relationship from the id 1 to the id 8 uses a variable that does not exist \
              [unknown-variable]",
             "`a`: the relationship from the id 8 to the id 1 uses a variable that does not exist \
              [unknown-variable]",
@@ -456,6 +456,12 @@ fn errors_describe_what_is_not_possible() {
     file.network_mut().variables_mut()[0].set_formula(Some(empty.into()));
     let expected = "`a`: the aggregation `max` requires at least one argument [evaluation-failed]";
     assert_eq!(reasons(to_logical(&file)), [expected]);
+    let variable = || BmaExpressionNodeData::Terminal(Literal::Var(1)).into();
+    let empty = BmaExpressionNodeData::Aggregation(AggregateFn::Max, Vec::new()).into();
+    let repeated = vec![variable(), variable(), empty];
+    let repeated = BmaExpressionNodeData::Aggregation(AggregateFn::Max, repeated);
+    file.network_mut().variables_mut()[0].set_formula(Some(repeated.into()));
+    assert_eq!(reasons(to_logical(&file)), [expected]);
 
     let a = UpdateFunction::boolean(!call("f", &[]));
     let mut model = model(&[("a", 1, Some(a)), ("b", 1, None)]);
@@ -473,6 +479,13 @@ fn errors_describe_what_is_not_possible() {
     model.set_update_function(&name("b"), Some(b)).unwrap();
     let error = from_logical(&model, &ConversionOptions::default()).unwrap_err();
     assert_eq!(error.reasons()[0].code(), "unknown-variable");
+}
+
+#[test]
+fn functions_can_have_many_constants() {
+    let formula = format!("avg({}var(1), var(2))", "1, ".repeat(20_000));
+    let file = network(&[("a", (0, 1), &formula), ("b", (0, 1), "var(1)")], &[]);
+    assert!(to_logical(&file).is_ok());
 }
 
 #[test]

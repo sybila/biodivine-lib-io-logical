@@ -357,7 +357,7 @@ impl GinsimModel {
         }
         self.initial_states
             .replace_children(name, &["input"], elements);
-        // This is an entry that could not be read.
+        // This is an entry that could not be read. An archive can only have one, so it is replaced.
         self.entries
             .retain(|entry| entry.name != INITIAL_STATE_ENTRY);
         Ok(())

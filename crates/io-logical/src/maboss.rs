@@ -223,12 +223,14 @@ fn read_initial_levels<'a>(
     config: &'a RunConfigModel,
     parameters: &BTreeMap<String, f64>,
     log: &mut Log,
-) -> HashMap<&'a str, Option<Level>> {
+) -> BTreeMap<&'a str, Option<Level>> {
     let value = |expression: &Expression| {
         let resolve = |name: &str| parameters.get(name.strip_prefix('$')?).copied();
-        evaluate(expression, resolve).ok()
+        evaluate(expression, resolve)
+            .ok()
+            .filter(|it| it.is_finite())
     };
-    let mut levels = HashMap::new();
+    let mut levels = BTreeMap::new();
     let mut invalid = 0;
     for element in config.elements() {
         let (names, values) = match element {

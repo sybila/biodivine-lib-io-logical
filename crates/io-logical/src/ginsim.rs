@@ -234,12 +234,12 @@ fn read_edges(
     let (mut of_inputs, mut too_high, mut moved) = (0, 0, 0);
     for edge in model.edges() {
         let target = positions[edge.target()];
+        let annotations = result.variables[target].annotations_mut();
+        moved += add_annotation(annotations, &edge.annotation());
         if model.variables()[target].is_input() {
             of_inputs += 1;
             continue;
         }
-        let annotations = result.variables[target].annotations_mut();
-        moved += add_annotation(annotations, &edge.annotation());
 
         let source = &result.variables[positions[edge.source()]];
         let highest = source.max_level().value();
@@ -674,6 +674,10 @@ fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>
     }
 }
 
+fn contains_call(condition: &Condition) -> bool {
+    matches!(condition, Condition::Call { .. }) || condition.children().iter().any(contains_call)
+}
+
 /// The first and the last level for which the comparison holds.
 fn selected(operator: ComparisonOperator, level: Level, maximum: Level) -> (u32, u32) {
     let levels = selected_levels(operator, level, maximum);
@@ -714,7 +718,12 @@ impl FunctionWriter<'_> {
         }
 
         let size = function.terms().iter().map(|it| it.condition().size());
-        if self.prefers_parameters(size.sum()) {
+        // Uninterpreted functions are an error, which is found when the expressions are written.
+        let has_calls = function
+            .terms()
+            .iter()
+            .any(|it| contains_call(it.condition()));
+        if !has_calls && self.prefers_parameters(size.sum()) {
             let connections: Vec<_> = self.edges.values().copied().collect();
             let mut parameters = Vec::new();
             find_parameters(function.terms(), &connections, &mut vec![], &mut parameters);
