@@ -42,8 +42,8 @@
 //!   1 can change when its `rate_down` is positive. The size of the rates is lost.
 //! - The attribute `logic` has no effect on this when it is different from the rates. When both are
 //!   the same function, the update function has the form of `logic`.
-//! - A node without `logic` and without rates never changes, so it is an input. A node with
-//!   `logic = x`, where `x` is the node itself, has an update function that keeps its level.
+//! - A node without `logic` and without rates never changes, so it is an input: its update function
+//!   keeps its level. A node `x` with `logic = x` is the same.
 //! - A part of a rate that computes with several nodes, such as `0.5 * A + 0.2 * B`, is evaluated in
 //!   all states of these nodes. The size of this computation is limited.
 //! - The initial levels are the values of `istate`, unless they are random. When a node has several
@@ -54,7 +54,10 @@
 //! - The update function is the attribute `logic`. The rates are 1 when they change the node to the
 //!   value of `logic`, and 0 otherwise. The parameters `$u_x` and `$d_x` in the configuration can
 //!   change the rates of the node `x`.
-//! - An input is a node without attributes. MaBoSS never changes such a node.
+//! - An input is a node without attributes. MaBoSS never changes such a node. A variable without
+//!   regulators and without an update function is written in the same way, because the format cannot
+//!   express that its function is not known. See
+//!   [`LogicalModel::turn_unknown_constants_into_inputs`].
 //! - MaBoSS chooses a random initial value for each variable without an initial level.
 //!
 //! # Codes
@@ -77,6 +80,7 @@
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
 //! | `settings-dropped` | report | the common model has no settings of a simulation, such as its time or a schedule |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
@@ -157,7 +161,11 @@ pub fn to_logical(
         variable
             .set_initial_level(level)
             .expect("the level is Boolean");
-        if derived.source() != DynamicsSource::Neither {
+        if derived.source() == DynamicsSource::Neither {
+            variable
+                .set_update_function(Some(variable.identity()))
+                .expect("the variable is Boolean");
+        } else {
             match read_function(node, derived, variable.name(), &reader, &mut log) {
                 Ok(condition) => variable
                     .set_update_function(Some(UpdateFunction::boolean(condition)))
@@ -391,16 +399,7 @@ pub fn from_logical(
     let mut log = Log::default();
     let regulations = model.regulations();
     let unknown = UnknownFunctions::Forbid;
-    let mut model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
-    // A variable with a single level is not an input here, because MaBoSS could activate it.
-    let without_function = model.variables().iter().filter(|it| {
-        let is_boolean = it.max_level() == Level::ONE;
-        is_boolean && it.update_function().is_none()
-    });
-    let without_function: HashSet<VariableName> =
-        without_function.map(|it| it.name().clone()).collect();
-    model.turn_inputs_into_identities();
-    boolean::check_functions(&model, &mut log);
+    let model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
     log.dropped_descriptions(&model);
 
@@ -409,9 +408,9 @@ pub fn from_logical(
     for variable in model.variables() {
         let name = variable.name().as_str();
         let mut node = NodeDecl::new(name).expect("invalid names were changed");
-        if !without_function.contains(variable.name())
-            && let Some(function) = variable.update_function()
-        {
+        // A variable with a single level is not an input here, because MaBoSS could activate it.
+        let is_input = variable.max_level() == Level::ONE && model.is_input(variable.name());
+        if !is_input && let Some(function) = variable.update_function() {
             match write_function(function) {
                 Ok(logic) => add_function(&mut node, logic, &mut config),
                 Err(message) => {

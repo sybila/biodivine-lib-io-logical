@@ -32,7 +32,8 @@
 //!   lowest one. The default level is 0. A rule that is a number is a constant: 0 is false, and
 //!   other numbers are true. The operator `^` is written with "and", "or" and "not", and `!=` with
 //!   "not".
-//! - A species without rules has no update function.
+//! - A species without rules is an input, so its update function keeps its level. If it is the target of
+//!   an interaction, it has no update function instead, because some rule must be missing.
 //! - When a species has a rule or an initial level above its maximum level, the maximum is raised.
 //!   One of the official examples has this mistake: the column `MaxLevel` is 1 everywhere, but the
 //!   rules use the levels 2 and 3.
@@ -61,7 +62,9 @@
 //!   conditions are changed so that at most one of them holds.
 //! - A default level above 0 is a rule `TRUE`. An update function that always selects the same level
 //!   is one rule with this level, or with `FALSE`.
-//! - Variables without an update function have no rules.
+//! - An input has no rules, and neither does a regulated variable without an update function. A
+//!   variable without both is written as an input, because the format cannot express that its function
+//!   is not known. See [`LogicalModel::turn_unknown_constants_into_inputs`].
 //! - Links with the qualifier `isDerivedFrom` are written to `Origin_publication`.
 //!
 //! # Codes
@@ -84,6 +87,7 @@
 //! | `thresholds-dropped` | report | the format has no thresholds of regulations |
 //! | `transition-names-dropped` | report | the common model has no ids and names of transitions |
 //! | `unknown-content-dropped` | report | a sheet or a column is not a part of the format |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `cancelled` | error | a trigger of the crate [`cancel_this`] stopped the conversion |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | an update function is too large after a necessary change |
@@ -95,7 +99,7 @@
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 
 use crate::conversion::boolean::{Expansion, Syntax, TooLarge, no_span};
-use crate::conversion::levels::{Reader, normalize_functions, set_levels};
+use crate::conversion::levels::{Reader, normalize_functions, remove_input_functions, set_levels};
 use crate::conversion::log::{Log, count_people_and_dates};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
 use crate::unique_names::UniqueNames;
@@ -109,7 +113,7 @@ use biodivine_lib_io_tabular_qual as format;
 use biodivine_lib_io_tabular_qual::{
     Interaction, ModelInfo, Species, TabularQualModel, Transition, dialect,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 /// The fields of the sheet *Model* with links, and their qualifiers. When two fields have the same
@@ -196,6 +200,15 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
         result.regulations.push(regulation.with_sign(sign));
         let annotations = read_annotations(interaction.annotations(), interaction.notes());
         move_annotations(target, annotations);
+    }
+    let regulated = result.regulations.iter().map(Regulation::target);
+    let regulated: HashSet<&VariableName> = regulated.collect();
+    for variable in &mut result.variables {
+        if variable.update_function().is_none() && !regulated.contains(variable.name()) {
+            variable
+                .set_update_function(Some(variable.identity()))
+                .expect("the function selects only levels of the variable");
+        }
     }
     if moved > 0 {
         let message = format!(
@@ -371,6 +384,7 @@ pub fn from_logical(
     let mut model = model.clone();
     keep_as_display_names(&mut model, is_valid_name);
     rename_variables(&mut model, options.renaming(), is_valid_name, &mut log);
+    remove_input_functions(&mut model, &mut log);
     // The order of the terms is only lost when a higher level is after a lower one.
     let is_ambiguous = |terms: &[Term]| !terms.is_sorted_by(|a, b| a.level() >= b.level());
     normalize_functions(&mut model, is_ambiguous, &mut Expansion::new(), &mut log);

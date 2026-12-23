@@ -45,9 +45,9 @@ fn a_model_is_the_same_after_writing_and_reading() {
         let converted = write_and_read(&original);
         assert_same_behavior(&expected, &converted);
         for variable in expected.variables() {
-            let is_input = converted.is_input(variable.name());
-            let is_boolean = variable.max_level() == Level::ONE;
-            assert_eq!(is_input, is_boolean && expected.is_input(variable.name()));
+            if variable.max_level() == Level::ONE && expected.is_input(variable.name()) {
+                assert!(converted.is_input(variable.name()));
+            }
         }
     }
 }
@@ -209,6 +209,8 @@ fn reports_describe_what_is_different() {
         [
             "`NOT`: the new name is `_NOT` [renamed]",
             "`true`: the new name is `_true` [renamed]",
+            "`_NOT`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "4 annotations are not included [annotations-dropped]",

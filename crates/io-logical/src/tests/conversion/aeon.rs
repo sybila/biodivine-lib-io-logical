@@ -89,16 +89,32 @@ fn missing_regulations_are_added() {
         ("d", 1, None),
     ]);
     add_regulation(&mut model, "b", "c");
-    let expected = "b -?? c\na -?? c\n$c: a & b\nd -?? d\n$d: d\n";
+    let expected = "b -?? c\na -?? c\n$c: a & b\n$d: f_d\n";
     assert_eq!(write(&model), expected);
     assert_eq!(
         report(from_logical(&model, &ConversionOptions::default())),
         [
+            "`d`: no regulation mentions the variable, so a new uninterpreted function replaces \
+             the missing update function [function-added]",
             "`c`: the update function uses `a` without a regulation [regulations-added]",
-            "`d`: the input has no regulations, so its update function keeps its level \
-             [input-as-identity]",
         ]
     );
+}
+
+#[test]
+fn inputs_and_unknown_constants_are_different() {
+    let file = "c -> b\na -?? a\n$b: c\n$a: a\n";
+    let mut model = to_logical(&parse(file)).unwrap().into_value();
+    assert!(model.is_input(&name("a")) && !model.is_input(&name("c")));
+    assert!(model.is_partially_specified(&name("c")));
+    assert_eq!(write(&model), file);
+
+    model.turn_unknown_constants_into_inputs();
+    let inputs = "c -> b\na -?? a\nc -?? c\n$c: c\n$b: c\n$a: a\n";
+    assert_eq!(parse(&write(&model)), parse(inputs));
+
+    model.turn_inputs_into_unknown_constants();
+    assert_eq!(write(&model), "c -> b\n$b: c\n$a: f_a\n");
 }
 
 #[test]
@@ -172,6 +188,7 @@ fn unknown_functions_and_regulations_of_multi_valued_models_are_written() {
         "a ->? x_b1",
         "a ->? x_b2",
         "x_b1 -| b",
+        "$a: f_a(b)",
         "$b: f_b(x_b1, x_b1 & x_b2)",
         "x_b2 -|? b",
         "b -? a",
@@ -191,8 +208,8 @@ fn unknown_functions_and_regulations_of_multi_valued_models_are_written() {
     let report = report(Ok(written));
     let message = "a new uninterpreted function replaces the missing update function";
     assert_eq!(
-        report[1..3],
-        ["b", "x"].map(|name| format!("`{name}`: {message} [function-added]"))
+        report[1..4],
+        ["a", "b", "x"].map(|name| format!("`{name}`: {message} [function-added]"))
     );
 }
 
@@ -230,8 +247,9 @@ fn names_of_functions_are_changed() {
             .contains("$c: a_3 & f & f_g_2 & f_g\n")
     );
     let report = report(Ok(written));
+    let renamed = report.iter().filter(|it| it.contains("renamed"));
     assert_eq!(
-        report[..2],
+        renamed.collect::<Vec<_>>(),
         [
             "the new name of the uninterpreted function `a` is `a_3` [function-renamed]",
             "the new name of the uninterpreted function `f g` is `f_g_2` [function-renamed]",

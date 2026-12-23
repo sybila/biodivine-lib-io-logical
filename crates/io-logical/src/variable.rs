@@ -1,5 +1,6 @@
 use crate::{
-    Annotations, Condition, Level, LevelKind, ModelError, Term, UpdateFunction, VariableName,
+    Annotations, ComparisonOperator, Condition, Level, LevelKind, ModelError, Term, UpdateFunction,
+    VariableName,
 };
 
 /// A variable of a [`LogicalModel`](crate::LogicalModel).
@@ -118,8 +119,8 @@ impl Variable {
         &mut self.annotations
     }
 
-    /// The update function, if the model gives one. See
-    /// [`LogicalModel::is_input`](crate::LogicalModel::is_input) for the meaning of a missing one.
+    /// The update function, or `None` when it is not known. The variable then depends on its
+    /// regulators in an unknown way. When there are none, it is an unknown constant.
     pub fn update_function(&self) -> Option<&UpdateFunction> {
         self.update_function.as_ref()
     }
@@ -152,11 +153,17 @@ impl Variable {
             .map(|it| it.map_conditions(map));
     }
 
-    /// The function that keeps the level of this variable unchanged.
+    /// The function that keeps the level of this variable unchanged. At most one of its terms holds in
+    /// each state.
     pub(crate) fn identity(&self) -> UpdateFunction {
         let levels = self.max_level.up_from_one().rev();
         let terms = levels.map(|level| {
-            let condition = Condition::at_least(&self.name, level);
+            let operator = if level == self.max_level {
+                ComparisonOperator::GreaterOrEqual
+            } else {
+                ComparisonOperator::Equal
+            };
+            let condition = Condition::comparison(self.name.clone(), operator, level);
             Term::new(level, condition)
         });
         UpdateFunction::new(terms.collect(), Level::ZERO)
