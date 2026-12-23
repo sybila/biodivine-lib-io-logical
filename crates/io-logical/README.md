@@ -39,9 +39,9 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 ## What the crate supports
 
-- Conversions to and from `.aeon`, `.bnet`, BooleanNet, MaBoSS, BMA, TabularQual and GINsim. Every
-  conversion has a report of what is different. By default, it fails when it would change the names or
-  the behavior of the model.
+- Conversions to and from `.aeon`, `.bnet`, BooleanNet, MaBoSS, BMA, TabularQual, GINsim and
+  SBML-qual. Every conversion has a report of what is different. By default, it fails when it would
+  change the names or the behavior of the model.
 - Variables with levels up to 100, update functions, regulations and annotations.
 - Models that are not complete: inputs, variables without an update function, and uninterpreted
   functions.
@@ -49,7 +49,7 @@ assert_eq!(model.validate(), Ok(vec![]));
 - The conversion of multi-valued models to Boolean ones.
 
 The formats themselves are supported by separate crates, such as `biodivine-lib-io-bnet`.
-Conversions of SBML-qual will be added.
+SBML-qual and BMA are supported by `biodivine-lib-sbml` and `biodivine-lib-io-bma`.
 
 ## License
 

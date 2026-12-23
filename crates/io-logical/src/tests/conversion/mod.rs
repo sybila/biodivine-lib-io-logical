@@ -7,6 +7,7 @@ mod bnet;
 mod booleannet;
 mod ginsim;
 mod maboss;
+mod sbml;
 mod tabular_qual;
 
 use super::{name, selected, states};

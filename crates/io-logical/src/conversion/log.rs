@@ -70,6 +70,11 @@ impl Log {
         self.dropped("essentiality-dropped", count, "essentiality statement");
     }
 
+    /// Adds the error for a conversion that was stopped by the [`cancel_this`] crate.
+    pub(crate) fn cancelled(&mut self) {
+        self.error("cancelled", None, "the conversion was cancelled");
+    }
+
     /// Fails if a part of the model uses something that is not in the model. Reports the
     /// uninterpreted functions that are not used.
     pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
@@ -102,7 +107,8 @@ impl Log {
     }
 }
 
-fn count_items(annotations: &Annotations) -> usize {
+/// The number of links, notes, people and dates.
+pub(crate) fn count_items(annotations: &Annotations) -> usize {
     annotations.links.len() + annotations.notes.len() + count_people_and_dates(annotations)
 }
 

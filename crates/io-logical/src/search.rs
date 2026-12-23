@@ -10,6 +10,12 @@ use std::collections::{BTreeMap, HashMap};
 /// conditions are decided by a few variables.
 const MAX_EVALUATIONS: usize = 1 << 26;
 
+/// All searches in one model together evaluate at most this many conditions. A function with many
+/// terms needs a search for each pair of them.
+const MAX_TOTAL_EVALUATIONS: usize = 1 << 27;
+
+/// The search stops when it has to fix the levels of more variables and functions at once. It is
+/// recursive, so this also limits the size of the stack.
 /// The search stops when it has to fix the levels of more variables and functions at once. It is
 /// recursive, so this also limits the size of the stack.
 const MAX_VARIABLES: usize = 500;
@@ -57,8 +63,8 @@ pub(crate) struct Search<'a> {
     /// The highest result of each uninterpreted function.
     functions: HashMap<&'a str, Level>,
     max_evaluations: usize,
-    /// The number of evaluations that are left for all questions together.
-    all_evaluations: Cell<usize>,
+    /// The number of evaluations that are left for all searches.
+    remaining: Cell<usize>,
 }
 
 impl<'a> Search<'a> {
@@ -69,26 +75,17 @@ impl<'a> Search<'a> {
             max_levels: model.variables().iter().map(max_level).collect(),
             functions: functions.map(|it| (it.name(), it.max_level())).collect(),
             max_evaluations: MAX_EVALUATIONS,
-            all_evaluations: Cell::new(usize::MAX),
-        }
-    }
-
-    /// Also limits the time of all questions together. One question can use a part of it.
-    pub(crate) fn with_shared_limit(model: &'a LogicalModel) -> Self {
-        Self {
-            max_evaluations: MAX_EVALUATIONS / 8,
-            all_evaluations: Cell::new(MAX_EVALUATIONS),
-            ..Self::new(model)
+            remaining: Cell::new(MAX_TOTAL_EVALUATIONS),
         }
     }
 
     /// Decides whether there is a state in which each condition has the value next to it.
     pub(crate) fn satisfy(&self, conditions: &[(&Condition, bool)]) -> Cancellable<Satisfiability> {
-        let all = self.all_evaluations.get();
-        let limit = self.max_evaluations.min(all);
+        let limit = self.max_evaluations.min(self.remaining.get());
         let mut remaining = limit;
         let result = self.search(conditions, &mut Fixed::default(), &mut remaining);
-        self.all_evaluations.set(all - (limit - remaining));
+        let used = limit - remaining;
+        self.remaining.set(self.remaining.get() - used);
         result
     }
 

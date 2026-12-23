@@ -342,6 +342,11 @@ impl Expansion {
         }
     }
 
+    /// The number of parts that can still be added.
+    pub(crate) fn remaining(&mut self) -> &mut usize {
+        &mut self.remaining
+    }
+
     /// Counts work or memory that is not proportional to the size of the model.
     pub(crate) fn spend(&mut self, amount: usize) -> Result<(), TooLarge> {
         self.remaining = self.remaining.checked_sub(amount).ok_or(TooLarge)?;

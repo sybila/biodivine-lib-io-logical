@@ -200,12 +200,12 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = simplify_terms(function, &max_levels);
         if is_ambiguous(&terms) {
-            terms = merge_neighbors(terms);
+            terms = merge_neighbors(&terms);
         }
         set_terms(variable, terms);
     }
 
-    let search = Search::with_shared_limit(model);
+    let search = Search::new(model);
     let mut changed = Vec::new();
     for (index, variable) in model.variables().iter().enumerate() {
         let Some(function) = variable.update_function() else {
@@ -213,17 +213,14 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = function.terms().to_vec();
         if is_ambiguous(&terms) {
-            // In the worst case, each condition is repeated in all terms after it.
-            let sizes = terms.iter().rev().enumerate();
-            let size = sizes.map(|(count, term)| count * term.condition().size());
-            if expansion.spend(size.sum()).is_err() {
-                let message = "the update function has too many terms with large conditions";
-                log.error(TooLarge::CODE, Some(variable.name()), message);
-                continue;
-            }
-            match disjoint_function(&search, function) {
-                Ok(disjoint) => terms = disjoint.terms().to_vec(),
-                Err(_) => return log.error("cancelled", None, "the conversion was cancelled"),
+            match disjoint_function(&search, function, expansion.remaining()) {
+                Ok(Some(disjoint)) => terms = disjoint.terms().to_vec(),
+                Ok(None) => {
+                    let message = "the update function has too many terms with large conditions";
+                    log.error(TooLarge::CODE, Some(variable.name()), message);
+                    continue;
+                }
+                Err(_) => return log.cancelled(),
             }
         }
         // At most one term holds, or the constant is the last term. In the first case, the other terms
@@ -288,7 +285,7 @@ fn simplify_terms(
 }
 
 /// Merges terms that are next to each other and have the same level.
-fn merge_neighbors(terms: Vec<Term>) -> Vec<Term> {
+pub(crate) fn merge_neighbors(terms: &[Term]) -> Vec<Term> {
     let groups = terms.chunk_by(|a, b| a.level() == b.level());
     let merge = |group: &[Term]| {
         let conditions = group.iter().map(|term| term.condition().clone());

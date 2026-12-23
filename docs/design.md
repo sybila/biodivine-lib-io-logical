@@ -42,9 +42,8 @@ io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-b
   `io-ginsim` uses the XML DOM library (`biodivine-lib-xml-dom`), because the GINsim archive is
   XML. It never mentions `LogicalModel` or another format.
 - `io-logical` uses the XML DOM library too: the RDF annotations of an
-  SBML document (the BioModels vocabulary, the `identifiers.org` URLs, the vCard people) are built
-  and read there, because `biodivine-lib-sbml` exposes the annotations of an element only as raw
-  XML.
+  SBML document (the BioModels vocabulary, links, the vCard people) are built and read there, because
+  `biodivine-lib-sbml` exposes the annotations of an element only as raw XML.
 - `io-logical` always contains the conversions of all formats. A Cargo feature per format would only
   save a few seconds of build time, while every combination of the features would have to be tested.
 - The crate that owns the older `.aeon`, `.bnet` and BooleanNet parsers
@@ -162,6 +161,9 @@ Each format has its own conventions where the intermediate model needs one:
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
+  This has a size limit, above which the export fails. A variable that is regulated but has no
+  update function is a transition without a list of terms. The format requires the list, but AEON
+  writes such documents too, and the alternative is to invent a function.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
 - *Inputs* are written to `.bnet` and BooleanNet as identity functions, so an input that nothing
   references cannot disappear. Reading `x, x` gives an identity function. MaBoSS has its own way to
