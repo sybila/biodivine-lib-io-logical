@@ -41,17 +41,20 @@ fi
 
 # --- format and lint --------------------------------------------------------------------------
 run cargo fmt --check
-run cargo clippy --workspace --all-targets -- -D warnings
+run cargo clippy --workspace --all-features --all-targets -- -D warnings
 
 # --- tests -------------------------------------------------------------------------------------
-run cargo test --workspace
+run cargo test --workspace --all-features
+
+# The other gates use all features, so this checks that the features are really optional.
+run cargo check --workspace
 
 # --- minimum supported Rust version -------------------------------------------------------------
-run cargo "+$MSRV" check --workspace --all-targets
-run cargo "+$MSRV" test --workspace --no-run
+run cargo "+$MSRV" check --workspace --all-features --all-targets
+run cargo "+$MSRV" test --workspace --all-features --no-run
 
 # --- documentation ------------------------------------------------------------------------------
-run env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+run env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 
 printf '\n=== summary\n'
 if [ "$failures" -eq 0 ]; then

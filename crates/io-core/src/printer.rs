@@ -16,6 +16,14 @@ struct Printer<'a> {
 impl Printer<'_> {
     fn write(&self, out: &mut String, expression: &Expression) {
         match expression {
+            Expression::Identifier { name, .. }
+                if self.dialect.has_quoted_identifiers()
+                    && !self.dialect.is_bare_identifier(name) =>
+            {
+                out.push('"');
+                out.push_str(name);
+                out.push('"');
+            }
             Expression::Identifier { name: text, .. } | Expression::Literal { text, .. } => {
                 out.push_str(text);
             }
@@ -184,6 +192,33 @@ mod tests {
         ];
         for (expression, expected) in cases {
             assert_eq!(dialect.print_expression(&expression), expected);
+        }
+    }
+
+    #[test]
+    fn a_name_has_quotes_only_where_they_are_needed() {
+        let dialect = Dialect::builder()
+            .with_operator(Operator::nary("&", 1))
+            .with_operator(Operator::prefix("not", 2))
+            .with_constants(["true"])
+            .with_quoted_identifiers()
+            .build()
+            .expect("valid");
+        let cases = [
+            (r#""a" & a"#, "a & a"),
+            (r#"not "a (b), c" & "β""#, r#"not "a (b), c" & "β""#),
+            (r#""not" & "notch""#, r#""not" & notch"#),
+            (r#"true & "true""#, r#"true & "true""#),
+            ("\" a\n\" & \"1\"", "\" a\n\" & \"1\""),
+        ];
+        for (text, expected) in cases {
+            let parsed = crate::parse_expression(&dialect, text)
+                .expect(text)
+                .into_value();
+            let printed = dialect.print_expression(&parsed);
+            assert_eq!(printed, expected);
+            let again = crate::parse_expression(&dialect, &printed).expect("valid");
+            assert_eq!(again.value(), &parsed);
         }
     }
 

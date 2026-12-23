@@ -1,0 +1,29 @@
+[package]
+name = "biodivine-lib-io-tabular-qual"
+description = "Reading and writing the TabularQual spreadsheet format for logical models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["tabularqual", "boolean-network", "sbml-qual", "spreadsheet", "systems-biology"]
+categories = ["science", "parser-implementations"]
+authors.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[features]
+# Reading and writing Excel workbooks. The CSV form of the format is always available.
+xlsx = ["dep:calamine", "dep:rust_xlsxwriter"]
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+calamine = { version = "0.40.0", optional = true }
+rust_xlsxwriter = { version = "0.106.0", optional = true }
+thiserror = "2"
