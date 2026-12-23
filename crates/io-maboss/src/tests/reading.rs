@@ -102,6 +102,14 @@ fn the_header_of_a_bnet_file_is_ignored() {
     let network = network("targets, factors\nA, B AND C\nB, 1");
     let names: Vec<&str> = network.nodes().map(|node| node.name()).collect();
     assert_eq!(names, ["A", "B"]);
+    // With a colon, it is a node.
+    assert_eq!(self::network("targets : factors;").nodes().count(), 1);
+}
+
+#[test]
+fn a_node_can_have_the_name_of_a_population_setting() {
+    let text = "custom_pop_output.istate = 1;\n";
+    assert_eq!(config(text).to_string(), text);
 }
 
 #[test]
