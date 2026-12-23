@@ -41,7 +41,7 @@ fn condition(attributes: &str) -> Condition {
 fn a_model_is_the_same_after_writing_and_reading() {
     for seed in 0..500 {
         let original = Random::new(seed).model_without_calls();
-        let expected = original.boolean_encoding().unwrap();
+        let expected = original.boolean_encoding();
         let converted = write_and_read(&original);
         assert_same_behavior(&expected, &converted);
         for variable in expected.variables() {
