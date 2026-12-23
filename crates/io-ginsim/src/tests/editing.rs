@@ -24,6 +24,8 @@ fn model(ids: &[&str]) -> GinsimModel {
 
 #[test]
 fn a_new_model_has_everything_that_was_set() {
+    let empty = Annotation::new().with_link("");
+    assert_eq!(empty, Err(ModelError::Empty("a link")));
     let note = Annotation::new().with_link("pubmed:1").expect("valid");
     let note = note.with_comment(" a <b>\r\n").expect("valid");
     let mut model = model(&["A", "B"]);

@@ -147,7 +147,7 @@ impl Variable {
             expressions: element
                 .child_elements()
                 .filter(|child| child.name() == "exp")
-                .filter_map(|child| child.attribute("str").map(str::to_owned))
+                .filter_map(|child| expression_text(child).map(str::to_owned))
                 .collect(),
         });
         terms.filter(|term| !term.expressions.is_empty())
@@ -347,4 +347,10 @@ impl ExpressionTerm {
     pub fn expressions(&self) -> &[String] {
         &self.expressions
     }
+}
+
+/// The expression in an element `exp`, or `None` when it is missing or empty.
+pub(crate) fn expression_text(element: &XmlElement) -> Option<&str> {
+    let text = element.attribute("str");
+    text.filter(|text| !text.trim().is_empty())
 }
