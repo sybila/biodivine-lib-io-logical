@@ -1,4 +1,5 @@
 use crate::{Annotations, Conversion, ConversionError, LogicalModel, ReportEntry, VariableName};
+use std::collections::HashSet;
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -57,6 +58,19 @@ impl Log {
         let variables = model.variables().iter();
         let count = variables.filter(|it| it.initial_level().is_some()).count();
         self.dropped("initial-levels-dropped", count, "initial level");
+    }
+
+    /// Reports the uninterpreted functions that are declared, but not used. No format can express
+    /// them, because `.aeon` files have no declarations.
+    pub(crate) fn dropped_functions(&mut self, model: &LogicalModel) {
+        let calls: HashSet<&str> = model
+            .find_calls()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let functions = model.functions().iter();
+        let count = functions.filter(|it| !calls.contains(it.name())).count();
+        self.dropped("functions-dropped", count, "unused uninterpreted function");
     }
 
     /// Fails if there was an error.
