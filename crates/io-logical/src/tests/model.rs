@@ -39,7 +39,34 @@ fn conditions_are_simplified() {
     assert_eq!(!Condition::True, Condition::False);
     assert_eq!(!Condition::False, Condition::True);
     assert_eq!((!a.clone()).children(), [a]);
-    assert_eq!(call("f", std::slice::from_ref(&b)).children(), [b]);
+    // The arguments of a function are not parts of the condition.
+    assert_eq!(call("f", std::slice::from_ref(&b)).children(), []);
+}
+
+#[test]
+fn comparisons_of_conditions_are_simplified() {
+    use crate::ComparisonOperator::{Equal, Less, LessOrEqual};
+    let a = at_least("a", 1);
+    let compare = |operator, level| Condition::comparison(a.clone(), operator, Level::new(level));
+    assert_eq!(compare(Equal, 1), a);
+    assert_eq!(compare(Less, 1), !a.clone());
+    assert_eq!(compare(LessOrEqual, 1), Condition::True);
+    assert_eq!(compare(Equal, 2), Condition::False);
+}
+
+#[test]
+fn a_function_can_select_the_value_of_an_expression() {
+    let function = UpdateFunction::from_expression(name("x"), Level::new(2));
+    let expected = super::function(&[(2, at_least("x", 2)), (1, equal("x", 1))], 0);
+    assert_eq!(function, expected);
+    for level in 1..=2 {
+        let condition = function.selects_at_least(Level::new(level));
+        assert_eq!(condition, at_least("x", level));
+    }
+    assert_eq!(function.selects_at_least(Level::ZERO), Condition::True);
+    assert_eq!(function.selects_at_least(Level::new(3)), Condition::False);
+    let constant = UpdateFunction::from_expression(name("x"), Level::ZERO);
+    assert_eq!(constant, super::function(&[], 0));
 }
 
 #[test]
@@ -196,18 +223,20 @@ fn functions_are_declared_once() {
     let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
     let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
     let [f, g] =
-        [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::new(name, arity).unwrap());
+        [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
     assert_eq!(model.functions(), [f.clone(), g.clone()]);
     assert_eq!(model.find_function("g"), Some(&g));
     assert_eq!(model.boolean_encoding().functions(), model.functions());
 
-    let error = model.add_function(FunctionSymbol::new("f", 3).unwrap());
+    let error = model.add_function(FunctionSymbol::boolean("f", 3).unwrap());
     let name = "f".to_owned();
     assert_eq!(error, Err(ModelError::DuplicateFunction { name }));
     assert_eq!(model.remove_function("f"), Some(f));
     assert_eq!(model.remove_function("f"), None);
     assert_eq!(model.functions(), [g]);
-    assert_eq!(FunctionSymbol::new("", 0), Err(ModelError::EmptyName));
+    assert_eq!(FunctionSymbol::boolean("", 0), Err(ModelError::EmptyName));
+    let error = FunctionSymbol::new("f", [Level::new(101)], Level::ONE);
+    assert_eq!(error, Err(too_high(LevelKind::Maximum, 101, 100)));
 
     assert!(model.is_partially_specified(&super::name("b")));
     assert!(!model.is_partially_specified(&super::name("a")));

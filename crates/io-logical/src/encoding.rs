@@ -1,12 +1,10 @@
-use crate::{
-    ComparisonOperator, Condition, Level, LogicalModel, Regulation, UpdateFunction, Variable,
-    VariableName,
-};
-use std::collections::{HashMap, HashSet};
+mod conditions;
+mod names;
 
-/// The Boolean variables that replace one multi-valued variable. The first one is for level 1.
-type Bits = Vec<VariableName>;
+use conditions::Encoder;
+use names::Names;
 
+use crate::{Condition, Level, LogicalModel, UpdateFunction, Variable, VariableName};
 impl LogicalModel {
     /// Creates a Boolean model that behaves similarly to this one.
     ///
@@ -38,18 +36,27 @@ impl LogicalModel {
     ///   that represents a level can always be reached. No attractor contains them.
     ///
     /// For the same reason, an input with more than two levels gets update functions that keep its
-    /// level. This does not include variables that are regulated but have no update function: their
-    /// new variables have no update functions either, so they can be in any state.
+    /// level.
     ///
-    /// The result differs from the original model:
+    /// **A variable changes by one level in each step** in the new model, even when its update function
+    /// selects a more distant level.
     ///
-    /// - **A variable changes by one level in each step**, even when its update function selects a
-    ///   more distant level.
-    /// - Regulations are not included. The display names and annotations of the replaced variables
-    ///   are not included either.
+    /// # Unknown functions
     ///
-    /// The initial level is kept. When a name such as `x_b1` is already used, a number is
-    /// added to it (`x_b1_2`).
+    /// When a variable is regulated, but has no update function, it gets a new uninterpreted function
+    /// first, as in [`LogicalModel::turn_unknown_functions_into_symbols`]. This is not necessary when
+    /// the variable and all of its regulators are Boolean.
+    ///
+    /// Functions with more than two levels are replaced in the same way as variables. For example,
+    /// `f(x) >= 2` is `f_b1(...) & f_b2(...)`, where the arguments are the conditions `x >= 1`,
+    /// `x >= 2`, and so on. Every possible function has such a form, but some have several of them,
+    /// because the value of `f_b2` does not matter when `f_b1` is not active. A call in an argument of
+    /// another one is repeated for each level, so the result can be large when many calls are nested.
+    ///
+    /// # Other data
+    ///
+    /// Regulations are not included. The initial level is kept, but the display names and annotations of the replaced variables are
+    /// not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
     ///
     /// # Example
     ///
@@ -66,130 +73,68 @@ impl LogicalModel {
     /// assert_eq!(names, ["x_b1", "x_b2"]);
     /// ```
     pub fn boolean_encoding(&self) -> LogicalModel {
-        let bits = self.choose_bits();
-        let encode_condition = |condition: &Condition| {
-            condition.map_comparisons(&|name, operator, level| match bits.get(name) {
-                Some(bits) => encode_comparison(bits, operator, level),
-                None => Condition::comparison(name.clone(), operator, level),
-            })
-        };
-        let regulated: HashSet<&VariableName> =
-            self.regulations().iter().map(Regulation::target).collect();
+        let mut model = self.clone();
+        model.turn_into_symbols(true);
+        model.encode()
+    }
+
+    fn encode(&self) -> LogicalModel {
+        let names = Names::new(self);
+        let encoder = Encoder::new(self, &names);
         let mut result = LogicalModel::new();
         *result.annotations_mut() = self.annotations().clone();
-        result.functions = self.functions.clone();
+        for function in self.functions() {
+            result.functions.extend(encoder.encode_symbol(function));
+        }
         for variable in self.variables() {
-            if let Some(bits) = bits.get(variable.name()) {
-                let is_input = !regulated.contains(variable.name());
-                let encoded = encode_variable(variable, bits, is_input, encode_condition);
+            if let Some(bits) = names.variables.get(variable.name()) {
+                let encoded = encode_variable(variable, bits, &encoder);
                 result.variables.extend(encoded);
             } else {
                 let mut variable = variable.clone();
-                variable.map_conditions(encode_condition);
+                variable.map_conditions(|it| encoder.encode_condition(it));
                 result.variables.push(variable);
             }
         }
         result
     }
-
-    /// Chooses the names of the Boolean variables for each variable that has to be replaced.
-    fn choose_bits(&self) -> HashMap<&VariableName, Bits> {
-        let mut used: HashSet<VariableName> = self
-            .variables()
-            .iter()
-            .map(|it| it.name().clone())
-            .collect();
-        let mut bits = HashMap::new();
-        for variable in self.variables() {
-            if variable.max_level() <= Level::ONE {
-                continue;
-            }
-            let names = variable.max_level().up_from_one().map(|level| {
-                let name = unused_name(&format!("{}_b{level}", variable.name()), &used);
-                used.insert(name.clone());
-                name
-            });
-            bits.insert(variable.name(), names.collect());
-        }
-        bits
-    }
 }
 
-/// Adds a number to `name` if it is already used.
-fn unused_name(name: &str, used: &HashSet<VariableName>) -> VariableName {
-    let numbered = (2u64..).map(|number| format!("{name}_{number}"));
-    std::iter::once(name.to_owned())
-        .chain(numbered)
-        .map(|name| VariableName::new(name).expect("the name is not empty"))
-        .find(|name| !used.contains(name))
-        .expect("only a finite number of names is used")
-}
-
-/// The condition that the Boolean variable for the given level is active, or `None` when there is
-/// no such variable.
-fn bit(bits: &Bits, level: u32) -> Option<Condition> {
-    let index = usize::try_from(level.checked_sub(1)?).ok()?;
-    let name = bits.get(index)?;
-    Some(Condition::at_least(name, Level::ONE))
-}
-
-/// The condition that the Boolean variables for the levels from 1 to `level` are active.
-fn all_active(bits: &Bits, level: u32) -> Condition {
-    Condition::and((1..=level).filter_map(|level| bit(bits, level)))
-}
-
-fn encode_comparison(bits: &Bits, operator: ComparisonOperator, level: Level) -> Condition {
-    // The level is at least `k` when the variables for `k` and all lower levels are active.
-    let at_least = |level: u32| match (level, bit(bits, level)) {
-        (0, _) => Condition::True,
-        (_, None) => Condition::False,
-        (level, Some(_)) => all_active(bits, level),
-    };
-    let level = level.value();
-    let next = level.saturating_add(1);
-    match operator {
-        ComparisonOperator::GreaterOrEqual => at_least(level),
-        ComparisonOperator::Greater => at_least(next),
-        ComparisonOperator::Less => !at_least(level),
-        ComparisonOperator::LessOrEqual => !at_least(next),
-        ComparisonOperator::Equal => Condition::and([at_least(level), !at_least(next)]),
-    }
-}
-
-/// Creates the Boolean variables for one variable. When it has no update function, `is_input` decides
-/// if the new variables keep its level or have no update functions either.
+/// Creates the Boolean variables for one variable. When it has no update function, it is an input,
+/// and the new variables keep its level.
 fn encode_variable(
     variable: &Variable,
-    bits: &Bits,
-    is_input: bool,
-    encode_condition: impl Fn(&Condition) -> Condition,
+    bits: &[VariableName],
+    encoder: &Encoder<'_>,
 ) -> Vec<Variable> {
-    let encode_level = |(level, name): (Level, &VariableName)| {
-        let mut encoded = Variable::new(name.clone());
+    let is_active = |name: &VariableName| Condition::at_least(name, Level::ONE);
+    let encode_level = |(index, level): (usize, Level)| {
+        let mut encoded = Variable::new(bits[index].clone());
         let initial = variable
             .initial_level()
             .map(|initial| match initial >= level {
                 true => Level::ONE,
                 false => Level::ZERO,
             });
-        let function = variable.update_function().map(|function| {
-            let level = level.value();
-            let mut condition = encode_condition(&function.selects_at_least(Level::new(level)));
-            // The variable stays active while the next one is active.
-            if let (Some(this), Some(next)) = (bit(bits, level), bit(bits, level + 1)) {
-                condition = Condition::or([condition, Condition::and([this, next])]);
-            }
-            let lower = all_active(bits, level - 1);
-            UpdateFunction::boolean(Condition::and([lower, condition]))
-        });
-        let keep_level = || UpdateFunction::boolean(all_active(bits, level.value()));
-        let function = function.or_else(|| is_input.then(keep_level));
+        let mut condition = match variable.update_function() {
+            Some(function) => encoder.encode_condition(&function.selects_at_least(level)),
+            None => is_active(&bits[index]),
+        };
+        // The variable stays active while the next one is active.
+        if let Some(next) = bits.get(index + 1)
+            && variable.update_function().is_some()
+        {
+            let keep = Condition::and([is_active(&bits[index]), is_active(next)]);
+            condition = Condition::or([condition, keep]);
+        }
+        let lower = bits[..index].iter().map(is_active);
+        let function = UpdateFunction::boolean(Condition::and(lower.chain([condition])));
         encoded
             .set_initial_level(initial)
-            .and_then(|()| encoded.set_update_function(function))
+            .and_then(|()| encoded.set_update_function(Some(function)))
             .expect("the variable is Boolean");
         encoded
     };
     let levels = variable.max_level().up_from_one();
-    levels.zip(bits).map(encode_level).collect()
+    levels.enumerate().map(encode_level).collect()
 }
