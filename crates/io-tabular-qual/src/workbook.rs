@@ -179,6 +179,7 @@ fn read_worksheets(
     options: &WorkbookOptions,
 ) -> Result<Vec<Worksheet>, WorkbookProblem> {
     // The library reads some files of the archive as a whole, so their size is checked before.
+    // It does not read more of a file than the declared size.
     let unpacked = unpacked_size(bytes)
         .ok_or_else(|| WorkbookProblem::Invalid("the archive is damaged".to_owned()))?;
     if unpacked > u64::try_from(options.max_unpacked_bytes).unwrap_or(u64::MAX) {
