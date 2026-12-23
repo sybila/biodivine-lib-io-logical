@@ -122,7 +122,7 @@ fn update_functions_are_read() {
             ("a", "b", Some(1), Sign::Positive),
             ("a", "b", Some(2), Sign::Negative),
             ("b", "b", None, Sign::Dual),
-            ("b", "c", None, Sign::Unknown),
+            ("b", "c", None, Sign::Unrestricted),
         ]
     );
 }
@@ -183,7 +183,7 @@ fn losses_of_reading_are_reported() {
     let regulations = model.regulations().iter();
     let regulations: Vec<_> = regulations.map(|it| (it.threshold(), it.sign())).collect();
     let expected = [
-        (None, Sign::Unknown),
+        (None, Sign::Unrestricted),
         (Some(Level::ONE), Sign::Positive),
         (Some(Level::new(2)), Sign::Negative),
     ];

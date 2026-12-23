@@ -65,8 +65,8 @@ impl Log {
     /// Reports what a model says about the essentiality of regulations, for formats that cannot
     /// express it.
     pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
-        let is_known = |it: &&Regulation| it.essentiality() != Essentiality::Unknown;
-        let count = model.regulations().iter().filter(is_known).count();
+        let is_restricted = |it: &&Regulation| it.essentiality() != Essentiality::Unrestricted;
+        let count = model.regulations().iter().filter(is_restricted).count();
         self.dropped("essentiality-dropped", count, "essentiality statement");
     }
 

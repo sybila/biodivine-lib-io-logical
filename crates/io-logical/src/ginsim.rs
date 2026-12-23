@@ -60,7 +60,7 @@
 //!
 //! - A regulation without a threshold gets the thresholds that the update function needs, and all
 //!   edges have its sign. When the only one is 1, the edge has no `minvalue`.
-//! - An edge for which there is no regulation has an unknown sign.
+//! - An edge for which there is no regulation has the sign `unknown`.
 //! - Regulations with the same source, target and threshold are merged. The result has an unknown
 //!   sign unless all of them have the same one.
 //!
@@ -258,7 +258,7 @@ fn read_edges(
                 Some(level) => regulation = regulation.with_threshold(Level::new(level)),
                 None => {}
             }
-            let sign = sign.map_or(Sign::Unknown, read_sign);
+            let sign = sign.map_or(Sign::Unrestricted, read_sign);
             result.regulations.push(regulation.with_sign(sign));
         }
     }
@@ -275,7 +275,7 @@ fn read_sign(sign: format::Sign) -> Sign {
         format::Sign::Positive => Sign::Positive,
         format::Sign::Negative => Sign::Negative,
         format::Sign::Dual => Sign::Dual,
-        format::Sign::Unknown => Sign::Unknown,
+        format::Sign::Unknown => Sign::Unrestricted,
     }
 }
 
@@ -544,7 +544,7 @@ impl<'a> Connection<'a> {
                 Sign::Positive => format::Sign::Positive,
                 Sign::Negative => format::Sign::Negative,
                 Sign::Dual => format::Sign::Dual,
-                Sign::Unknown => format::Sign::Unknown,
+                Sign::Unrestricted => format::Sign::Unknown,
             }));
             result.push(edge);
         }
@@ -582,8 +582,8 @@ fn connect<'a>(
             merged.insert(position);
             if old != regulation.sign() {
                 match regulation.threshold() {
-                    Some(level) => _ = connection.edges.insert(level.value(), Sign::Unknown),
-                    None => connection.general = Some(Sign::Unknown),
+                    Some(level) => _ = connection.edges.insert(level.value(), Sign::Unrestricted),
+                    None => connection.general = Some(Sign::Unrestricted),
                 }
             }
         }
