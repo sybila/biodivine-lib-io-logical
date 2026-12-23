@@ -1,3 +1,5 @@
-# The program `corpus-tests` needs models that are not in this repository, so the tests do not run it.
+# The tests in the shared workflow do not run these crates: `corpus-tests` needs models that are not in
+# this repository, and the Python wrapper has a separate job.
 ignore:
   - "corpus-tests"
+  - "biodivine-lib-io-logical-py-sys"
