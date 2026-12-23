@@ -129,7 +129,10 @@ format crate and conversion.
 - Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
   uninterpreted functions, which only the `.aeon` format has.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
-  unknown) and an essentiality (yes, no, unknown).
+  unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
+  the update function. "Unrestricted" is the default and means that there is no requirement, so they
+  have the same meaning for known and unknown functions. Every sign is correct for a source without
+  influence, so a regulation can be both dual and inessential.
 - Variables keep the order of the source file.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that
