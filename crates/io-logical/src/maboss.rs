@@ -85,7 +85,6 @@
 //! | `missing-update-function` | error | a variable is regulated, but has no update function |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
 //! | `repeated-target` | error | there are several nodes with the same name |
-//! | `too-many-levels` | error | a variable has too many levels for the Boolean encoding |
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!

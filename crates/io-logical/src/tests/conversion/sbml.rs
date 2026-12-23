@@ -432,7 +432,7 @@ fn invalid_documents_are_errors() {
     let species = r#"<$listOfQualitativeSpecies>
         <$qualitativeSpecies/>
         <$qualitativeSpecies $id="a" $maxLevel="x"/>
-        <$qualitativeSpecies $id="b" $maxLevel="1001"/>
+        <$qualitativeSpecies $id="b" $maxLevel="101"/>
         <$qualitativeSpecies $id="c" $maxLevel="1" $initialLevel="2" $constant="true"/>
         </$listOfQualitativeSpecies>"#;
     let input = r#"<$input $qualitativeSpecies="u" $transitionEffect="consumption"/>
@@ -448,7 +448,7 @@ fn invalid_documents_are_errors() {
             "the qualitativeSpecies number 1 does not have the attribute `id` [invalid-document]",
             "`x` is not a valid value of `maxLevel` in the qualitativeSpecies `a` \
              [invalid-document]",
-            "`b`: the maximum level is 1001, but it can be at most 1000 [invalid-document]",
+            "`b`: the maximum level is 101, but it can be at most 100 [invalid-document]",
             "`c`: the initial level is 2, but it can be at most 1 [invalid-document]",
             "the input number 1 of the transition `t` consumes its species, as in a Petri net; \
              the common model cannot express this [effect-not-supported]",
