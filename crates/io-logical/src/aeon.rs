@@ -22,18 +22,18 @@
 //! # From `.aeon`
 //!
 //! Every variable is Boolean. An observable regulation is [`Essentiality::Essential`], and the
-//! other ones are [`Essentiality::NotEssential`]. The operators `^`, `=>` and `<=>` are written
+//! other ones are [`Essentiality::Unrestricted`]. The operators `^`, `=>` and `<=>` are written
 //! with "and", "or" and "not".
 //!
 //! # To `.aeon`
 //!
-//! - A regulation is observable if it is essential. The format has no sign for [`Sign::Dual`], so
-//!   it is written as an unknown one. The format has only one form for the regulations that are not
-//!   essential, so [`Essentiality::Unknown`] is read again as [`Essentiality::NotEssential`].
+//! - A regulation is observable if it is essential. The format cannot express
+//!   [`Sign::Dual`] and [`Essentiality::Inessential`], so they are written as unrestricted.
 //! - The format allows one regulation for each source and target. When there are several, they are
-//!   merged. The result has an unknown sign unless all of them have the same one.
+//!   merged. The result has an unrestricted sign unless all of them have the same one. It is
+//!   essential if one of them is, and inessential if all of them are.
 //! - AEON needs a regulation for every variable that an update function uses. The missing ones are
-//!   added, with an unknown sign and not observable (`a -?? b`).
+//!   added, with an unrestricted sign and essentiality (`a -?? b`).
 //! - An input is written only as the source of its regulations. When it has none, its update
 //!   function keeps its level (`$a: a`).
 //! - The order of the variables follows from the order of the regulations, so it can change.
@@ -46,6 +46,7 @@
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
+//! | `essentiality-changed` | report | an inessential regulation is written as an unrestricted one |
 //! | `function-renamed` | report | the format does not allow the name of an uninterpreted function |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `input-as-identity` | report | the update function of an input without regulations keeps its level |
@@ -54,7 +55,7 @@
 //! | `regulations-dropped` | report | the Boolean encoding does not include regulations |
 //! | `regulations-merged` | report | several regulations have the same source and target |
 //! | `renamed` | report | the format does not allow a name |
-//! | `sign-changed` | report | a dual sign is written as an unknown one |
+//! | `sign-changed` | report | a dual sign is written as an unrestricted one |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
@@ -122,12 +123,12 @@ pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, Convers
         let sign = match regulation.sign() {
             format::Sign::Positive => Sign::Positive,
             format::Sign::Negative => Sign::Negative,
-            format::Sign::Unknown => Sign::Unknown,
+            format::Sign::Unknown => Sign::Unrestricted,
         };
         let essentiality = if regulation.is_observable() {
             Essentiality::Essential
         } else {
-            Essentiality::NotEssential
+            Essentiality::Unrestricted
         };
         let regulation = Regulation::new(name(source.as_str()), name(target.as_str()))
             .with_sign(sign)
@@ -245,6 +246,14 @@ pub fn from_logical(
     log.dropped_descriptions(&model);
 
     let regulations = merge_regulations(&model, &mut log);
+    for regulation in &regulations {
+        if regulation.essentiality() == Essentiality::Inessential {
+            let source = regulation.source();
+            let message =
+                format!("the inessential regulation by `{source}` is written as unrestricted");
+            log.report("essentiality-changed", Some(regulation.target()), message);
+        }
+    }
     let regulations = add_missing_regulations(&model, regulations, &mut log);
     let mut result = AeonModel::new();
     let mut mentioned = HashSet::new();
@@ -307,12 +316,12 @@ fn write_name(name: &VariableName) -> format::VariableName {
 fn write_regulation(regulation: &Regulation) -> format::Regulation {
     let new = match regulation.essentiality() {
         Essentiality::Essential => format::Regulation::new,
-        Essentiality::NotEssential | Essentiality::Unknown => format::Regulation::unobservable,
+        Essentiality::Inessential | Essentiality::Unrestricted => format::Regulation::unobservable,
     };
     let sign = match regulation.sign() {
         Sign::Positive => format::Sign::Positive,
         Sign::Negative => format::Sign::Negative,
-        Sign::Dual | Sign::Unknown => format::Sign::Unknown,
+        Sign::Dual | Sign::Unrestricted => format::Sign::Unknown,
     };
     let [source, target] = [regulation.source(), regulation.target()].map(write_name);
     new(source, target, sign)
@@ -378,6 +387,15 @@ fn find_functions<'a>(condition: &'a Condition, functions: &mut Vec<&'a str>) {
     }
 }
 
+/// The essentiality of two regulations together.
+fn merge_essentiality(first: Essentiality, second: Essentiality) -> Essentiality {
+    match (first, second) {
+        _ if first == second => first,
+        (Essentiality::Essential, _) | (_, Essentiality::Essential) => Essentiality::Essential,
+        _ => Essentiality::Unrestricted,
+    }
+}
+
 /// Merges the regulations with the same source and target, at the position of the first one.
 fn merge_regulations(model: &LogicalModel, log: &mut Log) -> Vec<Regulation> {
     let mut result: Vec<Regulation> = Vec::new();
@@ -387,7 +405,8 @@ fn merge_regulations(model: &LogicalModel, log: &mut Log) -> Vec<Regulation> {
         let pair = (regulation.source(), regulation.target());
         if regulation.sign() == Sign::Dual {
             let source = regulation.source();
-            let message = format!("the sign of the regulation by `{source}` is written as unknown");
+            let message =
+                format!("the sign of the regulation by `{source}` is written as unrestricted");
             log.report("sign-changed", Some(regulation.target()), message);
         }
         let position = *positions.entry(pair).or_insert(result.len());
@@ -396,11 +415,10 @@ fn merge_regulations(model: &LogicalModel, log: &mut Log) -> Vec<Regulation> {
             continue;
         };
         if first.sign() != regulation.sign() {
-            *first = first.clone().with_sign(Sign::Unknown);
+            *first = first.clone().with_sign(Sign::Unrestricted);
         }
-        if regulation.essentiality() == Essentiality::Essential {
-            *first = first.clone().with_essentiality(Essentiality::Essential);
-        }
+        let essentiality = merge_essentiality(first.essentiality(), regulation.essentiality());
+        *first = first.clone().with_essentiality(essentiality);
         if merged.insert(pair) {
             let source = regulation.source();
             let message = format!("several regulations by `{source}` are written as one");
