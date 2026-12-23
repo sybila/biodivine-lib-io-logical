@@ -226,14 +226,19 @@ impl Reader {
         on_true: Condition,
         on_false: Condition,
     ) -> Result<Condition, TooLarge> {
+        if on_true == on_false {
+            return Ok(on_true);
+        }
+        let is_constant = |it: &Condition| matches!(it, Condition::True | Condition::False);
+        if !is_constant(&on_true) || !is_constant(&on_false) {
+            self.is_changed.set(true);
+        }
         Ok(match (on_true, on_false) {
-            (on_true, on_false) if on_true == on_false => on_true,
             (Condition::True, on_false) => Condition::or([condition, on_false]),
             (Condition::False, on_false) => Condition::and([!condition, on_false]),
             (on_true, Condition::True) => Condition::or([!condition, on_true]),
             (on_true, Condition::False) => Condition::and([condition, on_true]),
             (on_true, on_false) => {
-                self.is_changed.set(true);
                 let mut expansion = self.expansion.borrow_mut();
                 expansion.conditional(condition, on_true, on_false)?
             }

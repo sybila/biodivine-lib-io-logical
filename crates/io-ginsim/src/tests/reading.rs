@@ -280,6 +280,21 @@ fn the_document_type_is_kept() {
 }
 
 #[test]
+fn other_encodings_are_errors() {
+    let text = format!(
+        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>{}",
+        document("<node id=\"A\" name=\"?\"/>")
+    );
+    let bytes: Vec<_> = text
+        .replace("name=\"?\"", "name=\"\u{e9}\"")
+        .chars()
+        .map(|c| u8::try_from(c).expect("Latin-1"))
+        .collect();
+    let error = GinsimModel::read_bytes(&bytes).expect_err("the encoding is not supported");
+    assert_eq!(error.first().code(), "invalid-xml");
+}
+
+#[test]
 fn a_model_is_written_in_a_readable_form() {
     let model = read(
         "<node id=\"A\"><value val=\"1\"><exp str=\"!A\"/></value></node><edge from=\"A\" to=\"A\"/>",

@@ -49,6 +49,12 @@ fn a_config_has_hexadecimal_numbers() {
     ] {
         assert_eq!(value(&config_expression(text)), Ok(expected), "{text}");
     }
+    let long = format!("0x1.{}p0", "0".repeat(300));
+    assert_eq!(value(&config_expression(&long)), Ok(1.0));
+    for text in ["0xp3", "0x.p3"] {
+        let literal = Expression::literal(text, Span::new(0, 0));
+        assert!(value(&literal).is_err(), "{text}");
+    }
     let words = ["TRUE", "false"].map(|word| Expression::literal(word, Span::new(0, 0)));
     assert_eq!(words.map(|word| value(&word)), [Ok(1.0), Ok(0.0)]);
 }

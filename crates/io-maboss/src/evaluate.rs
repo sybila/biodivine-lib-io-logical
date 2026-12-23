@@ -202,13 +202,20 @@ fn parse_number(text: &str) -> Option<f64> {
 fn parse_hexadecimal(text: &str) -> Option<f64> {
     let (mantissa, exponent) = text.split_once(['p', 'P'])?;
     let whole = mantissa.find('.').unwrap_or(mantissa.len());
+    if mantissa.len() == mantissa[whole..].len().min(1) {
+        return None;
+    }
     let mut value = 0.0;
     let mut scale = 1.0;
     for (index, c) in mantissa.char_indices().filter(|(index, _)| *index != whole) {
-        value = value * 16.0 + f64::from(c.to_digit(16)?);
-        if index > whole {
-            scale *= 16.0;
+        let digit = f64::from(c.to_digit(16)?);
+        if index < whole {
+            value = value * 16.0 + digit;
+        } else {
+            // The scale becomes zero after many digits, which cannot change the value anymore.
+            scale /= 16.0;
+            value += digit * scale;
         }
     }
-    Some(value / scale * f64::powi(2.0, exponent.parse().ok()?))
+    Some(value * f64::powi(2.0, exponent.parse().ok()?))
 }
