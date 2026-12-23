@@ -54,7 +54,7 @@ impl ModelFormat {
 
     /// Recognizes a format by the name of the file. Upper and lower case letters are the same.
     pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
-        let name = path.as_ref().file_name()?.to_str()?.to_lowercase();
+        let name = path.as_ref().file_name()?.to_string_lossy().to_lowercase();
         let (stem, extension) = name.rsplit_once('.')?;
         match extension {
             "aeon" => Some(Self::Aeon),
@@ -110,8 +110,13 @@ impl ModelFormat {
         if columns.next()?.eq_ignore_ascii_case("targets") && columns.next().is_some() {
             return Some(Self::Bnet);
         }
-        let first_word = line.split(|c: char| c.is_whitespace() || c == '{').next()?;
-        if first_word.eq_ignore_ascii_case("node") && first_word != line {
+        let mut words = line.split_whitespace();
+        let is_node = words.next()?.eq_ignore_ascii_case("node");
+        if is_node
+            && words
+                .next()
+                .is_some_and(|name| !name.starts_with(['=', '*']))
+        {
             return Some(Self::MaBoSS);
         }
         if let Some((left, right)) = line.split_once('=') {

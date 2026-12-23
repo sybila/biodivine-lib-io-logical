@@ -19,6 +19,8 @@ fn formats_with_lines_are_recognized_by_the_first_line() {
         ("a* = b", Some(BooleanNet)),
         ("5: a-b *= c and d", Some(BooleanNet)),
         ("a = b = Random # x", Some(BooleanNet)),
+        ("node = True", Some(BooleanNet)),
+        ("node *= a", Some(BooleanNet)),
         ("\u{FEFF}a = True\r\na* = a", Some(BooleanNet)),
         ("node a {\n", Some(MaBoSS)),
         ("/* a -> b\n */ // x\n# y\nNODE a\n{", Some(MaBoSS)),
