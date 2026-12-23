@@ -31,7 +31,7 @@ impl LogicalModel {
     }
 }
 
-fn disjoint_function(
+pub(crate) fn disjoint_function(
     search: &Search<'_>,
     function: &UpdateFunction,
 ) -> Cancellable<UpdateFunction> {

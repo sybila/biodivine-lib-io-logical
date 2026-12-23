@@ -1,6 +1,9 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, function, model, name, selected, states};
-use super::{add_descriptions, add_regulation, assert_same_behavior, reasons, report};
+use super::{
+    add_descriptions, add_regulation, assert_same_behavior, check_level_expressions, reasons,
+    report,
+};
 use crate::bma::{from_logical, to_logical};
 use crate::{
     Condition, ConversionOptions, Essentiality, Level, LogicalModel, Regulation, Sign,
@@ -343,7 +346,7 @@ fn missing_signs_follow_from_the_function() {
         report[3..],
         [
             "1 threshold is not included [thresholds-dropped]",
-            "1 essentiality value is not included [essentiality-dropped]",
+            "1 essentiality statement is not included [essentiality-dropped]",
             "`c`: the sign of the regulation by `b` is unrestricted, so it follows from the update \
              function [sign-changed]",
             "`c`: the update function uses `m` without a regulation [regulations-added]",
@@ -539,4 +542,9 @@ fn long_and_deep_functions_are_converted() {
     assert_same_behavior(&model, &read(&write(&model)));
     let error = to_logical(&nest(10_000, open, "))")).unwrap_err();
     assert_eq!(error.reasons()[0].code(), "function-too-large");
+}
+
+#[test]
+fn levels_of_functions_and_conditions_are_written_if_possible() {
+    check_level_expressions(from_logical);
 }

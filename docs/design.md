@@ -156,7 +156,9 @@ format crate and conversion.
 
 Each format has its own conventions where the intermediate model needs one:
 
-- *TabularQual:* terms are ordered by descending level, which is what its documentation intends.
+- *TabularQual:* terms are ordered by descending level, which is what its documentation intends. On
+  export, terms that have another order are made disjoint. A level above the `MaxLevel` raises it,
+  because an official example has this mistake.
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
@@ -167,9 +169,11 @@ Each format has its own conventions where the intermediate model needs one:
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
-  threshold. All content of the archive is read; the model, its layout, its annotations and its
-  initial states are written, and other entries (perturbations, simulation settings) are kept when
-  a GINsim model is edited and saved, and reported when one is converted.
+  threshold. On export, every level at which a condition changes its value gets an edge,
+  and terms are always made disjoint, because GINsim does not define what overlapping levels mean.
+  Annotations and a single initial state are converted. The layout and other entries of the archive
+  (perturbations, simulation settings) are kept when a GINsim model is edited and saved, and
+  reported when one is converted.
 - *MaBoSS:* the conversion uses a `.bnd` file and one `.cfg` file, because the parameters in the
   `.cfg` file can change the function of a node. The caller chooses the file when there are several,
   and `from_logical` returns both parts without file names. The rates define the dynamics, not the

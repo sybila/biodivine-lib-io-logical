@@ -144,10 +144,18 @@ pub(crate) struct Syntax<'a> {
     pub(crate) function_name: &'a dyn Fn(&str) -> Option<String>,
 }
 
+/// Writes the comparison of a variable with a level.
+pub(crate) type WriteComparison<'a> =
+    &'a dyn Fn(&VariableName, ComparisonOperator, Level) -> Expression;
+
 /// The format has no uninterpreted functions.
 pub(crate) struct UninterpretedFunction(String);
 
 impl UninterpretedFunction {
+    pub(crate) fn new(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+
     pub(crate) fn message(&self) -> String {
         format!(
             "the format has no uninterpreted functions, such as `{}`",
@@ -162,11 +170,26 @@ impl Syntax<'_> {
         &self,
         function: &UpdateFunction,
     ) -> Result<Expression, UninterpretedFunction> {
-        self.write_condition(&function.selects_at_least(Level::ONE))
+        let write_comparison = |variable: &VariableName, operator: ComparisonOperator, level| {
+            let holds = |value| operator.holds(value, level);
+            let variable = Expression::identifier(variable.as_str(), no_span());
+            match (holds(Level::ZERO), holds(Level::ONE)) {
+                (false, true) => variable,
+                (true, false) => Expression::prefix(self.not, variable),
+                (always, _) => (self.constant)(always),
+            }
+        };
+        self.write_condition(&function.selects_at_least(Level::ONE), &write_comparison)
     }
 
+    /// Writes a condition with the given function for comparisons.
+    ///
     /// This is recursive, so the parts that need more memory are in separate functions.
-    fn write_condition(&self, condition: &Condition) -> Result<Expression, UninterpretedFunction> {
+    pub(crate) fn write_condition(
+        &self,
+        condition: &Condition,
+        write_comparison: WriteComparison<'_>,
+    ) -> Result<Expression, UninterpretedFunction> {
         match condition {
             Condition::True => Ok((self.constant)(true)),
             Condition::False => Ok((self.constant)(false)),
@@ -174,26 +197,34 @@ impl Syntax<'_> {
                 expression,
                 operator,
                 level,
-            } => self.write_comparison(expression, *operator, *level),
-            Condition::And(parts) => self.write_nary(self.and, parts, true),
-            Condition::Or(parts) => self.write_nary(self.or, parts, false),
+            } => self.compare(expression, *operator, *level, write_comparison),
+            Condition::And(parts) => self.write_nary(self.and, parts, true, write_comparison),
+            Condition::Or(parts) => self.write_nary(self.or, parts, false, write_comparison),
             Condition::Not(inner) => {
-                let inner = self.write_condition(inner)?;
-                Ok(Expression::prefix(self.not, inner))
+                let inner = self.write_condition(inner, write_comparison)?;
+                Ok(self.negate(inner))
             }
         }
     }
 
-    fn write_comparison(
+    /// Writes a comparison. Functions and conditions have only the levels 0 and 1.
+    fn compare(
         &self,
         expression: &LevelExpression,
         operator: ComparisonOperator,
         level: Level,
+        write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
+        if let LevelExpression::Variable(name) = expression {
+            return Ok(write_comparison(name, operator, level));
+        }
         let holds = |value| operator.holds(value, level);
         match (holds(Level::ZERO), holds(Level::ONE)) {
-            (false, true) => self.write_level(expression),
-            (true, false) => Ok(Expression::prefix(self.not, self.write_level(expression)?)),
+            (false, true) => self.write_level(expression, write_comparison),
+            (true, false) => {
+                let expression = self.write_level(expression, write_comparison)?;
+                Ok(self.negate(expression))
+            }
             (always, _) => Ok((self.constant)(always)),
         }
     }
@@ -202,15 +233,45 @@ impl Syntax<'_> {
     fn write_level(
         &self,
         expression: &LevelExpression,
+        write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
         match expression {
-            LevelExpression::Variable(name) => Ok(Expression::identifier(name.as_str(), no_span())),
+            LevelExpression::Variable(name) => Ok(write_comparison(
+                name,
+                ComparisonOperator::GreaterOrEqual,
+                Level::ONE,
+            )),
             LevelExpression::Call {
                 function,
                 arguments,
-            } => self.write_call(function, arguments),
-            LevelExpression::Condition(condition) => self.write_condition(condition),
+            } => self.write_call(function, arguments, write_comparison),
+            LevelExpression::Condition(condition) => {
+                self.write_condition(condition, write_comparison)
+            }
         }
+    }
+
+    /// Uses the opposite operator for a comparison. `!x >= 2` would be confusing, and the official
+    /// parser of TabularQual does not accept it.
+    fn negate(&self, expression: Expression) -> Expression {
+        let Expression::Infix {
+            left,
+            operator,
+            right,
+        } = expression
+        else {
+            return Expression::prefix(self.not, expression);
+        };
+        let opposite = match operator.as_str() {
+            "<" => ">=",
+            "<=" => ">",
+            "=" => "!=",
+            "!=" => "=",
+            ">=" => "<",
+            ">" => "<=",
+            _ => unreachable!("only comparisons are written with these operators"),
+        };
+        Expression::infix(*left, opposite, *right)
     }
 
     /// Writes "and" or "or". The value of the condition is `empty` when there are no parts.
@@ -219,10 +280,11 @@ impl Syntax<'_> {
         operator: &str,
         parts: &[Condition],
         empty: bool,
+        write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
         let mut written = Vec::with_capacity(parts.len());
         for part in parts {
-            written.push(self.write_condition(part)?);
+            written.push(self.write_condition(part, write_comparison)?);
         }
         Ok(Expression::nary(operator, written).unwrap_or_else(|| (self.constant)(empty)))
     }
@@ -231,16 +293,17 @@ impl Syntax<'_> {
         &self,
         function: &str,
         arguments: &[LevelExpression],
+        write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
         let Some(name) = (self.function_name)(function) else {
-            return Err(UninterpretedFunction(function.to_owned()));
+            return Err(UninterpretedFunction::new(function));
         };
         if arguments.is_empty() {
             return Ok(Expression::identifier(name, no_span()));
         }
         let mut written = Vec::with_capacity(arguments.len());
         for argument in arguments {
-            written.push(self.write_level(argument)?);
+            written.push(self.write_level(argument, write_comparison)?);
         }
         Ok(Expression::call(name, written, no_span()))
     }

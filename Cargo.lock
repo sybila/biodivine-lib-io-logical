@@ -104,7 +104,9 @@ dependencies = [
  "biodivine-lib-io-bnet",
  "biodivine-lib-io-booleannet",
  "biodivine-lib-io-core",
+ "biodivine-lib-io-ginsim",
  "biodivine-lib-io-maboss",
+ "biodivine-lib-io-tabular-qual",
  "cancel-this",
  "thiserror",
 ]

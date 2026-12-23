@@ -1,4 +1,7 @@
-use crate::{Annotations, Conversion, ConversionError, LogicalModel, ReportEntry, VariableName};
+use crate::{
+    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, Regulation, ReportEntry,
+    VariableName,
+};
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -59,6 +62,14 @@ impl Log {
         self.dropped("initial-levels-dropped", count, "initial level");
     }
 
+    /// Reports what a model says about the essentiality of regulations, for formats that cannot
+    /// express it.
+    pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
+        let is_restricted = |it: &&Regulation| it.essentiality() != Essentiality::Unrestricted;
+        let count = model.regulations().iter().filter(is_restricted).count();
+        self.dropped("essentiality-dropped", count, "essentiality statement");
+    }
+
     /// Fails if a part of the model uses something that is not in the model. Reports the
     /// uninterpreted functions that are not used.
     pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
@@ -92,10 +103,13 @@ impl Log {
 }
 
 fn count_items(annotations: &Annotations) -> usize {
+    annotations.links.len() + annotations.notes.len() + count_people_and_dates(annotations)
+}
+
+/// The number of the annotations that are only useful for a whole model.
+pub(crate) fn count_people_and_dates(annotations: &Annotations) -> usize {
     let dates = [&annotations.created, &annotations.modified];
-    annotations.links.len()
-        + annotations.notes.len()
-        + annotations.creators.len()
+    annotations.creators.len()
         + annotations.contributors.len()
         + dates.into_iter().flatten().count()
 }

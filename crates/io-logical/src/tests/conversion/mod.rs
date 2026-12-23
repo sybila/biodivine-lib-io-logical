@@ -5,12 +5,14 @@ mod aeon;
 mod bma;
 mod bnet;
 mod booleannet;
+mod ginsim;
 mod maboss;
+mod tabular_qual;
 
 use super::{name, selected, states};
 use crate::{
-    Annotation, Condition, Conversion, ConversionError, ConversionOptions, Dynamics, Level,
-    LogicalModel, Person, Regulation, Renaming, ReportEntry,
+    Annotation, ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions,
+    Dynamics, Level, LevelExpression, LogicalModel, Person, Regulation, Renaming, ReportEntry,
 };
 
 /// The options that allow every change.
@@ -117,8 +119,77 @@ fn deepest_function(open: &str, close: &str) -> String {
     format!("{}a{}", open.repeat(depth), close.repeat(depth))
 }
 
+fn codes(entries: &[ReportEntry]) -> Vec<&str> {
+    entries.iter().map(ReportEntry::code).collect()
+}
+
+/// Checks the errors that the multi-valued formats have in common.
+fn check_multi_valued_errors<T: std::fmt::Debug>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    let strict = ConversionOptions::default();
+    let function = super::function(&[(1, super::call("f", &[]))], 0);
+    let calls = super::model(&[("a", 1, Some(function))]);
+    let expected = "`a`: the format has no uninterpreted functions, such as `f` \
+                    [function-not-expressible]";
+    assert_eq!(reasons(convert(&calls, &strict)), [expected]);
+
+    let function = super::function(&[(1, super::at_least("u", 1))], 0);
+    let unknown = super::model(&[("a b", 1, Some(function))]);
+    let error = convert(&unknown, &strict).unwrap_err();
+    assert_eq!(codes(error.reasons()), ["unknown-variable"]);
+
+    // The conditions are too large when each one is repeated in all others.
+    let part = Condition::and((0..600).map(|_| super::at_least("a", 1)));
+    let terms: Vec<_> = (0..100).map(|it| (it % 2 + 1, part.clone())).collect();
+    let large = super::model(&[("a", 2, Some(super::function(&terms, 0)))]);
+    let error = convert(&large, &strict).unwrap_err();
+    assert_eq!(codes(error.reasons()), ["function-too-large"]);
+
+    let terms = [(1, super::at_least("a", 1)), (2, super::at_least("a", 2))];
+    let overlapping = super::model(&[("a", 2, Some(super::function(&terms, 0)))]);
+    let trigger = cancel_this::CancelAtomic::new();
+    trigger.cancel();
+    let error: cancel_this::Cancellable<_> =
+        cancel_this::on_trigger(trigger, || Ok(convert(&overlapping, &strict)));
+    let error = error.expect("the conversion handles it").unwrap_err();
+    assert_eq!(codes(error.reasons()), ["cancelled"]);
+}
+
+/// A function of `a` that is as deep as the formats allow, and that cannot be simplified.
+fn deepest_mixed_function() -> String {
+    let depth = biodivine_lib_io_core::Expression::MAX_DEPTH / 2 - 1;
+    format!("{}a{}", "!(a & ".repeat(depth), ")".repeat(depth))
+}
+
 /// Adds a regulation that does not have any details.
 fn add_regulation(model: &mut LogicalModel, source: &str, target: &str) {
     let regulation = Regulation::new(name(source), name(target));
     model.add_regulation(regulation).unwrap();
+}
+
+/// Checks level expressions that are not variables, for the formats with multi-valued variables.
+fn check_level_expressions<T>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    let write = |expression: LevelExpression| {
+        // Unlike the method, this does not simplify the condition.
+        let condition = Condition::Comparison {
+            expression,
+            operator: ComparisonOperator::Equal,
+            level: Level::ONE,
+        };
+        let a = super::function(&[(1, condition)], 0);
+        let model = super::model(&[("a", 1, Some(a)), ("x", 2, None)]);
+        convert(&model, &permissive())
+    };
+    // The variable `x` is used only as an argument.
+    let call = write(LevelExpression::call(
+        "m",
+        [name("x").into(), name("a").into()],
+    ));
+    let expected = "`a`: the format has no uninterpreted functions, such as `m` \
+                    [function-not-expressible]";
+    assert_eq!(reasons(call), [expected]);
+    assert!(write(super::at_least("x", 2).into()).is_ok());
 }
