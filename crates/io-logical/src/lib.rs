@@ -53,7 +53,7 @@
 //! Operations on models:
 //!
 //! - [`LogicalModel::validate`] finds problems, such as an update function that uses a missing
-//!   variable. Each one is a [`ValidationIssue`].
+//!   variable. Each one is a [`ValidationIssue`], which has the list of their codes.
 //! - [`LogicalModel::boolean_encoding`] replaces multi-valued variables by Boolean ones.
 //! - [`LogicalModel::make_terms_disjoint`] changes update functions so that at most one term holds
 //!   in each state.
