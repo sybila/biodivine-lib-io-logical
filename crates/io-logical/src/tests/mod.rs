@@ -6,6 +6,7 @@ mod conversion;
 mod disjoint_terms;
 mod encoded_regulations;
 mod model;
+mod model_format;
 mod random;
 mod unknown_functions;
 mod validation;
