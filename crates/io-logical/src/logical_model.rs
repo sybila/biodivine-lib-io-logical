@@ -1,14 +1,15 @@
 use crate::{
-    Annotations, Condition, LevelKind, ModelError, Regulation, UpdateFunction, Variable,
-    VariableName,
+    Annotations, Condition, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction,
+    Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
 /// A network of variables that regulate each other.
 ///
 /// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], a list
-/// of [`Regulation`]s, and [`Annotations`] of the model as a whole. Both lists keep the order in
-/// which their items were added.
+/// of [`Regulation`]s, and [`Annotations`] of the model as a whole. When update functions use
+/// uninterpreted functions, the model has a [`FunctionSymbol`] for each of them. All lists keep the
+/// order in which their items were added.
 ///
 /// # Example
 ///
@@ -40,6 +41,7 @@ use std::collections::{BTreeMap, HashSet};
 pub struct LogicalModel {
     pub(crate) variables: Vec<Variable>,
     pub(crate) regulations: Vec<Regulation>,
+    pub(crate) functions: Vec<FunctionSymbol>,
     annotations: Annotations,
 }
 
@@ -196,20 +198,97 @@ impl LogicalModel {
     ///
     /// The result is `false` when there is no such variable.
     pub fn is_input(&self, name: &VariableName) -> bool {
-        self.has_no_function(name) && self.regulations_of(name).next().is_none()
+        let has_no_function = |it: &Variable| it.update_function().is_none();
+        self.find_variable(name).is_some_and(has_no_function)
+            && self.regulations_of(name).next().is_none()
     }
 
-    /// Whether the variable is *partially specified*: it has no update function, but it has
-    /// regulations. The variable changes in a way that the model does not describe.
+    /// The uninterpreted functions, in the order in which they were added.
+    pub fn functions(&self) -> &[FunctionSymbol] {
+        &self.functions
+    }
+
+    /// The uninterpreted function with the given name.
+    pub fn find_function(&self, name: &str) -> Option<&FunctionSymbol> {
+        self.functions.iter().find(|it| it.name() == name)
+    }
+
+    /// Declares an uninterpreted function, which conditions can then use.
+    ///
+    /// This is also possible after the function is used. [`LogicalModel::validate`] reports the
+    /// functions that are used without a declaration, or with a different number of arguments.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{
+    ///     Condition, FunctionSymbol, LogicalModel, UpdateFunction, Variable, VariableName,
+    /// };
+    ///
+    /// let a = VariableName::new("a").expect("not empty");
+    /// let call = Condition::Call { function: "f".to_owned(), arguments: vec![] };
+    /// let mut variable = Variable::new(a.clone());
+    /// variable.set_update_function(Some(UpdateFunction::boolean(call))).expect("valid");
+    /// let mut model = LogicalModel::new();
+    /// model.add_variable(variable).expect("a new name");
+    ///
+    /// let issues = model.validate().expect("not cancelled");
+    /// assert_eq!(issues[0].code(), "unknown-function");
+    ///
+    /// let function = FunctionSymbol::new("f", 0).expect("not empty");
+    /// model.add_function(function).expect("a new name");
+    /// assert_eq!(model.validate(), Ok(vec![]));
+    /// assert!(model.is_partially_specified(&a));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::DuplicateFunction`] when there already is a function with this name.
+    pub fn add_function(&mut self, function: FunctionSymbol) -> Result<(), ModelError> {
+        if self.find_function(function.name()).is_some() {
+            let name = function.name().to_owned();
+            return Err(ModelError::DuplicateFunction { name });
+        }
+        self.functions.push(function);
+        Ok(())
+    }
+
+    /// Removes the declaration of an uninterpreted function, and returns it.
+    ///
+    /// The update functions are not changed. When they use the function, [`LogicalModel::validate`]
+    /// reports it.
+    pub fn remove_function(&mut self, name: &str) -> Option<FunctionSymbol> {
+        let index = self.functions.iter().position(|it| it.name() == name)?;
+        Some(self.functions.remove(index))
+    }
+
+    /// The name and the number of arguments of each call of an uninterpreted function.
+    pub(crate) fn find_calls(&self) -> Vec<(&str, usize)> {
+        let mut calls = Vec::new();
+        let functions = self.variables.iter().filter_map(Variable::update_function);
+        for term in functions.flat_map(UpdateFunction::terms) {
+            term.condition().find_calls(&mut calls);
+        }
+        calls
+    }
+
+    /// Whether the variable is *partially specified*: the model does not fully describe how the
+    /// variable changes. Either it has regulations but no update function, or its update function
+    /// uses an uninterpreted function.
     ///
     /// The result is `false` when there is no such variable.
     pub fn is_partially_specified(&self, name: &VariableName) -> bool {
-        self.has_no_function(name) && self.regulations_of(name).next().is_some()
-    }
-
-    fn has_no_function(&self, name: &VariableName) -> bool {
-        self.find_variable(name)
-            .is_some_and(|it| it.update_function().is_none())
+        let Some(variable) = self.find_variable(name) else {
+            return false;
+        };
+        match variable.update_function() {
+            None => self.regulations_of(name).next().is_some(),
+            Some(function) => {
+                let mut calls = Vec::new();
+                for term in function.terms() {
+                    term.condition().find_calls(&mut calls);
+                }
+                !calls.is_empty()
+            }
+        }
     }
 
     /// Gives every input an update function that keeps its level.
