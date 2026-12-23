@@ -34,9 +34,14 @@ impl Annotation {
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::InvalidText`] when an XML file cannot contain the text.
+    /// - [`ModelError::InvalidText`] when an XML file cannot contain the text;
+    /// - [`ModelError::Empty`] when the text is empty.
     pub fn with_link(mut self, link: impl Into<String>) -> Result<Self, ModelError> {
-        self.links.push(check_text(link)?);
+        let link = check_text(link)?;
+        if link.is_empty() {
+            return Err(ModelError::Empty("a link"));
+        }
+        self.links.push(link);
         Ok(self)
     }
 
@@ -82,8 +87,8 @@ impl Annotation {
         annotation
     }
 
-    /// Replaces the annotation of the element `parent`. Parts that are not links or comments stay
-    /// where they are. A new annotation is placed before the first element in `followers`.
+    /// Replaces the annotation of the element `parent`. Parts that are not links or comments are
+    /// kept after them. A new annotation is placed before the first element in `followers`.
     pub(crate) fn write(self, parent: &mut XmlElement, followers: &[&str]) {
         let mut element = XmlElement::new("annotation");
         let mut old_parts = Vec::new();
@@ -132,7 +137,8 @@ fn annotation_parts(parent: &XmlElement) -> impl Iterator<Item = &XmlElement> {
 }
 
 fn link_target(link: &XmlElement) -> Option<&str> {
-    link.attribute("xlink:href").or(link.attribute("href"))
+    let target = link.attribute("xlink:href").or(link.attribute("href"));
+    target.filter(|target| !target.is_empty())
 }
 
 /// Checks that an XML file can contain the text.

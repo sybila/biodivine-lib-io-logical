@@ -112,6 +112,27 @@ fn archives_have_limits_that_can_be_changed() {
 }
 
 #[test]
+fn unknown_elements_between_initial_states_are_kept() {
+    let bytes = with_initial_states(
+        r#"<initialStates><input name="on" value="A;1"/><custom value="A;1 X;1"/></initialStates>"#,
+    );
+    let parsed = GinsimModel::read_bytes(&bytes).expect("valid");
+    assert_eq!(parsed.warnings(), []);
+    let mut model = parsed.into_value();
+    let input = InitialState::new("off", [("A", vec![0])]).expect("valid");
+    model.set_initial_input_states([input]).expect("valid");
+    let names: Vec<_> = model
+        .initial_states
+        .child_elements()
+        .map(|e| e.name())
+        .collect();
+    assert_eq!(names, ["input", "custom"]);
+    model.remove_variable("A").expect("the variable exists");
+    let custom = model.unknown_elements().next().expect("the element exists");
+    assert_eq!(custom.attribute("value"), Some("A;1 X;1"));
+}
+
+#[test]
 fn initial_states_can_be_read_and_replaced() {
     let bytes = with_initial_states(
         r#"<initialStates>

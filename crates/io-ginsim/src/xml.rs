@@ -145,7 +145,7 @@ impl XmlElement {
     }
 
     /// Replaces all elements with the given name. The new ones are placed before the first element
-    /// whose name is in `followers`.
+    /// whose name is in `followers`, which can have `name` itself.
     pub(crate) fn replace_children(
         &mut self,
         name: &str,
@@ -155,15 +155,15 @@ impl XmlElement {
         let mut elements = Some(elements);
         for child in self.take_children() {
             if let XmlNode::Element(element) = &child {
-                if element.name == name {
-                    continue;
-                }
                 if followers.contains(&element.name.as_str()) {
                     elements
                         .take()
                         .into_iter()
                         .flatten()
                         .for_each(|e| self.push(e));
+                }
+                if element.name == name {
+                    continue;
                 }
             }
             self.push(child);

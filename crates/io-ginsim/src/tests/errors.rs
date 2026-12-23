@@ -90,6 +90,14 @@ fn invalid_values_are_warnings_and_are_kept() {
             "invalid-expression",
         ),
         (
+            "<node id=\"A\"><value val=\"1\"><exp str=\" \"/></value></node>",
+            "invalid-expression",
+        ),
+        (
+            "<annotation><linklist><link href=\"\"/></linklist></annotation>",
+            "invalid-link",
+        ),
+        (
             "<node id=\"A\"><annotation><linklist><link/></linklist></annotation></node>",
             "invalid-link",
         ),
@@ -129,7 +137,7 @@ fn invalid_values_are_warnings_and_are_kept() {
 #[test]
 fn values_that_are_ignored_have_their_defaults() {
     let text = document(
-        "<node id=\"A\" maxvalue=\"x\" basevalue=\"x\"><parameter/><value><exp/></value></node>\
+        "<node id=\"A\" maxvalue=\"x\" basevalue=\"x\"><parameter/><value><exp/><exp str=\"\"/></value></node>\
          <edge from=\"A\" to=\"A\" minvalue=\"x\" sign=\"x\" effects=\"x 2:dual\"/>",
     );
     let model: GinsimModel = text.parse().expect("only warnings");
