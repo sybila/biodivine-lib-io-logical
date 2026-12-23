@@ -97,8 +97,8 @@ fn levels_of_a_variable_are_consistent() {
         Err(too_high(LevelKind::Initial, 2, 1))
     );
     assert_eq!(
-        variable.set_max_level(Level::new(1001)),
-        Err(too_high(LevelKind::Maximum, 1001, 1000))
+        variable.set_max_level(Level::new(101)),
+        Err(too_high(LevelKind::Maximum, 101, 100))
     );
     variable.set_initial_level(None).unwrap();
     variable.set_max_level(Level::ZERO).unwrap();
