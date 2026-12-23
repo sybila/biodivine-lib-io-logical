@@ -1152,9 +1152,14 @@ mod tests {
             Err(DialectError::InvalidOperatorSymbol { .. })
         ));
         let letters = CharClass::ascii_letters();
-        let spec = IdentifierSpec::new(letters.clone(), letters.with_char('"'));
+        let spec = IdentifierSpec::new(letters.clone(), letters.clone().with_char('"'));
         let identifier = || Dialect::builder().with_identifier_spec(spec.clone());
         assert!(identifier().build().is_ok());
+        let spec = IdentifierSpec::new(CharClass::ascii_letters().with_char('"'), letters.clone());
+        let dialect = Dialect::builder().with_identifier_spec(spec).build();
+        let dialect = dialect.expect("valid");
+        let parsed = crate::parse_expression(&dialect, "\"a").expect("valid");
+        assert_eq!(dialect.print_expression(parsed.value()), "\"a");
         assert_eq!(
             identifier().with_quoted_identifiers().build(),
             Err(DialectError::InvalidIdentifierSpec)
