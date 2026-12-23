@@ -175,7 +175,7 @@ fn arguments_have_a_highest_level() {
 #[test]
 fn a_function_has_one_result_for_the_same_arguments() {
     let call = LevelExpression::call("m", [name("x").into(), name("a").into()]);
-    let function = UpdateFunction::from_expression(call, Level::new(2));
+    let function = UpdateFunction::from_expression(call, Level::new(2)).unwrap();
     let model = model(&[("a", 1, None), ("x", 2, Some(function))]);
     assert_eq!(problems(&model), [""; 0]);
 }

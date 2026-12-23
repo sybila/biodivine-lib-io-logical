@@ -81,7 +81,8 @@ impl LogicalModel {
             let call = LevelExpression::call(&name, arguments);
             let symbol = FunctionSymbol::new(name, levels, variable.max_level());
             let function = UpdateFunction::from_expression(call, variable.max_level());
-            changes.push((index, symbol.expect("the levels are valid"), function));
+            let valid = "the level of the variable is valid";
+            changes.push((index, symbol.expect(valid), function.expect(valid)));
         }
         for (index, symbol, function) in changes {
             self.functions.push(symbol);
