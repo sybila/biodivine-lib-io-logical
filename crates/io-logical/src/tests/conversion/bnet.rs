@@ -119,20 +119,17 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
     add_descriptions(&mut model);
     add_regulation(&mut model, "x", "y");
     let written = from_logical(&model, &permissive()).unwrap();
-    let expected = "targets, factors\nx_b1, x_b1\nx_b2, x_b2\ny, x_b2\n";
+    let expected = "targets, factors\nx_b1, x_b1\nx_b2, x_b1 & x_b2\ny, x_b1 & x_b2\n";
     assert_eq!(written.value().to_string(), expected);
     assert_eq!(
         report(Ok(written)),
         [
             "`x`: the variable has levels up to 2, but the format is Boolean; one Boolean \
-             variable for each level replaces it [boolean-encoding]",
+             variable for each level replaces it, with update functions that keep the level of the \
+             input [boolean-encoding]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "1 annotation is not included [annotations-dropped]",
-            "`x_b1`: the format has no inputs, so its update function keeps its level \
-             [input-as-identity]",
-            "`x_b2`: the format has no inputs, so its update function keeps its level \
-             [input-as-identity]",
             "2 initial levels are not included [initial-levels-dropped]",
             "3 annotations are not included [annotations-dropped]",
         ]

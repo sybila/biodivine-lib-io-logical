@@ -76,6 +76,12 @@ fn check_common_errors<T>(
         ]
     );
     assert!(convert(&high, &permissive()).is_ok());
+    let mut regulated = super::model(&[("x", 2, None), ("a", 1, None)]);
+    add_regulation(&mut regulated, "x", "a");
+    let error = convert(&regulated, &permissive())
+        .err()
+        .expect("no function");
+    assert_eq!(error.reasons()[0].code(), "missing-update-function");
 
     let names = super::model(&[("a b", 1, None)]);
     let expected = "`a b`: the format does not allow this name [invalid-name]";
