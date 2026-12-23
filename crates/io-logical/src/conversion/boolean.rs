@@ -30,8 +30,24 @@ pub(crate) fn prepare(
         if options.dynamics() == Dynamics::Preserve {
             log.error("multi-valued-variable", Some(variable.name()), message);
         } else {
-            let message = format!("{message}; one Boolean variable for each level replaces it");
+            let input = match model.is_input(variable.name()) {
+                true => ", with update functions that keep the level of the input",
+                false => "",
+            };
+            let message =
+                format!("{message}; one Boolean variable for each level replaces it{input}");
             log.report("boolean-encoding", Some(variable.name()), message);
+        }
+    }
+    if !is_boolean {
+        // The encoded model has no regulations, so these variables would become inputs.
+        let regulated: HashSet<_> = model.regulations().iter().map(|it| it.target()).collect();
+        let is_missing =
+            |it: &&crate::Variable| it.update_function().is_none() && regulated.contains(it.name());
+        for variable in model.variables().iter().filter(is_missing) {
+            let message = "the variable is regulated, but it has no update function, which is not \
+                           possible in a model with Boolean variables for each level";
+            log.error("missing-update-function", Some(variable.name()), message);
         }
     }
     log.check()?;
