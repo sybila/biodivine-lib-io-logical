@@ -32,8 +32,9 @@ impl Writer<'_> {
             return Ok((BmaUpdateFunction::mk_variable(id), signs));
         }
         let function = function.map_conditions(|condition| {
-            condition.map_comparisons(&|variable, operator, level| {
-                self.simplify(variable, operator, level)
+            let condition = condition.simplify_levels();
+            condition.map_comparisons(&|expression, operator, level| {
+                self.simplify(expression.expect_variable(), operator, level)
             })
         });
         let conditions = function.terms().iter().map(|it| it.condition());
@@ -92,12 +93,11 @@ impl Writer<'_> {
             Condition::True => constant(1),
             Condition::False => constant(0),
             Condition::Comparison {
-                variable, level, ..
-            } => self.write_at_least(variable, *level, target),
+                expression, level, ..
+            } => self.write_at_least(expression.expect_variable(), *level, target),
             Condition::And(parts) => aggregate(AggregateFn::Min, self.write_all(parts, target), 1),
             Condition::Or(parts) => aggregate(AggregateFn::Max, self.write_all(parts, target), 0),
             Condition::Not(inner) => minus(&constant(1), &self.write_condition(inner, target)),
-            Condition::Call { .. } => unreachable!("functions with calls are not written"),
         }
     }
 
@@ -171,7 +171,8 @@ fn aggregate(
 /// Finds the effects of variables from the comparisons, which all have the form "at least". `sign`
 /// is the effect of the whole condition.
 fn find_signs(condition: &Condition, sign: Sign, signs: &mut Signs) {
-    if let Condition::Comparison { variable, .. } = condition {
+    if let Condition::Comparison { expression, .. } = condition {
+        let variable = expression.expect_variable();
         let merged = signs
             .get(variable)
             .map_or(sign, |it| merge_signs(*it, sign));

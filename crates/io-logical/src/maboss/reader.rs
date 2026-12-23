@@ -1,5 +1,5 @@
 use crate::conversion::boolean::{Expansion, TooLarge, no_span};
-use crate::{Condition, Level, VariableName};
+use crate::{Condition, Level, LevelExpression, VariableName};
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_maboss::evaluate;
 use std::cell::{Cell, RefCell};
@@ -58,11 +58,11 @@ impl Reader {
         }
         // Each part is used for one value of the variable, so it does not need to test this value.
         let replace = |condition: &Condition, value: &Condition| {
-            condition.map_comparisons(&|name, operator, level| {
-                if name == variable {
+            condition.map_comparisons(&|expression, operator, level| {
+                if matches!(expression, LevelExpression::Variable(name) if name == variable) {
                     value.clone()
                 } else {
-                    Condition::comparison(name.clone(), operator, level)
+                    Condition::comparison(expression.clone(), operator, level)
                 }
             })
         };

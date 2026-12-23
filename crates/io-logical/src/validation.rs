@@ -1,5 +1,7 @@
 use crate::search::{Satisfiability, Search, State};
-use crate::{Level, LogicalModel, Variable, VariableName};
+use crate::{
+    FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable, VariableName,
+};
 use biodivine_lib_io_core::Severity;
 use cancel_this::{Cancellable, is_cancelled};
 use std::collections::{HashMap, HashSet};
@@ -15,10 +17,11 @@ use std::collections::{HashMap, HashSet};
 /// | `unknown-variable` | error | an update function or a regulation uses a variable that does not exist |
 /// | `unknown-function` | error | an update function uses an uninterpreted function that is not declared |
 /// | `wrong-argument-count` | error | an uninterpreted function has another number of arguments than its declaration |
+/// | `argument-level-too-high` | error | the level of an argument can be higher than the declaration of the function allows |
 /// | `threshold-too-high` | error | the source of a regulation does not have the level of the threshold |
 /// | `conflicting-terms` | warning | two terms with different levels hold in the same state |
 /// | `unreachable-term` | warning | a term is never used |
-/// | `not-decidable` | warning | whether a term is conflicting or unreachable depends on an uninterpreted function |
+/// | `not-decidable` | warning | whether two terms with different levels hold in the same state depends on an uninterpreted function |
 /// | `analysis-too-large` | warning | whether a term is conflicting or unreachable is too difficult to decide |
 ///
 /// Terms are identified by their position in [`UpdateFunction::terms`], starting at zero. The
@@ -66,6 +69,24 @@ pub enum ValidationIssue {
         expected: usize,
         /// The number of arguments in the update function.
         found: usize,
+    },
+    /// The level of an argument can be higher than the declaration of the function allows.
+    #[error(
+        "the update function of `{variable}` uses the function `{function}` with a level up to {found} \
+         as argument {}, but the declaration allows only {maximum}",
+        .argument + 1
+    )]
+    ArgumentLevelTooHigh {
+        /// The variable with the update function.
+        variable: VariableName,
+        /// The name of the uninterpreted function.
+        function: String,
+        /// The position of the argument.
+        argument: usize,
+        /// The highest level that the argument can have.
+        found: Level,
+        /// The highest level in the declaration.
+        maximum: Level,
     },
     /// The source or the target of a regulation does not exist.
     #[error(
@@ -151,6 +172,7 @@ impl ValidationIssue {
             | ValidationIssue::UnknownVariableInRegulation { .. } => "unknown-variable",
             ValidationIssue::UnknownFunction { .. } => "unknown-function",
             ValidationIssue::WrongArgumentCount { .. } => "wrong-argument-count",
+            ValidationIssue::ArgumentLevelTooHigh { .. } => "argument-level-too-high",
             ValidationIssue::ThresholdTooHigh { .. } => "threshold-too-high",
             ValidationIssue::ConflictingTerms { .. } => "conflicting-terms",
             ValidationIssue::UnreachableTerm { .. } => "unreachable-term",
@@ -168,6 +190,7 @@ impl ValidationIssue {
             | ValidationIssue::UnknownVariableInRegulation { .. }
             | ValidationIssue::UnknownFunction { .. }
             | ValidationIssue::WrongArgumentCount { .. }
+            | ValidationIssue::ArgumentLevelTooHigh { .. }
             | ValidationIssue::ThresholdTooHigh { .. } => Severity::Error,
             ValidationIssue::ConflictingTerms { .. }
             | ValidationIssue::UnreachableTerm { .. }
@@ -183,6 +206,7 @@ impl ValidationIssue {
             | ValidationIssue::UnknownVariableInFunction { variable, .. }
             | ValidationIssue::UnknownFunction { variable, .. }
             | ValidationIssue::WrongArgumentCount { variable, .. }
+            | ValidationIssue::ArgumentLevelTooHigh { variable, .. }
             | ValidationIssue::ConflictingTerms { variable, .. }
             | ValidationIssue::UnreachableTerm { variable, .. }
             | ValidationIssue::NotDecidable { variable, .. }
@@ -263,7 +287,8 @@ impl LogicalModel {
             max_levels.insert(variable.name(), variable.max_level());
         }
         let functions = self.functions().iter();
-        let arities: HashMap<&str, usize> = functions.map(|it| (it.name(), it.arity())).collect();
+        let functions: HashMap<&str, &FunctionSymbol> =
+            functions.map(|it| (it.name(), it)).collect();
         let mut issues = Vec::new();
         let mut seen = HashSet::new();
         for variable in self.variables() {
@@ -271,24 +296,19 @@ impl LogicalModel {
                 let variable = variable.name().clone();
                 issues.push(ValidationIssue::DuplicateVariable { variable });
             }
-            let mut used = Vec::new();
-            for term in variable
-                .update_function()
-                .into_iter()
-                .flat_map(|it| it.terms())
-            {
-                term.condition().find_variables(&mut used);
-            }
             let mut unknown = HashSet::new();
-            for name in used {
-                if !max_levels.contains_key(name) && unknown.insert(name) {
+            visit_expressions(variable, &mut |expression| {
+                if let LevelExpression::Variable(name) = expression
+                    && !max_levels.contains_key(name)
+                    && unknown.insert(name)
+                {
                     issues.push(ValidationIssue::UnknownVariableInFunction {
                         variable: variable.name().clone(),
                         unknown: name.clone(),
                     });
                 }
-            }
-            validate_calls(variable, &arities, &mut issues);
+            });
+            validate_calls(variable, &max_levels, &functions, &mut issues);
         }
         for regulation in self.regulations() {
             let source_name = regulation.source().clone();
@@ -315,39 +335,74 @@ impl LogicalModel {
     }
 }
 
-/// Finds calls of uninterpreted functions that do not agree with the declarations. `arities` has the
-/// number of arguments of each declared function.
+/// Calls `visit` for all level expressions in the update function, including the arguments of
+/// uninterpreted functions.
+fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a LevelExpression)) {
+    let terms = variable.update_function().map(UpdateFunction::terms);
+    for term in terms.into_iter().flatten() {
+        term.condition().visit(visit);
+    }
+}
+
+/// Finds calls of uninterpreted functions that do not agree with the declarations. Each problem is
+/// reported once for each variable.
 fn validate_calls(
     variable: &Variable,
-    arities: &HashMap<&str, usize>,
+    max_levels: &HashMap<&VariableName, Level>,
+    functions: &HashMap<&str, &FunctionSymbol>,
     issues: &mut Vec<ValidationIssue>,
 ) {
-    let mut calls = Vec::new();
-    for term in variable
-        .update_function()
-        .into_iter()
-        .flat_map(|it| it.terms())
-    {
-        term.condition().find_calls(&mut calls);
-    }
+    // The highest level of an expression, or `None` when it uses something that does not exist.
+    let max_level = |expression: &LevelExpression| match expression {
+        LevelExpression::Variable(name) => max_levels.get(name).copied(),
+        LevelExpression::Call { function, .. } => {
+            functions.get(function.as_str()).map(|it| it.max_level())
+        }
+        LevelExpression::Condition(_) => Some(Level::ONE),
+    };
     let mut reported = HashSet::new();
-    for (name, found) in calls {
-        let (variable, function) = (variable.name().clone(), name.to_owned());
-        match arities.get(name) {
-            None if reported.insert((name, None)) => {
-                issues.push(ValidationIssue::UnknownFunction { variable, function });
-            }
-            Some(&expected) if expected != found && reported.insert((name, Some(found))) => {
-                issues.push(ValidationIssue::WrongArgumentCount {
-                    variable,
-                    function,
-                    expected,
+    let mut report = |issue: ValidationIssue| {
+        if reported.insert(issue.clone()) {
+            issues.push(issue);
+        }
+    };
+    visit_expressions(variable, &mut |expression| {
+        let LevelExpression::Call {
+            function,
+            arguments,
+        } = expression
+        else {
+            return;
+        };
+        let (variable, function) = (variable.name().clone(), function.clone());
+        let Some(symbol) = functions.get(function.as_str()) else {
+            report(ValidationIssue::UnknownFunction { variable, function });
+            return;
+        };
+        if arguments.len() != symbol.arity() {
+            report(ValidationIssue::WrongArgumentCount {
+                variable,
+                function,
+                expected: symbol.arity(),
+                found: arguments.len(),
+            });
+            return;
+        }
+        let maximums = symbol.argument_levels().iter();
+        for (argument, (expression, maximum)) in arguments.iter().zip(maximums).enumerate() {
+            if let Some(found) = max_level(expression)
+                && found > *maximum
+            {
+                report(ValidationIssue::ArgumentLevelTooHigh {
+                    variable: variable.clone(),
+                    function: function.clone(),
+                    argument,
                     found,
+                    maximum: *maximum,
                 });
             }
-            _ => {}
         }
-    }
+    });
 }
 
 /// Finds terms that are in conflict with an earlier one, and terms that are never used.
@@ -377,7 +432,8 @@ fn validate_terms(
                     term: index,
                 });
             }
-            Satisfiability::NotDecidable => not_decidable = true,
+            // The term is used for some of the possible functions, which is not a problem.
+            Satisfiability::NotDecidable => {}
             Satisfiability::TooLarge => too_large = true,
         }
 
@@ -400,9 +456,7 @@ fn validate_terms(
             }
         }
 
-        // The only term of a function that depends on an uninterpreted function is common, and
-        // there is nothing to compare it with.
-        if not_decidable && terms.len() > 1 {
+        if not_decidable {
             issues.push(ValidationIssue::NotDecidable {
                 variable: name(),
                 term: index,

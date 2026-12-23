@@ -94,7 +94,7 @@
 
 mod reader;
 
-use crate::conversion::boolean::{self, Syntax, TooLarge, no_span};
+use crate::conversion::boolean::{self, Syntax, TooLarge, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -389,7 +389,9 @@ pub fn from_logical(
     options: &ConversionOptions,
 ) -> Result<Conversion<(BndModel, RunConfigModel)>, ConversionError> {
     let mut log = Log::default();
-    let mut model = boolean::prepare(model, options, is_valid_name, &mut log)?;
+    let regulations = model.regulations();
+    let unknown = UnknownFunctions::Forbid;
+    let mut model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
     // A variable with a single level is not an input here, because MaBoSS could activate it.
     let without_function = model.variables().iter().filter(|it| {
         let is_boolean = it.max_level() == Level::ONE;
@@ -399,7 +401,7 @@ pub fn from_logical(
         without_function.map(|it| it.name().clone()).collect();
     model.turn_inputs_into_identities();
     boolean::check_functions(&model, &mut log);
-    boolean::drop_regulations(model.regulations(), &mut log);
+    boolean::drop_regulations(regulations, &mut log);
     log.dropped_descriptions(&model);
 
     let mut network = BndModel::new();

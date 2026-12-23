@@ -1,8 +1,8 @@
-use crate::{Level, VariableName};
+use crate::{Level, LevelExpression, VariableName};
 use std::fmt::{self, Display};
 use std::ops::Not;
 
-/// How the level of a variable is compared with a fixed level.
+/// How the value of a [`LevelExpression`] is compared with a fixed level.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{ComparisonOperator, Level};
@@ -59,6 +59,9 @@ impl Display for ComparisonOperator {
 /// of the depth. Conditions that are created from files are never too deep, because the parsers
 /// limit the depth of expressions.
 ///
+/// Only the comparisons use levels: each compares a [`LevelExpression`], which is usually a variable,
+/// with a fixed level.
+///
 /// ```
 /// use biodivine_lib_io_logical::{ComparisonOperator, Condition, Level, VariableName};
 ///
@@ -78,10 +81,10 @@ pub enum Condition {
     True,
     /// Always false.
     False,
-    /// A comparison of the level of a variable with a fixed level.
+    /// A comparison of a level with a fixed one.
     Comparison {
-        /// The variable whose level is compared.
-        variable: VariableName,
+        /// The variable or function whose level is compared.
+        expression: LevelExpression,
         /// The kind of the comparison.
         operator: ComparisonOperator,
         /// The fixed level.
@@ -93,39 +96,67 @@ pub enum Condition {
     Or(Vec<Condition>),
     /// True when the inner condition is false.
     Not(Box<Condition>),
-    /// The value of an *uninterpreted* function: the model says which arguments it can depend on,
-    /// but not how. The function is declared by a [`FunctionSymbol`](crate::FunctionSymbol).
-    Call {
-        /// The name of the function.
-        function: String,
-        /// The arguments of the function, as many as its declaration says.
-        arguments: Vec<Condition>,
-    },
 }
 
 impl Condition {
-    /// Compares the level of a variable with a fixed level.
-    pub fn comparison(variable: VariableName, operator: ComparisonOperator, level: Level) -> Self {
-        Condition::Comparison {
-            variable,
-            operator,
-            level,
+    /// Compares the level of a variable, or the value of another expression, with a fixed level.
+    ///
+    /// When the expression is a [`LevelExpression::Condition`], the result is this condition, its
+    /// negation, or a constant.
+    pub fn comparison(
+        expression: impl Into<LevelExpression>,
+        operator: ComparisonOperator,
+        level: Level,
+    ) -> Self {
+        match expression.into() {
+            LevelExpression::Condition(condition) => {
+                let results = [Level::ZERO, Level::ONE].map(|it| operator.holds(it, level));
+                match results {
+                    [false, false] => Condition::False,
+                    [false, true] => *condition,
+                    [true, false] => !*condition,
+                    [true, true] => Condition::True,
+                }
+            }
+            expression => Condition::Comparison {
+                expression,
+                operator,
+                level,
+            },
         }
     }
 
-    /// Adds the name and the number of arguments of each call to the list, including the calls in
-    /// arguments of other ones.
-    pub(crate) fn find_calls<'a>(&'a self, calls: &mut Vec<(&'a str, usize)>) {
-        if let Condition::Call {
-            function,
-            arguments,
-        } = self
-        {
-            calls.push((function, arguments.len()));
+    /// Calls `visit` for all level expressions in this condition, including the arguments of
+    /// functions.
+    pub(crate) fn visit<'a>(&'a self, visit: &mut dyn FnMut(&'a LevelExpression)) {
+        if let Condition::Comparison { expression, .. } = self {
+            expression.visit(visit);
         }
         for child in self.children() {
-            child.find_calls(calls);
+            child.visit(visit);
         }
+    }
+
+    /// The same condition without comparisons of other conditions, such as `(x > 0) = 1`. Then, only
+    /// variables and calls of uninterpreted functions are compared.
+    pub(crate) fn simplify_levels(&self) -> Condition {
+        self.map_comparisons(&|expression, operator, level| match expression {
+            LevelExpression::Condition(condition) => {
+                Condition::comparison(condition.simplify_levels(), operator, level)
+            }
+            other => Condition::comparison(other.clone(), operator, level),
+        })
+    }
+
+    /// The name of an uninterpreted function that is used in the condition.
+    pub(crate) fn find_call(&self) -> Option<&str> {
+        let mut result = None;
+        self.visit(&mut |expression| {
+            if let LevelExpression::Call { function, .. } = expression {
+                result.get_or_insert(function.as_str());
+            }
+        });
+        result
     }
 
     /// The condition that `variable` has at least the given level.
@@ -176,36 +207,38 @@ impl Condition {
         }
     }
 
-    /// The direct parts of this condition: the parts of "and", "or" and "not", and the arguments
-    /// of a call.
+    /// The conditions that this one directly consists of: the parts of "and", "or" and "not". A
+    /// comparison has none, even if it uses a function with conditions as arguments.
     pub fn children(&self) -> &[Condition] {
         match self {
             Condition::True | Condition::False | Condition::Comparison { .. } => &[],
             Condition::And(parts) | Condition::Or(parts) => parts,
             Condition::Not(inner) => std::slice::from_ref(inner),
-            Condition::Call { arguments, .. } => arguments,
         }
     }
 
-    /// The number of conditions in this one, including itself.
+    /// The number of conditions and level expressions in this one, including itself.
     pub(crate) fn size(&self) -> usize {
-        1 + self.children().iter().map(Condition::size).sum::<usize>()
+        let own = match self {
+            Condition::Comparison { expression, .. } => expression.size(),
+            _ => 0,
+        };
+        1 + own + self.children().iter().map(Condition::size).sum::<usize>()
     }
 
-    /// Finds the variables that are compared, in the order of the condition. They can repeat.
+    /// Finds the variables that are used, in the order of the condition. They can repeat.
     pub(crate) fn find_variables<'a>(&'a self, variables: &mut Vec<&'a VariableName>) {
-        if let Condition::Comparison { variable, .. } = self {
-            variables.push(variable);
-        }
-        for child in self.children() {
-            child.find_variables(variables);
-        }
+        self.visit(&mut |expression| {
+            if let LevelExpression::Variable(name) = expression {
+                variables.push(name);
+            }
+        });
     }
 
     /// Replaces every comparison with the result of `replace`.
     pub(crate) fn map_comparisons(
         &self,
-        replace: &impl Fn(&VariableName, ComparisonOperator, Level) -> Condition,
+        replace: &impl Fn(&LevelExpression, ComparisonOperator, Level) -> Condition,
     ) -> Condition {
         let map_all = |parts: &[Condition]| -> Vec<Condition> {
             let mapped = parts.iter().map(|part| part.map_comparisons(replace));
@@ -215,21 +248,24 @@ impl Condition {
             Condition::True => Condition::True,
             Condition::False => Condition::False,
             Condition::Comparison {
-                variable,
+                expression,
                 operator,
                 level,
-            } => replace(variable, *operator, *level),
+            } => replace(expression, *operator, *level),
             Condition::And(parts) => Condition::and(map_all(parts)),
             Condition::Or(parts) => Condition::or(map_all(parts)),
             Condition::Not(inner) => !inner.map_comparisons(replace),
-            Condition::Call {
-                function,
-                arguments,
-            } => Condition::Call {
-                function: function.clone(),
-                arguments: map_all(arguments),
-            },
         }
+    }
+
+    /// Changes the names of all variables.
+    pub(crate) fn rename_variables(
+        &self,
+        rename: &impl Fn(&VariableName) -> VariableName,
+    ) -> Condition {
+        self.map_comparisons(&|expression, operator, level| {
+            Condition::comparison(expression.rename_variables(rename), operator, level)
+        })
     }
 }
 

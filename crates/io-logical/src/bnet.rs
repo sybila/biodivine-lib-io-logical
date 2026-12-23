@@ -60,7 +60,7 @@
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
-use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, no_span};
+use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -243,9 +243,11 @@ pub fn from_logical(
 ) -> Result<Conversion<BnetModel>, ConversionError> {
     let mut log = Log::default();
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
-    let mut model = boolean::prepare(model, options, is_valid, &mut log)?;
+    let regulations = model.regulations();
+    let unknown = UnknownFunctions::Forbid;
+    let mut model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::require_functions(&mut model, &mut log);
-    boolean::drop_regulations(model.regulations(), &mut log);
+    boolean::drop_regulations(regulations, &mut log);
     log.dropped_initial_levels(&model);
     log.dropped_descriptions(&model);
 

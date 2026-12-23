@@ -126,10 +126,20 @@ format crate and conversion.
 - Its update function is missing (the variable is an input if it has no regulators, and partially
   specified otherwise), or it is an ordered list of `(level, condition)` terms and a default level.
   The first term that holds wins.
-- Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
-  uninterpreted functions, which only the `.aeon` format has. The model declares each of these
-  functions with its number of arguments. The format has no declarations, but with them, a wrong
-  name or a missing argument is an error instead of a second unknown function.
+- There are two kinds of expressions. A *level expression* has a level: it is a variable, a call of an
+  uninterpreted function, or a condition (with the level 1 or 0). A *condition* is true or false: it
+  is a comparison of a level expression with a constant, or a combination of conditions by "and",
+  "or" and "not". There is no arithmetic: only the functions of BMA models use it, and
+  they can be converted to conditions.
+- An uninterpreted function has a declaration (`FunctionSymbol`) with the highest level of each
+  argument and of the result. Of the supported formats, only `.aeon` has such functions, and there
+  everything is Boolean. More levels are necessary to describe the unknown function of a
+  multi-valued variable. The `.aeon` format has no declarations, but with them, a wrong name or a
+  missing argument is an error instead of a second unknown function.
+- A regulated variable without an update function has an unknown function of its regulators.
+  `turn_unknown_functions_into_symbols` says this explicitly with a new uninterpreted function. This
+  is a separate operation, because a missing function and a named one are different things in the
+  files, and most conversions should report the first one as it is.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
   unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
@@ -198,6 +208,17 @@ the neighboring bits, `(t_k & x_b(k-1)) | x_b(k+1)`, can have additional synchro
 The price is that a bit depends on all lower bits of the same variable. An input with more than two
 levels gets functions that keep its level, because its bits could otherwise stay in a state that does
 not represent one.
+
+Uninterpreted functions are encoded in the same way as variables: one Boolean function for each level
+of the result, and one Boolean argument for each level of an argument. The arguments are conditions
+such as `x >= 2`, not the variables themselves, so a function only gets arguments that represent a
+level. A missing function of a regulated variable is turned into an uninterpreted one first. Without
+this, nothing would say that the bits of the variable belong together.
+
+The regulations are encoded as well. Signs are kept, because the level increases with each bit, and
+each `t_k` increases with the level that the function selects. A multi-valued function that depends
+on a regulator does not have to do so in each of its bits, so most essential regulations become
+unrestricted. An inessential one stays inessential.
 
 The size of the result can grow with the cube of `m`, which is one reason for the limit of 100
 levels in section 8. A conversion to a Boolean format does this only when an option asks for it.
