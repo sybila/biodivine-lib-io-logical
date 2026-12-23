@@ -121,7 +121,8 @@ format crate and conversion.
 
 - A variable has an identifier, an optional display name, levels `0..=max_level`, an optional
   initial level, and annotations (qualifier and resource pairs, and notes). The maximum level is
-  limited to 1,000, because functions such as the identity have one term per level.
+  limited to 100, because functions such as the identity have one term per level, and their Boolean
+  encoding grows with the cube of the level. Published models use much lower levels.
 - Its update function is missing (the variable is an input if it has no regulators, and partially
   specified otherwise), or it is an ordered list of `(level, condition)` terms and a default level.
   The first term that holds wins.
@@ -181,8 +182,9 @@ for every format at once. Variable `x` with maximum level `m` becomes Boolean va
 through `x_bm`, and the value of a state is its highest active bit. Hence `x >= k` becomes
 `x_bk | ... | x_bm`. With `t_k` the condition under which the function selects a level of at least
 `k`, bit `k` updates to `(t_k & x_b(k-1)) | x_b(k+1)`, leaving out the bits that do not exist.
-This moves the level one step at a time, which the documentation states. The size of the result
-can grow with the cube of `m`, so the highest accepted level is 100. A conversion to a Boolean
+This moves the level one step at a time, which the documentation states. This is the encoding of Van
+Ham, extended to the states that do not represent a level. The size of the result can grow with the
+cube of `m`, which is one reason for the limit of 100 levels in section 8. A conversion to a Boolean
 format does this only when an option asks for it.
 
 ## 11. Technical choices
