@@ -107,7 +107,7 @@ use biodivine_lib_io_maboss::{
     RunConfigElement, RunConfigModel, evaluate,
 };
 use reader::Reader;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 const LOGIC: &str = "logic";
 const RATE_UP: &str = "rate_up";
