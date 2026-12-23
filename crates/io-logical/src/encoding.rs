@@ -115,7 +115,7 @@ fn encode_comparison(bits: &Bits, operator: ComparisonOperator, level: Level) ->
     // The level is at least `k` when one of the variables for `k` and the higher levels is active.
     let at_least = |level: u32| match level {
         0 => Condition::True,
-        level => Condition::or((level..).map_while(|level| bit(bits, level))),
+        level => Condition::or((level..=u32::MAX).map_while(|level| bit(bits, level))),
     };
     let level = level.value();
     let next = level.saturating_add(1);
