@@ -185,13 +185,23 @@ Each format has its own conventions where the intermediate model needs one:
 
 Turning a multi-valued model into a Boolean one is a feature of the intermediate model, so it works
 for every format at once. Variable `x` with maximum level `m` becomes Boolean variables `x_b1`
-through `x_bm`, and the value of a state is its highest active bit. Hence `x >= k` becomes
-`x_bk | ... | x_bm`. With `t_k` the condition under which the function selects a level of at least
-`k`, bit `k` updates to `(t_k & x_b(k-1)) | x_b(k+1)`, leaving out the bits that do not exist.
-This moves the level one step at a time, which the documentation states. This is the encoding of Van
-Ham, extended to the states that do not represent a level. The size of the result can grow with the
-cube of `m`, which is one reason for the limit of 100 levels in section 8. A conversion to a Boolean
-format does this only when an option asks for it.
+through `x_bm`, and the value of a state is the number of active bits before the first one that is
+not active. Hence `x >= k` becomes `x_b1 & ... & x_bk`. With `t_k` the condition under which the
+function selects a level of at least `k`, bit `k` updates to
+`x_b1 & ... & x_b(k-1) & (t_k | (x_bk & x_b(k+1)))`, leaving out the bits that do not exist. This
+moves the level one step at a time, which the documentation states.
+
+This is the encoding of Van Ham, which other tools also use. It does not define the update of states
+that do not represent a level, such as `x_b1 = 0, x_b2 = 1`. The functions above are the ones of
+bioLQM, so converted models have the same dynamics in both tools. All attractors consist of states
+that represent a level, for synchronous and asynchronous updates. A simpler function that only uses
+the neighboring bits, `(t_k & x_b(k-1)) | x_b(k+1)`, can have additional synchronous cycles.
+The price is that a bit depends on all lower bits of the same variable. An input with more than two
+levels gets functions that keep its level, because its bits could otherwise stay in a state that does
+not represent one.
+
+The size of the result can grow with the cube of `m`, which is one reason for the limit of 100
+levels in section 8. A conversion to a Boolean format does this only when an option asks for it.
 
 ## 11. Technical choices
 
