@@ -24,7 +24,7 @@ fn a_model_is_the_same_after_writing_and_reading() {
         let original = Random::new(seed).model_without_calls();
         let written = from_logical(&original, &permissive()).unwrap().into_value();
         let mut expected = original.boolean_encoding();
-        expected.turn_inputs_into_identities();
+        expected.turn_unknown_constants_into_inputs();
         let converted = to_logical(&written.to_string().parse().unwrap()).unwrap();
         assert_same_behavior(&expected, converted.value());
     }
@@ -100,10 +100,10 @@ fn reports_describe_what_is_different() {
         [
             "`a b`: the new name is `a_b_2` [renamed]",
             "`0`: the new name is `_0` [renamed]",
-            "`a_b_2`: the format has no inputs, so its update function keeps its level \
-             [input-as-identity]",
-            "`_0`: the format has no inputs, so its update function keeps its level \
-             [input-as-identity]",
+            "`a_b_2`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
+            "`_0`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
@@ -125,8 +125,9 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
         report(Ok(written)),
         [
             "`x`: the variable has levels up to 2, but the format is Boolean; one Boolean \
-             variable for each level replaces it, with update functions that keep the level of the \
-             input [boolean-encoding]",
+             variable for each level replaces it [boolean-encoding]",
+            "`x`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "1 display name is not included [display-names-dropped]",
             "1 annotation is not included [annotations-dropped]",
             "1 regulation is not included [regulations-dropped]",

@@ -143,6 +143,8 @@ fn everything_is_kept() {
     *model.annotations_mut() = annotations.clone();
     let variable = &mut model.variables[0];
     *variable.annotations_mut() = annotations;
+    let identity = variable.identity();
+    variable.set_update_function(Some(identity)).unwrap();
     variable.set_display_name(Some("Gene\n\t\"A\" &amp;".to_owned()));
     variable.set_initial_level(Some(Level::new(2))).unwrap();
     let mut add = |source, target, sign, threshold| {
@@ -496,6 +498,8 @@ fn reports_describe_what_is_not_written() {
     model
         .add_regulation(regulation.with_essentiality(Essentiality::Essential))
         .unwrap();
+    let c = &mut model.variables[2];
+    c.set_update_function(Some(c.identity())).unwrap();
     let annotations = model.variables[1].annotations_mut();
     annotations.links.push(Annotation::new("related to", "x"));
     annotations.notes.push("Bell \u{7}".to_owned());
@@ -513,6 +517,8 @@ fn reports_describe_what_is_not_written() {
         report(Ok(written)),
         [
             "`b-1`: the new name is `b_1` [renamed]",
+            "`b_1`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "`a`: conditions are changed so that only one term holds in each state \
              [terms-changed]",
             "`a`: the update function uses `b_1` without a regulation [regulations-added]",
@@ -634,7 +640,8 @@ fn many_elements_are_converted() {
         .map(|it| (it.as_str(), 1, function()))
         .collect();
     let mut model = model(&variables);
-    for name in &names {
+    // The variable `x0` is an input.
+    for name in &names[1..] {
         add_regulation(&mut model, "x0", name);
     }
     assert_eq!(convert(&model), model);
