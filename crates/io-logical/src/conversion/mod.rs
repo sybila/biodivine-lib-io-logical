@@ -2,6 +2,7 @@
 //! and the internal helpers.
 
 pub(crate) mod boolean;
+pub(crate) mod levels;
 pub(crate) mod log;
 pub(crate) mod names;
 mod options;

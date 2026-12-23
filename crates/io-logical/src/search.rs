@@ -2,6 +2,7 @@
 
 use crate::{Condition, Level, LogicalModel, VariableName};
 use cancel_this::{Cancellable, is_cancelled};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 /// The search stops after it evaluates this many conditions, where each part of a condition also
@@ -43,6 +44,8 @@ enum Value<'a> {
 pub(crate) struct Search<'a> {
     max_levels: HashMap<&'a VariableName, Level>,
     max_evaluations: usize,
+    /// The number of evaluations that are left for all questions together.
+    all_evaluations: Cell<usize>,
 }
 
 impl<'a> Search<'a> {
@@ -51,16 +54,27 @@ impl<'a> Search<'a> {
         Self {
             max_levels: model.variables().iter().map(max_level).collect(),
             max_evaluations: MAX_EVALUATIONS,
+            all_evaluations: Cell::new(usize::MAX),
+        }
+    }
+
+    /// Also limits the time of all questions together. One question can use a part of it.
+    pub(crate) fn with_shared_limit(model: &'a LogicalModel) -> Self {
+        Self {
+            max_evaluations: MAX_EVALUATIONS / 8,
+            all_evaluations: Cell::new(MAX_EVALUATIONS),
+            ..Self::new(model)
         }
     }
 
     /// Decides whether there is a state in which each condition has the value next to it.
     pub(crate) fn satisfy(&self, conditions: &[(&Condition, bool)]) -> Cancellable<Satisfiability> {
-        self.search(
-            conditions,
-            &mut BTreeMap::new(),
-            &mut self.max_evaluations.clone(),
-        )
+        let all = self.all_evaluations.get();
+        let limit = self.max_evaluations.min(all);
+        let mut remaining = limit;
+        let result = self.search(conditions, &mut BTreeMap::new(), &mut remaining);
+        self.all_evaluations.set(all - (limit - remaining));
+        result
     }
 
     /// Fixes the level of one variable after another, until the value of all conditions is known.

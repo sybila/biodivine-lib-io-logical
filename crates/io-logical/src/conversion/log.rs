@@ -1,4 +1,7 @@
-use crate::{Annotations, Conversion, ConversionError, LogicalModel, ReportEntry, VariableName};
+use crate::{
+    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, Regulation, ReportEntry,
+    VariableName,
+};
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -59,6 +62,22 @@ impl Log {
         self.dropped("initial-levels-dropped", count, "initial level");
     }
 
+    /// Reports what a model says about the essentiality of regulations, for formats that cannot
+    /// express it.
+    pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
+        let is_known = |it: &&Regulation| it.essentiality() != Essentiality::Unknown;
+        let count = model.regulations().iter().filter(is_known).count();
+        self.dropped("essentiality-dropped", count, "essentiality statement");
+    }
+
+    /// Fails if a part of the model uses something that does not exist.
+    pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
+        for issue in model.validate_structure() {
+            self.error(issue.code(), Some(issue.variable()), issue.to_string());
+        }
+        self.check()
+    }
+
     /// Fails if there was an error.
     pub(crate) fn check(&mut self) -> Result<(), ConversionError> {
         ConversionError::new(std::mem::take(&mut self.errors)).map_or(Ok(()), Err)
@@ -72,10 +91,13 @@ impl Log {
 }
 
 fn count_items(annotations: &Annotations) -> usize {
+    annotations.links.len() + annotations.notes.len() + count_people_and_dates(annotations)
+}
+
+/// The number of the annotations that are only useful for a whole model.
+pub(crate) fn count_people_and_dates(annotations: &Annotations) -> usize {
     let dates = [&annotations.created, &annotations.modified];
-    annotations.links.len()
-        + annotations.notes.len()
-        + annotations.creators.len()
+    annotations.creators.len()
         + annotations.contributors.len()
         + dates.into_iter().flatten().count()
 }
