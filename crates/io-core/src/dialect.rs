@@ -577,6 +577,8 @@ pub struct Dialect {
     operators: Vec<Operator>,
     has_conditional: bool,
     identifier: IdentifierSpec,
+    quoted_identifiers: bool,
+    constants: Vec<String>,
     numbers: NumberSpec,
     calls: CallSpec,
 }
@@ -615,6 +617,23 @@ impl Dialect {
     /// How identifiers are written.
     pub fn identifier(&self) -> &IdentifierSpec {
         &self.identifier
+    }
+
+    /// Whether an identifier can also be any text in double quotes.
+    pub fn has_quoted_identifiers(&self) -> bool {
+        self.quoted_identifiers
+    }
+
+    /// The words that are literals and not identifiers, in the order they were given.
+    pub fn constants(&self) -> &[String] {
+        &self.constants
+    }
+
+    /// Whether `name` is read as an identifier when it is written without quotes.
+    pub(crate) fn is_bare_identifier(&self, name: &str) -> bool {
+        self.identifier.matches(name)
+            && self.operator_length_at(name).is_none()
+            && !self.constants.iter().any(|constant| constant == name)
     }
 
     /// Which numeric literals are allowed.
@@ -704,6 +723,8 @@ pub struct DialectBuilder {
     operators: Vec<Operator>,
     has_conditional: bool,
     identifier: IdentifierSpec,
+    quoted_identifiers: bool,
+    constants: Vec<String>,
     numbers: NumberSpec,
     calls: CallSpec,
 }
@@ -749,6 +770,53 @@ impl DialectBuilder {
         self
     }
 
+    /// Allows identifiers in double quotes, such as `"NF-kB (active)"`. They can contain every
+    /// character except a double quote, and they are not empty.
+    ///
+    /// The quotes are not a part of the name in [`Expression::Identifier`]. The printer adds them
+    /// to the names that need them.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Dialect, Expression, Operator, parse_expression};
+    ///
+    /// let dialect = Dialect::builder()
+    ///     .with_operator(Operator::nary("&", 1))
+    ///     .with_quoted_identifiers()
+    ///     .build()
+    ///     .expect("valid");
+    /// let parsed = parse_expression(&dialect, "\"a\" & \"b c\"").expect("valid").into_value();
+    /// let names: Vec<_> = parsed.children().map(|child| match child {
+    ///     Expression::Identifier { name, .. } => name.as_str(),
+    ///     _ => unreachable!(),
+    /// }).collect();
+    /// assert_eq!(names, ["a", "b c"]);
+    /// assert_eq!(dialect.print_expression(&parsed), "a & \"b c\"");
+    /// ```
+    ///
+    /// [`Expression::Identifier`]: crate::Expression::Identifier
+    pub fn with_quoted_identifiers(mut self) -> Self {
+        self.quoted_identifiers = true;
+        self
+    }
+
+    /// The words that are literals and not identifiers, such as `true` and `false`. They are
+    /// case-sensitive, and each must have the form of an identifier. Defaults to none.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Dialect, Expression, parse_expression};
+    ///
+    /// let dialect = Dialect::builder().with_constants(["true", "false"]).build().expect("valid");
+    /// let parsed = parse_expression(&dialect, "true").expect("valid");
+    /// assert!(matches!(parsed.value(), Expression::Literal { text, .. } if text == "true"));
+    /// ```
+    pub fn with_constants(
+        mut self,
+        constants: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.constants = constants.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Which numeric literals are allowed. Defaults to [`NumberSpec::Integer`].
     pub fn with_numbers(mut self, numbers: NumberSpec) -> Self {
         self.numbers = numbers;
@@ -769,7 +837,8 @@ impl DialectBuilder {
     /// operator symbol is empty, when an operator symbol or an identifier can contain whitespace
     /// or the punctuation `(`, `)` or `,`, when an operator symbol starts with `?` or `:` and the
     /// dialect has the conditional operator, or when two declared functions share a name or a name
-    /// is not a valid identifier.
+    /// is not a valid identifier. The same holds for a double quote in a dialect with quoted
+    /// identifiers, and for a constant that is not a valid identifier.
     pub fn build(self) -> Result<Dialect, DialectError> {
         let is_prefix = |operator: &Operator| operator.kind() == OperatorKind::Prefix;
         for (index, operator) in self.operators.iter().enumerate() {
@@ -779,6 +848,7 @@ impl DialectBuilder {
                 }
                 if symbol.contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ','))
                     || (self.has_conditional && symbol.starts_with(['?', ':']))
+                    || (self.quoted_identifiers && symbol.contains('"'))
                 {
                     return Err(DialectError::InvalidOperatorSymbol {
                         symbol: symbol.to_owned(),
@@ -811,8 +881,18 @@ impl DialectBuilder {
             }
         }
 
-        if self.identifier.has_separators() {
+        let has_quotes =
+            self.identifier.first.contains('"') || self.identifier.follow.contains('"');
+        if self.identifier.has_separators() || (self.quoted_identifiers && has_quotes) {
             return Err(DialectError::InvalidIdentifierSpec);
+        }
+        for constant in &self.constants {
+            let is_operator = self.operators.iter().any(|it| it.is_written(constant));
+            if is_operator || !self.identifier.matches(constant) {
+                return Err(DialectError::InvalidConstant {
+                    constant: constant.clone(),
+                });
+            }
         }
         let mut seen_names: Vec<&str> = Vec::with_capacity(self.calls.functions.len());
         for function in &self.calls.functions {
@@ -837,6 +917,8 @@ impl DialectBuilder {
             operators: self.operators,
             has_conditional: self.has_conditional,
             identifier: self.identifier,
+            quoted_identifiers: self.quoted_identifiers,
+            constants: self.constants,
             numbers: self.numbers,
             calls: self.calls,
         })
@@ -849,6 +931,8 @@ impl Default for DialectBuilder {
             operators: Vec::new(),
             has_conditional: false,
             identifier: IdentifierSpec::default(),
+            quoted_identifiers: false,
+            constants: Vec::new(),
             numbers: NumberSpec::Integer,
             calls: CallSpec::none(),
         }
@@ -873,11 +957,9 @@ pub enum DialectError {
     #[error("an operator has an empty symbol")]
     EmptyOperatorSymbol,
     /// An operator symbol contains whitespace or one of `(`, `)` or `,`, which are not
-    /// available to operators, or it starts with a symbol of the conditional operator.
-    #[error(
-        "the operator symbol `{symbol}` contains whitespace or the punctuation `(`, `)` or `,`, \
-         or it starts with `?` or `:` in a dialect with the conditional operator"
-    )]
+    /// available to operators. In a dialect with quoted identifiers, this includes `"`. In a
+    /// dialect with the conditional operator, the symbol also cannot start with `?` or `:`.
+    #[error("the operator symbol `{symbol}` contains whitespace, punctuation or quotes")]
     InvalidOperatorSymbol {
         /// The offending symbol.
         symbol: String,
@@ -896,9 +978,17 @@ pub enum DialectError {
         /// The precedence that the operators share.
         precedence: u8,
     },
-    /// The identifiers can contain whitespace or one of `(`, `)` or `,`, which separate them.
-    #[error("an identifier cannot contain whitespace or the punctuation `(`, `)` or `,`")]
+    /// The identifiers can contain whitespace or one of `(`, `)` or `,`, which separate them. In a
+    /// dialect with quoted identifiers, this includes `"`.
+    #[error("an identifier without quotes cannot contain whitespace, punctuation or quotes")]
     InvalidIdentifierSpec,
+    /// A constant is not an identifier of the dialect, or it is the symbol of an operator, so it
+    /// would never be read as a constant.
+    #[error("the constant `{constant}` is not a valid identifier")]
+    InvalidConstant {
+        /// The offending word.
+        constant: String,
+    },
     /// The name of a declared function is not an identifier of the dialect, or it is the symbol of
     /// an operator, so the function could never be called.
     #[error("the function name `{name}` is not a valid identifier")]
@@ -1050,6 +1140,41 @@ mod tests {
         assert!(build('.').is_ok());
         for c in [' ', '\n', '\u{3000}', '(', ')', ','] {
             assert_eq!(build(c), Err(DialectError::InvalidIdentifierSpec));
+        }
+    }
+
+    #[test]
+    fn quotes_are_reserved_only_with_quoted_identifiers() {
+        let operator = || Dialect::builder().with_operator(Operator::nary("\"", 1));
+        assert!(operator().build().is_ok());
+        assert!(matches!(
+            operator().with_quoted_identifiers().build(),
+            Err(DialectError::InvalidOperatorSymbol { .. })
+        ));
+        let letters = CharClass::ascii_letters();
+        let spec = IdentifierSpec::new(letters.clone(), letters.with_char('"'));
+        let identifier = || Dialect::builder().with_identifier_spec(spec.clone());
+        assert!(identifier().build().is_ok());
+        assert_eq!(
+            identifier().with_quoted_identifiers().build(),
+            Err(DialectError::InvalidIdentifierSpec)
+        );
+    }
+
+    #[test]
+    fn a_constant_must_be_an_identifier() {
+        let build = |constant: &str| {
+            Dialect::builder()
+                .with_operator(Operator::prefix("not", 1))
+                .with_constants([constant])
+                .build()
+        };
+        assert_eq!(build("true").expect("valid").constants(), ["true"]);
+        for constant in ["", "a b", "1", "not"] {
+            let error = DialectError::InvalidConstant {
+                constant: constant.to_owned(),
+            };
+            assert_eq!(build(constant), Err(error));
         }
     }
 

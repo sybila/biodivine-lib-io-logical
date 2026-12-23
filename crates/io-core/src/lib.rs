@@ -28,8 +28,8 @@
 //! different formats, and some formats have function calls while others do not. This crate
 //! therefore has **one** tokenizer, **one** parser and **one** printer for expressions, all
 //! driven by a [`Dialect`]: a description, in pure data, of the operators (symbol, precedence,
-//! associativity, number of operands), the identifiers, the numeric literals and the function
-//! calls of one format. A format crate defines its dialect with [`Dialect::builder`];
+//! associativity, number of operands), the identifiers, the constants, the numeric literals and
+//! the function calls of one format. A format crate defines its dialect with [`Dialect::builder`];
 //! nothing about any particular format is hard-coded here, and a new format needs no change to
 //! this library.
 //!
@@ -113,6 +113,7 @@
 //!
 //! - `unexpected-character` — a character starts no token: it is not whitespace, an
 //!   identifier, a number, an operator symbol or punctuation of the dialect.
+//! - `invalid-quoted-identifier` — a quoted identifier is empty, or its closing quote is missing.
 //! - `unexpected-end-of-input` — the input ended where an operand or more input was required.
 //! - `unexpected-token` — a token appeared where the grammar does not allow it.
 //! - `expected-closing-parenthesis` — a `(` was never closed; every open one is reported.

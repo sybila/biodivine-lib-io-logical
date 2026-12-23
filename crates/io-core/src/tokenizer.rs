@@ -16,7 +16,8 @@ use crate::span::Span;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TokenKind {
-    /// An identifier: a name written according to the dialect's identifier rules.
+    /// An identifier: a name written according to the dialect's identifier rules. The text of a
+    /// quoted identifier includes the quotes.
     Identifier,
     /// A numeric literal, when the dialect allows numbers.
     Number,
@@ -107,7 +108,9 @@ impl Token {
 ///
 /// The scanner is greedy and deterministic:
 ///
-/// - At every position it first tries the operator symbols of the dialect, longest symbol
+/// - A double quote starts a quoted identifier, when the dialect allows them. It ends at the next
+///   double quote.
+/// - At every other position it first tries the operator symbols of the dialect, longest symbol
 ///   first, so that `>=` is one operator and not `>` followed by `=`. An operator symbol wins
 ///   over an identifier or number start even if it begins with such a character. Only a symbol
 ///   that is a word (`not`) does not match the start of a longer identifier (`notch`).
@@ -161,6 +164,34 @@ pub(crate) fn tokenize_prepared(
                 span: Span::new(i, i + char_len),
             });
             i += char_len;
+            continue;
+        }
+
+        // Quoted identifiers.
+        if c == '"' && dialect.has_quoted_identifiers() {
+            let name_start = i + char_len;
+            let name_len = text[name_start..].find('"');
+            let end = name_len.map_or(text.len(), |len| name_start + len + 1);
+            let span = Span::new(i, end);
+            let problem = match name_len {
+                None => Some("expected a closing `\"` after the name"),
+                Some(0) => Some("expected a name between the quotes"),
+                Some(_) => None,
+            };
+            match problem {
+                Some(message) => errors.push(Diagnostic::at(
+                    input,
+                    "invalid-quoted-identifier",
+                    crate::Severity::Error,
+                    span,
+                    message,
+                )),
+                None => tokens.push(Token {
+                    kind: TokenKind::Identifier,
+                    span,
+                }),
+            }
+            i = end;
             continue;
         }
 
@@ -421,5 +452,48 @@ mod tests {
         let error = tokenize(&reals, "1.2.").unwrap_err();
         assert_eq!(error.diagnostics().len(), 1);
         assert_eq!(error.diagnostics()[0].position().to_string(), "1:4");
+    }
+
+    #[test]
+    fn quoted_identifiers_depend_on_the_dialect() {
+        let error = tokenize(&dialect(), "\"a\"").expect_err("no quotes in this dialect");
+        assert_eq!(error.first().code(), "unexpected-character");
+
+        let quoted = Dialect::builder()
+            .with_quoted_identifiers()
+            .build()
+            .expect("valid");
+        let text = "\"a (b)\" \"c\"";
+        let tokens = tokenize(&quoted, text).expect("valid");
+        let texts: Vec<_> = tokens.iter().map(|t| t.text(text).unwrap()).collect();
+        assert_eq!(texts, ["\"a (b)\"", "\"c\""]);
+
+        let error = tokenize(&quoted, "a \"\" $ \"b c").expect_err("three problems");
+        let codes: Vec<_> = error
+            .diagnostics()
+            .iter()
+            .map(|d| (d.code(), d.position().column()))
+            .collect();
+        let expected = [
+            ("invalid-quoted-identifier", 3),
+            ("unexpected-character", 6),
+            ("invalid-quoted-identifier", 8),
+        ];
+        assert_eq!(codes, expected);
+    }
+
+    #[test]
+    fn quoted_identifiers_and_constants_are_not_function_names() {
+        let dialect = Dialect::builder()
+            .with_quoted_identifiers()
+            .with_constants(["true"])
+            .with_calls(crate::CallSpec::any())
+            .build()
+            .expect("valid");
+        assert!(crate::parse_expression(&dialect, "f(a)").is_ok());
+        for text in ["\"f\"(a)", "true(a)"] {
+            let error = crate::parse_expression(&dialect, text).expect_err(text);
+            assert_eq!(error.first().code(), "unexpected-token");
+        }
     }
 }

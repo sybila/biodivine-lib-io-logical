@@ -213,6 +213,19 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
             };
             let (text, span) = (self.text(token), token.span());
             match token.kind() {
+                TokenKind::Identifier if text.starts_with('"') => {
+                    // Only a quoted identifier can start with a quote.
+                    let identifier = Expression::identifier(text.trim_matches('"'), span);
+                    self.values.push(Value::leaf(identifier));
+                    return Ok(());
+                }
+                TokenKind::Identifier
+                    if self.dialect.constants().iter().any(|word| word == text) =>
+                {
+                    let literal = Expression::literal(text, span);
+                    self.values.push(Value::leaf(literal));
+                    return Ok(());
+                }
                 TokenKind::Identifier if self.at_call() => {
                     self.check_function(text, span)?;
                     let open = self.tokens.next().map_or(span, |token| token.span());
