@@ -22,8 +22,9 @@
 //! # From `.aeon`
 //!
 //! Every variable is Boolean. An observable regulation is [`Essentiality::Essential`], and the
-//! other ones are [`Essentiality::Unrestricted`]. The operators `^`, `=>` and `<=>` are written
-//! with "and", "or" and "not".
+//! other ones are [`Essentiality::Unrestricted`]. Each name in an update function that is not a
+//! variable is an uninterpreted function, and the model gets a [`FunctionSymbol`] for it. The
+//! operators `^`, `=>` and `<=>` are written with "and", "or" and "not".
 //!
 //! # To `.aeon`
 //!
@@ -48,6 +49,7 @@
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `essentiality-changed` | report | an inessential regulation is written as an unrestricted one |
 //! | `function-renamed` | report | the format does not allow the name of an uninterpreted function |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `input-as-identity` | report | the update function of an input without regulations keeps its level |
 //! | `operators-replaced` | report | a function has operators that the common model does not have |
@@ -71,8 +73,8 @@ use crate::conversion::log::Log;
 use crate::conversion::names::{UniqueNames, make_valid};
 use crate::conversion::regulations::{add_missing_regulations, merge_regulations};
 use crate::{
-    Condition, Conversion, ConversionError, ConversionOptions, Essentiality, Level, LogicalModel,
-    Regulation, Renaming, Sign, UpdateFunction, Variable, VariableName,
+    Condition, Conversion, ConversionError, ConversionOptions, Essentiality, FunctionSymbol, Level,
+    LogicalModel, Regulation, Renaming, Sign, UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_aeon as format;
 use biodivine_lib_io_aeon::AeonModel;
@@ -96,12 +98,15 @@ pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, Convers
         .map(format::VariableName::as_str)
         .collect();
     let mut expansion = Expansion::new();
+    let mut declared = HashSet::new();
     for target in model.variables() {
         let mut variable = Variable::new(name(target.as_str()));
         if let Some(function) = functions.get(target) {
             let mut reader = Reader {
                 variables: &names,
                 expansion: &mut expansion,
+                functions: &mut result.functions,
+                declared: &mut declared,
                 is_changed: false,
             };
             match reader.read(function) {
@@ -149,6 +154,10 @@ fn name(name: &str) -> VariableName {
 struct Reader<'a> {
     variables: &'a HashSet<&'a str>,
     expansion: &'a mut Expansion,
+    /// The uninterpreted functions that were found, in the order of their first use.
+    functions: &'a mut Vec<FunctionSymbol>,
+    /// The names of `functions`.
+    declared: &'a mut HashSet<String>,
     /// Whether the function has operators that the common model does not have.
     is_changed: bool,
 }
@@ -160,10 +169,13 @@ impl Reader<'_> {
             Expression::Identifier { name, .. } => Ok(self.read_name(name)),
             Expression::Call {
                 name, arguments, ..
-            } => Ok(Condition::Call {
-                function: name.clone(),
-                arguments: self.read_all(arguments)?,
-            }),
+            } => {
+                self.declare(name, arguments.len());
+                Ok(Condition::Call {
+                    function: name.clone(),
+                    arguments: self.read_all(arguments)?,
+                })
+            }
             Expression::Prefix { operand, .. } => Ok(!self.read(operand)?),
             Expression::Nary { operator, operands } => self.read_nary(operator, operands),
             Expression::Infix {
@@ -185,17 +197,30 @@ impl Reader<'_> {
         Ok(result)
     }
 
-    fn read_name(&self, name: &str) -> Condition {
+    /// Adds an uninterpreted function to the model. The format ensures that the number of arguments
+    /// is always the same.
+    fn declare(&mut self, name: &str, arity: usize) {
+        if self.declared.insert(name.to_owned()) {
+            let function = FunctionSymbol::new(name, arity);
+            self.functions
+                .push(function.expect("names in the format are not empty"));
+        }
+    }
+
+    fn read_name(&mut self, name: &str) -> Condition {
         match name {
             "true" | "True" | "1" => Condition::True,
             "false" | "False" | "0" => Condition::False,
             name if self.variables.contains(name) => {
                 Condition::at_least(&self::name(name), Level::ONE)
             }
-            name => Condition::Call {
-                function: name.to_owned(),
-                arguments: Vec::new(),
-            },
+            name => {
+                self.declare(name, 0);
+                Condition::Call {
+                    function: name.to_owned(),
+                    arguments: Vec::new(),
+                }
+            }
         }
     }
 
@@ -343,18 +368,12 @@ fn rename_functions(
     renaming: Renaming,
     log: &mut Log,
 ) -> HashMap<String, String> {
-    let mut functions = Vec::new();
-    for variable in model.variables() {
-        for term in variable
-            .update_function()
-            .into_iter()
-            .flat_map(|it| it.terms())
-        {
-            find_functions(term.condition(), &mut functions);
-        }
-    }
-    let mut seen = HashSet::new();
-    functions.retain(|name| seen.insert(*name));
+    let used: HashSet<&str> = model
+        .find_calls()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let functions = model.functions().iter().map(FunctionSymbol::name);
 
     let variables: Vec<&str> = model
         .variables()
@@ -363,7 +382,7 @@ fn rename_functions(
         .collect();
     let is_variable: HashSet<&str> = variables.iter().copied().collect();
     let (valid, invalid): (Vec<&str>, Vec<&str>) = functions
-        .into_iter()
+        .filter(|name| used.contains(name))
         .partition(|name| is_valid_name(name) && !is_variable.contains(name));
     let mut unique = UniqueNames::new(variables.into_iter().chain(valid.iter().copied()));
     let mut names = HashMap::new();
@@ -385,13 +404,4 @@ fn rename_functions(
         }
     }
     names
-}
-
-fn find_functions<'a>(condition: &'a Condition, functions: &mut Vec<&'a str>) {
-    if let Condition::Call { function, .. } = condition {
-        functions.push(function);
-    }
-    for child in condition.children() {
-        find_functions(child, functions);
-    }
 }

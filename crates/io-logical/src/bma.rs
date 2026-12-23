@@ -83,6 +83,7 @@
 //! | `annotations-dropped` | report | the format has only notes, but no other annotations |
 //! | `display-names-dropped` | report | the format has one name for each variable |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `layout-dropped` | report | the common model has no layout |
