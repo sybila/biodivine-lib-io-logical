@@ -35,11 +35,15 @@
 //!   essential if one of them is, and inessential if all of them are.
 //! - AEON needs a regulation for every variable that an update function uses. The missing ones are
 //!   added, with an unrestricted sign and essentiality (`a -?? b`).
-//! - An input is written only as the source of its regulations. When it has none, its update
-//!   function keeps its level (`$a: a`).
-//! - A regulated variable can be written without an update function. In a multi-valued model, it gets
-//!   a new uninterpreted function `f_x` instead, because its Boolean variables depend on each other.
-//!   See [`LogicalModel::turn_unknown_functions_into_symbols`].
+//! - An input regulates itself, because its update function keeps its level (`$a: a`). AEON then
+//!   treats it as a part of the state. Often, an unknown constant is more useful, because AEON
+//!   considers all of its values at once. See
+//!   [`LogicalModel::turn_inputs_into_unknown_constants`].
+//! - A missing update function is also missing in the file, with two exceptions. A variable that no
+//!   regulation mentions gets a new uninterpreted function (`$a: f_a`), because it would not be in the
+//!   file otherwise. In a multi-valued model, all missing functions are replaced in this way, because
+//!   several Boolean variables can depend on the same one. See
+//!   [`LogicalModel::turn_unknown_functions_into_symbols`].
 //! - The order of the variables follows from the order of the regulations, so it can change.
 //!
 //! # Codes
@@ -51,11 +55,10 @@
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `essentiality-changed` | report | an inessential regulation is written as an unrestricted one |
-//! | `function-added` | report | a new uninterpreted function replaces a missing update function, because the model has more than two levels |
+//! | `function-added` | report | a new uninterpreted function replaces a missing update function |
 //! | `function-renamed` | report | the format does not allow the name of an uninterpreted function |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
-//! | `input-as-identity` | report | the update function of an input without regulations keeps its level |
 //! | `operators-replaced` | report | a function has operators that the common model does not have |
 //! | `regulations-added` | report | an update function uses variables without a regulation |
 //! | `regulations-merged` | report | several regulations have the same source and target |
@@ -271,6 +274,7 @@ pub fn from_logical(
     let mut log = Log::default();
     let unknown = UnknownFunctions::TurnIntoSymbols;
     let mut model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
+    write_unmentioned(&mut model, &mut log);
     let function_names = rename_functions(&model, options.renaming(), &mut log);
     log.check()?;
     log.dropped_initial_levels(&model);
@@ -287,10 +291,7 @@ pub fn from_logical(
     }
     let regulations = add_missing_regulations(&model, regulations, &mut log);
     let mut result = AeonModel::new();
-    let mut mentioned = HashSet::new();
     for regulation in &regulations {
-        mentioned.insert(regulation.source().clone());
-        mentioned.insert(regulation.target().clone());
         result
             .add_regulation(write_regulation(regulation))
             .expect("the regulations are unique");
@@ -303,27 +304,10 @@ pub fn from_logical(
         constant: |value| Expression::identifier(if value { "true" } else { "false" }, no_span()),
         function_name: &|name| function_names.get(name).cloned(),
     };
-    for variable in &mut model.variables {
-        if variable.update_function().is_none() {
-            // The format has no variables with a single level, so they need a constant function.
-            let is_constant = variable.max_level() == Level::ZERO;
-            if mentioned.contains(variable.name()) && !is_constant {
-                continue;
-            }
-            if !is_constant {
-                let message =
-                    "the input has no regulations, so its update function keeps its level";
-                log.report("input-as-identity", Some(variable.name()), message);
-                let itself = Regulation::new(variable.name().clone(), variable.name().clone());
-                result
-                    .add_regulation(write_regulation(&itself))
-                    .expect("the variable has no other regulations");
-            }
-            variable
-                .set_update_function(Some(variable.identity()))
-                .expect("the function selects only levels of the variable");
-        }
-        let function = variable.update_function().expect("it was just set");
+    for variable in model.variables() {
+        let Some(function) = variable.update_function() else {
+            continue;
+        };
         let written = syntax.write(function).map_err(|it| it.message());
         let added = written.and_then(|function| {
             let added = result.add_update_function(write_name(variable.name()), function);
@@ -334,6 +318,38 @@ pub fn from_logical(
         }
     }
     log.finish(result)
+}
+
+/// Gives a function to the variables without one that would not be in the file.
+fn write_unmentioned(model: &mut LogicalModel, log: &mut Log) {
+    let mut mentioned = Vec::new();
+    for regulation in model.regulations() {
+        mentioned.extend([regulation.source(), regulation.target()]);
+    }
+    let functions = model
+        .variables()
+        .iter()
+        .filter_map(Variable::update_function);
+    for term in functions.flat_map(UpdateFunction::terms) {
+        term.condition().find_variables(&mut mentioned);
+    }
+    let mentioned: HashSet<VariableName> = mentioned.into_iter().cloned().collect();
+    for variable in &mut model.variables {
+        if variable.update_function().is_some() {
+            continue;
+        }
+        if variable.max_level() == Level::ZERO {
+            // The format has no variables with a single level, so they need a constant function.
+            variable
+                .set_update_function(Some(variable.identity()))
+                .expect("the function selects only levels of the variable");
+        } else if !mentioned.contains(variable.name()) {
+            let message = "no regulation mentions the variable, so a new uninterpreted function \
+                           replaces the missing update function";
+            log.report("function-added", Some(variable.name()), message);
+        }
+    }
+    model.turn_into_symbols(|it| !mentioned.contains(it.name()));
 }
 
 fn is_valid_name(name: &str) -> bool {

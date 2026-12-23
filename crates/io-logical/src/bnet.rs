@@ -25,13 +25,16 @@
 //! # From `.bnet`
 //!
 //! Each rule gives a Boolean variable with an update function. Names that are used in the rules,
-//! but have no rule, are inputs after the other variables. The implication and the functions `all`,
+//! but have no rule, are inputs after the other variables. An input has an update function that keeps
+//! its level. The implication and the functions `all`,
 //! `any`, `maj`, `sumgt` and `sumlt` are written with "and", "or" and "not".
 //!
 //! # To `.bnet`
 //!
-//! Every variable has a rule. The rule of an input keeps its level (`c, c`). When it is read again,
-//! it is an update function, which [`LogicalModel::turn_identities_into_inputs`] can remove.
+//! Every variable has a rule. The rule of an input keeps its level (`c, c`). A variable without
+//! regulators and without an update function is written in the same way, because the format cannot
+//! express that its function is not known. See
+//! [`LogicalModel::turn_unknown_constants_into_inputs`].
 //!
 //! # Codes
 //!
@@ -43,10 +46,10 @@
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
-//! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a rule is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
@@ -137,7 +140,11 @@ fn find_inputs<'a>(
     if let Expression::Identifier { name, .. } = expression
         && seen.insert(name)
     {
-        inputs.push(Variable::new(self::name(name)));
+        let mut input = Variable::new(self::name(name));
+        input
+            .set_update_function(Some(input.identity()))
+            .expect("the variable is Boolean");
+        inputs.push(input);
     }
     for child in expression.children() {
         find_inputs(child, seen, inputs);
@@ -245,8 +252,7 @@ pub fn from_logical(
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
     let regulations = model.regulations();
     let unknown = UnknownFunctions::Forbid;
-    let mut model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
-    boolean::require_functions(&mut model, &mut log);
+    let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
     log.dropped_initial_levels(&model);
     log.dropped_descriptions(&model);
