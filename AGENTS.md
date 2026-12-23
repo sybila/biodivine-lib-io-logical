@@ -49,6 +49,7 @@ review.
 | `crates/io-booleannet` | the BooleanNet format |
 | `crates/io-maboss` | the MaBoSS format (`.bnd` and `.cfg`) |
 | `crates/io-tabular-qual` | the TabularQual format (CSV and XLSX) |
+| `crates/io-ginsim` | GINsim archives |
 | `crates/io-logical` | the common model of all formats, and the conversions to and from it |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |
