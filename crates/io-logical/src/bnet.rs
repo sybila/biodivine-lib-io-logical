@@ -42,6 +42,7 @@
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
+//! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
