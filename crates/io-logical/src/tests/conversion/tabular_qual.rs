@@ -396,3 +396,19 @@ fn the_deepest_function_is_converted() {
         assert_eq!(read(&write(&model)), model);
     }
 }
+
+#[test]
+fn constants_can_have_any_case() {
+    for (text, expected) in [
+        ("FALSE", 0),
+        ("False", 0),
+        ("false", 0),
+        ("true", 1),
+        ("True", 1),
+    ] {
+        let model = read(&parse("a,,1\n", &format!("a,1,{text}\n")));
+        let function = model.variables()[0].update_function().unwrap();
+        let level = super::super::selected(&model.variables()[0], &super::super::State::new());
+        assert_eq!(level, Level::new(expected), "{text}: {function:?}");
+    }
+}
