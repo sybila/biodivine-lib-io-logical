@@ -44,6 +44,7 @@
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `ranks-dropped` | report | the common model has no ranks of update rules |

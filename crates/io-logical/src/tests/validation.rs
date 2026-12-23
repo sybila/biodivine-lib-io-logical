@@ -1,6 +1,8 @@
 use super::random::Random;
 use super::{at_least, call, equal, evaluate, function, model, name, states};
-use crate::{Condition, Level, LogicalModel, Regulation, Severity, ValidationIssue};
+use crate::{
+    Condition, Level, LogicalModel, Regulation, Severity, UpdateFunction, ValidationIssue,
+};
 
 /// The messages of all problems of the model.
 fn problems(model: &LogicalModel) -> Vec<String> {
@@ -103,6 +105,37 @@ fn messages_describe_the_terms() {
             "terms 1 and 2 of `z` have different levels, but both hold in every state",
         ]
     );
+}
+
+#[test]
+fn calls_have_to_agree_with_the_declarations() {
+    let [a, b] = [at_least("a", 1), at_least("b", 1)];
+    let nested = call("f", &[call("g", &[]), a.clone()]);
+    let first = Condition::or([nested, call("f", std::slice::from_ref(&a)), call("g", &[])]);
+    let second = Condition::and([call("f", &[a]), call("h", &[b])]);
+    let [first, second] = [first, second].map(|it| Some(UpdateFunction::boolean(it)));
+    let mut model = model(&[("a", 1, first), ("b", 1, second)]);
+    assert_eq!(model.functions().len(), 3);
+    model.remove_function("g");
+    assert_eq!(
+        problems(&model),
+        [
+            "the update function of `a` uses the function `g`, which is not declared",
+            "the update function of `a` uses the function `f` with the wrong number of arguments \
+             (1 instead of 2)",
+            "the update function of `b` uses the function `f` with the wrong number of arguments \
+             (1 instead of 2)",
+        ]
+    );
+    let issues = model.validate().unwrap();
+    let codes = issues.iter().map(ValidationIssue::code);
+    let expected = [
+        "unknown-function",
+        "wrong-argument-count",
+        "wrong-argument-count",
+    ];
+    assert_eq!(codes.collect::<Vec<_>>(), expected);
+    assert!(issues.iter().all(|it| it.severity() == Severity::Error));
 }
 
 #[test]

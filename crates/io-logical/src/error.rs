@@ -44,14 +44,20 @@ impl Display for LevelKind {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ModelError {
-    /// The name of a variable is empty.
-    #[error("the name of a variable cannot be empty")]
+    /// The name of a variable or function is empty.
+    #[error("the name of a variable or function cannot be empty")]
     EmptyName,
     /// The model already has a variable with this name.
     #[error("the model already has a variable `{name}`")]
     DuplicateVariable {
         /// The name of the variable.
         name: VariableName,
+    },
+    /// The model already has an uninterpreted function with this name.
+    #[error("the model already has a function `{name}`")]
+    DuplicateFunction {
+        /// The name of the function.
+        name: String,
     },
     /// The model has no variable with this name.
     #[error("the model has no variable `{name}`")]

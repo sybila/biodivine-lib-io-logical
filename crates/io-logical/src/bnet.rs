@@ -41,6 +41,7 @@
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |
