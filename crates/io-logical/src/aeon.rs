@@ -58,6 +58,7 @@
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
+//! | `missing-update-function` | error | a variable is regulated, but has no update function, and the model has more than two levels |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
