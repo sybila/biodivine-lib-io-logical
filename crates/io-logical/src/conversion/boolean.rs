@@ -33,8 +33,6 @@ pub(crate) fn prepare(
         let message = format!("the variable has levels up to {maximum}, but the format is Boolean");
         if options.dynamics() == Dynamics::Preserve {
             log.error("multi-valued-variable", Some(variable.name()), message);
-        } else if maximum > LogicalModel::HIGHEST_ENCODED_LEVEL {
-            log.error("too-many-levels", Some(variable.name()), message);
         } else {
             let message = format!("{message}; one Boolean variable for each level replaces it");
             log.report("boolean-encoding", Some(variable.name()), message);
@@ -50,7 +48,7 @@ pub(crate) fn prepare(
             "regulation",
         );
         // These are the descriptions of the variables that are replaced.
-        let encoded = model.boolean_encoding().expect("the levels were checked");
+        let encoded = model.boolean_encoding();
         let mut replaced = model.clone();
         let is_kept = |it: &crate::Variable| encoded.find_variable(it.name()).is_none();
         replaced.variables.retain(is_kept);
