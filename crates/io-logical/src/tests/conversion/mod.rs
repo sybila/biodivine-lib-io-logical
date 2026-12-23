@@ -4,6 +4,7 @@
 mod aeon;
 mod bnet;
 mod booleannet;
+mod ginsim;
 mod tabular_qual;
 
 use super::{name, selected, states};

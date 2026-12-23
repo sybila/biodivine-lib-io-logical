@@ -153,9 +153,11 @@ Each format has its own conventions where the intermediate model needs one:
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
-  threshold. All content of the archive is read; the model, its layout, its annotations and its
-  initial states are written, and other entries (perturbations, simulation settings) are kept when
-  a GINsim model is edited and saved, and reported when one is converted.
+  threshold. On export, every level at which a condition changes its value gets an edge,
+  and terms are always made disjoint, because GINsim does not define what overlapping levels mean.
+  Annotations and a single initial state are converted. The layout and other entries of the archive
+  (perturbations, simulation settings) are kept when a GINsim model is edited and saved, and
+  reported when one is converted.
 - *MaBoSS:* a model is a `.bnd` and an optional list of `.cfg` files. The rates define the
   dynamics, not the `logic` attribute. With parameter values from the configuration, the Boolean
   function of `x` is `(!x & rate_up > 0) | (x & !(rate_down > 0))`. The loss of the rates is

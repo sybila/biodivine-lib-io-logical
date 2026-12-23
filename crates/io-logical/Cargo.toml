@@ -20,6 +20,7 @@ biodivine-lib-io-aeon = { path = "../io-aeon", version = "0.1.0" }
 biodivine-lib-io-bnet = { path = "../io-bnet", version = "0.1.0" }
 biodivine-lib-io-booleannet = { path = "../io-booleannet", version = "0.1.0" }
 biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+biodivine-lib-io-ginsim = { path = "../io-ginsim", version = "0.1.0" }
 biodivine-lib-io-tabular-qual = { path = "../io-tabular-qual", version = "0.1.0" }
 cancel-this = { version = "0.6", default-features = false }
 thiserror = "2"

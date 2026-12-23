@@ -39,7 +39,7 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 ## What the crate supports
 
-- Conversions to and from `.aeon`, `.bnet`, BooleanNet and TabularQual. Every conversion has
+- Conversions to and from `.aeon`, `.bnet`, BooleanNet, TabularQual and GINsim. Every conversion has
   a report of what is different. By default, it fails when it would change the names or the behavior
   of the model.
 - Variables with any number of levels, update functions, regulations and annotations.

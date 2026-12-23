@@ -65,6 +65,7 @@
 //! - The modules [`aeon`], [`bnet`] and [`booleannet`] convert models of one Boolean format. Each has
 //!   the functions `to_logical` and `from_logical`, and describes how the format is translated.
 //! - The module [`tabular_qual`] does the same for a format with several levels.
+//! - The module [`ginsim`] does the same for a format with several levels.
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
 //! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
 //!   [`ConversionError`] contains the reasons why a model cannot be converted.
@@ -111,6 +112,7 @@ mod conversion;
 mod disjoint;
 mod encoding;
 mod error;
+pub mod ginsim;
 mod level;
 mod logical_model;
 mod name;
