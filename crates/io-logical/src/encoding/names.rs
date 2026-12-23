@@ -1,5 +1,5 @@
 use crate::unique_names::UniqueNames;
-use crate::{FunctionSymbol, Level, LogicalModel, Variable, VariableName};
+use crate::{FunctionName, FunctionSymbol, Level, LogicalModel, Variable, VariableName};
 use std::collections::HashMap;
 
 /// The names of the Boolean variables and functions that replace the multi-valued ones.
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 /// functions that keep their names are not here.
 pub(super) struct Names<'a> {
     pub(super) variables: HashMap<&'a VariableName, Vec<VariableName>>,
-    pub(super) functions: HashMap<&'a str, Vec<String>>,
+    pub(super) functions: HashMap<&'a FunctionName, Vec<FunctionName>>,
 }
 
 impl<'a> Names<'a> {
@@ -21,11 +21,12 @@ impl<'a> Names<'a> {
             let names = names.map(|it| VariableName::new(it).expect("the name is not empty"));
             variables.insert(variable.name(), names.collect());
         }
-        let mut unique = UniqueNames::new(model.functions().iter().map(FunctionSymbol::name));
+        let mut unique = UniqueNames::new(model.functions().iter().map(|it| it.name().as_str()));
         let is_multi_valued = |it: &&FunctionSymbol| it.max_level() > Level::ONE;
         let mut functions = HashMap::new();
         for function in model.functions().iter().filter(is_multi_valued) {
-            let names = create(&mut unique, function.name(), function.max_level());
+            let names = create(&mut unique, function.name().as_str(), function.max_level());
+            let names = names.map(|it| FunctionName::new(it).expect("the name is not empty"));
             functions.insert(function.name(), names.collect());
         }
         Self {

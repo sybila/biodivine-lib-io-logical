@@ -1,6 +1,6 @@
 //! Small random models for the tests that compare a model with a changed version of it.
 
-use super::{call, model};
+use super::{call, function_name, model};
 use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
 use crate::{Condition, Level, LevelExpression, LogicalModel, UpdateFunction};
 
@@ -38,12 +38,12 @@ impl Random {
                 let mut create = || {
                     let argument = LevelExpression::from(self.condition(names, 0));
                     let second = LevelExpression::from(self.condition(names, depth - 1));
-                    LevelExpression::call("m", [argument, second])
+                    LevelExpression::call(function_name("m"), [argument, second])
                 };
                 let [inner, outer] = [create(), create()];
                 let second =
                     LevelExpression::from(!Condition::comparison(outer, Equal, Level::ONE));
-                let call = LevelExpression::call("m", [inner, second]);
+                let call = LevelExpression::call(function_name("m"), [inner, second]);
                 let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
                 let operator = operators[usize::try_from(self.below(5)).expect("small")];
                 Condition::comparison(call, operator, Level::new(self.below(4)))

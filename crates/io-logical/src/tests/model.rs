@@ -1,8 +1,10 @@
 use super::random::Random;
-use super::{at_least, call, equal, evaluate, function, model, name, selected, states};
+use super::{
+    at_least, call, equal, evaluate, function, function_name, model, name, selected, states,
+};
 use crate::{
-    Annotation, Annotations, Condition, Essentiality, FunctionSymbol, Level, LevelKind,
-    LogicalModel, ModelError, Regulation, Sign, UpdateFunction, Variable,
+    Annotation, Annotations, Condition, Essentiality, FunctionName, FunctionSymbol, Level,
+    LevelKind, LogicalModel, ModelError, Regulation, Sign, UpdateFunction, Variable,
 };
 use std::collections::BTreeMap;
 
@@ -225,20 +227,20 @@ fn functions_are_declared_once() {
     let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
     let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
     model.turn_unknown_constants_into_inputs();
-    let [f, g] =
-        [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
+    let [f, g] = [("f", 1), ("g", 0)]
+        .map(|(name, arity)| FunctionSymbol::boolean(function_name(name), arity));
     assert_eq!(model.functions(), [f.clone(), g.clone()]);
-    assert_eq!(model.find_function("g"), Some(&g));
+    assert_eq!(model.find_function(&function_name("g")), Some(&g));
     assert_eq!(model.boolean_encoding().functions(), model.functions());
 
-    let error = model.add_function(FunctionSymbol::boolean("f", 3).unwrap());
-    let name = "f".to_owned();
+    let error = model.add_function(FunctionSymbol::boolean(function_name("f"), 3));
+    let name = function_name("f");
     assert_eq!(error, Err(ModelError::DuplicateFunction { name }));
-    assert_eq!(model.remove_function("f"), Some(f));
-    assert_eq!(model.remove_function("f"), None);
+    assert_eq!(model.remove_function(&function_name("f")), Some(f));
+    assert_eq!(model.remove_function(&function_name("f")), None);
     assert_eq!(model.functions(), [g]);
-    assert_eq!(FunctionSymbol::boolean("", 0), Err(ModelError::EmptyName));
-    let error = FunctionSymbol::new("f", [Level::new(101)], Level::ONE);
+    assert_eq!(FunctionName::new(""), Err(ModelError::EmptyName));
+    let error = FunctionSymbol::new(function_name("f"), [Level::new(101)], Level::ONE);
     assert_eq!(error, Err(too_high(LevelKind::Maximum, 101, 100)));
 
     assert!(model.is_partially_specified(&super::name("b")));

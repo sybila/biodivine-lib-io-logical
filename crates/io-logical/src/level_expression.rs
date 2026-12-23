@@ -1,4 +1,4 @@
-use crate::{Condition, VariableName};
+use crate::{Condition, FunctionName, VariableName};
 
 /// An expression whose value is a level: a variable, or the result of an uninterpreted function.
 ///
@@ -12,12 +12,13 @@ use crate::{Condition, VariableName};
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
-///     ComparisonOperator, Condition, Level, LevelExpression, VariableName,
+///     ComparisonOperator, Condition, FunctionName, Level, LevelExpression, VariableName,
 /// };
 ///
 /// let [x, y] = ["x", "y"].map(|name| VariableName::new(name).expect("not empty"));
 /// let y_is_active = Condition::comparison(y, ComparisonOperator::Greater, Level::ZERO);
-/// let call = LevelExpression::call("f", [x.into(), y_is_active.into()]);
+/// let f = FunctionName::new("f").expect("not empty");
+/// let call = LevelExpression::call(f, [x.into(), y_is_active.into()]);
 /// let condition = Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::new(2));
 /// assert!(matches!(condition, Condition::Comparison { .. }));
 /// ```
@@ -29,7 +30,7 @@ pub enum LevelExpression {
     /// but not how. The function is declared by a [`FunctionSymbol`](crate::FunctionSymbol).
     Call {
         /// The name of the function.
-        function: String,
+        function: FunctionName,
         /// The arguments of the function, as many as its declaration says.
         arguments: Vec<LevelExpression>,
     },
@@ -40,11 +41,11 @@ pub enum LevelExpression {
 impl LevelExpression {
     /// The value of an uninterpreted function for the given arguments.
     pub fn call(
-        function: impl Into<String>,
+        function: FunctionName,
         arguments: impl IntoIterator<Item = LevelExpression>,
     ) -> Self {
         LevelExpression::Call {
-            function: function.into(),
+            function,
             arguments: arguments.into_iter().collect(),
         }
     }
@@ -75,7 +76,7 @@ impl LevelExpression {
                 arguments,
             } => {
                 let arguments = arguments.iter().map(|it| it.rename_variables(rename));
-                LevelExpression::call(function, arguments)
+                LevelExpression::call(function.clone(), arguments)
             }
             LevelExpression::Condition(condition) => condition.rename_variables(rename).into(),
         }

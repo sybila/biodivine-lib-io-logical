@@ -1,5 +1,5 @@
 use super::random::Random;
-use super::{at_least, call, equal, evaluate, function, model, name, states};
+use super::{at_least, call, equal, evaluate, function, function_name, model, name, states};
 use crate::ComparisonOperator::GreaterOrEqual;
 use crate::{
     Condition, Level, LevelExpression, LogicalModel, Regulation, Severity, UpdateFunction,
@@ -118,7 +118,7 @@ fn calls_have_to_agree_with_the_declarations() {
     let [first, second] = [first, second].map(|it| Some(UpdateFunction::boolean(it)));
     let mut model = model(&[("a", 1, first), ("b", 1, second)]);
     assert_eq!(model.functions().len(), 3);
-    model.remove_function("g");
+    model.remove_function(&function_name("g"));
     assert_eq!(
         problems(&model),
         [
@@ -144,7 +144,7 @@ fn calls_have_to_agree_with_the_declarations() {
 fn arguments_have_a_highest_level() {
     let compare = |expression| Condition::comparison(expression, GreaterOrEqual, Level::ONE);
     let call = |first: LevelExpression, second: LevelExpression| {
-        LevelExpression::call("m", [first, second])
+        LevelExpression::call(function_name("m"), [first, second])
     };
     let variable = |name: &str| LevelExpression::from(super::name(name));
     // The function `m` has three levels, and its second argument is Boolean.
@@ -174,7 +174,7 @@ fn arguments_have_a_highest_level() {
 
 #[test]
 fn a_function_has_one_result_for_the_same_arguments() {
-    let call = LevelExpression::call("m", [name("x").into(), name("a").into()]);
+    let call = LevelExpression::call(function_name("m"), [name("x").into(), name("a").into()]);
     let function = UpdateFunction::from_expression(call, Level::new(2)).unwrap();
     let model = model(&[("a", 1, None), ("x", 2, Some(function))]);
     assert_eq!(problems(&model), [""; 0]);

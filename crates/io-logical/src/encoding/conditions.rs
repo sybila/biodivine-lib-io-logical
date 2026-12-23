@@ -1,11 +1,14 @@
 use super::names::Names;
-use crate::{ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel};
+use crate::{
+    ComparisonOperator, Condition, FunctionName, FunctionSymbol, Level, LevelExpression,
+    LogicalModel,
+};
 use std::collections::HashMap;
 
 /// Rewrites conditions so that they use the Boolean variables and functions.
 pub(super) struct Encoder<'a> {
     names: &'a Names<'a>,
-    functions: HashMap<&'a str, &'a FunctionSymbol>,
+    functions: HashMap<&'a FunctionName, &'a FunctionSymbol>,
 }
 
 impl<'a> Encoder<'a> {
@@ -29,9 +32,9 @@ impl<'a> Encoder<'a> {
                 level => argument_levels.extend(level.up_from_one().map(|_| Level::ONE)),
             }
         }
-        let create = |name: &str, max_level| {
-            let symbol = FunctionSymbol::new(name, argument_levels.clone(), max_level);
-            symbol.expect("the name and the levels are valid")
+        let create = |name: &FunctionName, max_level| {
+            let symbol = FunctionSymbol::new(name.clone(), argument_levels.clone(), max_level);
+            symbol.expect("the levels are valid")
         };
         match self.names.functions.get(symbol.name()) {
             Some(names) => names.iter().map(|name| create(name, Level::ONE)).collect(),
@@ -61,13 +64,15 @@ impl<'a> Encoder<'a> {
                 arguments,
             } => {
                 let arguments = self.encode_arguments(function, arguments);
-                match self.names.functions.get(function.as_str()) {
+                match self.names.functions.get(function) {
                     Some(names) => {
-                        let call = |name| LevelExpression::call(name, arguments.iter().cloned());
+                        let call = |name: &FunctionName| {
+                            LevelExpression::call(name.clone(), arguments.iter().cloned())
+                        };
                         names.iter().map(call).collect()
                     }
                     None => {
-                        let call = LevelExpression::call(function, arguments);
+                        let call = LevelExpression::call(function.clone(), arguments);
                         return Condition::comparison(call, operator, level);
                     }
                 }
@@ -93,7 +98,7 @@ impl<'a> Encoder<'a> {
     /// represent a level.
     fn encode_arguments(
         &self,
-        function: &str,
+        function: &FunctionName,
         arguments: &[LevelExpression],
     ) -> Vec<LevelExpression> {
         let symbol = self.functions.get(function);

@@ -1,4 +1,4 @@
-use super::{at_least, model, name};
+use super::{at_least, function_name, model, name};
 use crate::{
     Condition, Essentiality, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
     UpdateFunction,
@@ -70,12 +70,12 @@ fn only_unknown_functions_are_replaced() {
     // The name `f_x` is a variable, and `y` has no essential regulators.
     let two = Level::new(2);
     let symbols = [
-        FunctionSymbol::boolean("f_a", 0).unwrap(),
-        FunctionSymbol::new("f_x_2", [Level::ONE], two).unwrap(),
-        FunctionSymbol::boolean("f_y", 0).unwrap(),
+        FunctionSymbol::boolean(function_name("f_a"), 0),
+        FunctionSymbol::new(function_name("f_x_2"), [Level::ONE], two).unwrap(),
+        FunctionSymbol::boolean(function_name("f_y"), 0),
     ];
     assert_eq!(model.functions(), symbols);
-    let call = LevelExpression::call("f_x_2", [name("a").into()]);
+    let call = LevelExpression::call(function_name("f_x_2"), [name("a").into()]);
     let expected = UpdateFunction::from_expression(call, two).unwrap();
     assert_eq!(model.variables()[2].update_function(), Some(&expected));
     assert_eq!(model.regulations(), original.regulations());
@@ -91,7 +91,7 @@ fn unknown_constants_become_functions_without_arguments() {
     let mut model = model(&[("x", 2, None)]);
     let mut input = model.clone();
     model.turn_unknown_functions_into_symbols();
-    let symbol = FunctionSymbol::new("f_x", [], Level::new(2)).unwrap();
+    let symbol = FunctionSymbol::new(function_name("f_x"), [], Level::new(2)).unwrap();
     assert_eq!(model.functions(), [symbol]);
 
     input.turn_unknown_constants_into_inputs();

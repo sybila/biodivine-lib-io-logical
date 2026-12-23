@@ -139,6 +139,9 @@ format crate and conversion.
   everything is Boolean. More levels are necessary to describe the unknown function of a
   multi-valued variable. The `.aeon` format has no declarations, but with them, a wrong name or a
   missing argument is an error instead of a second unknown function.
+- Variables and functions have separate types of names (`VariableName` and `FunctionName`). Both can
+  be any text that is not empty. The names are independent, so a variable and a function can have
+  the same one, and with two types it is not possible to use one in place of the other by mistake.
 - `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
   is a separate operation, because a missing function and a named one are different things in the
   files, and most conversions should report the first one as it is.

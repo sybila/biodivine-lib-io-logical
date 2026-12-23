@@ -1,6 +1,6 @@
 use crate::{
-    Annotations, Essentiality, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction,
-    Variable, VariableName,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, LevelKind, ModelError, Regulation,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -206,7 +206,7 @@ impl LogicalModel {
     }
 
     /// The uninterpreted function with the given name.
-    pub fn find_function(&self, name: &str) -> Option<&FunctionSymbol> {
+    pub fn find_function(&self, name: &FunctionName) -> Option<&FunctionSymbol> {
         self.functions.iter().find(|it| it.name() == name)
     }
 
@@ -217,12 +217,13 @@ impl LogicalModel {
     ///
     /// ```
     /// use biodivine_lib_io_logical::{
-    ///     FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
-    ///     VariableName,
+    ///     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction,
+    ///     Variable, VariableName,
     /// };
     ///
     /// let a = VariableName::new("a").expect("not empty");
-    /// let call = LevelExpression::call("f", []);
+    /// let f = FunctionName::new("f").expect("not empty");
+    /// let call = LevelExpression::call(f.clone(), []);
     /// let function = UpdateFunction::from_expression(call, Level::ONE).expect("valid");
     /// let mut variable = Variable::new(a.clone());
     /// variable.set_update_function(Some(function)).expect("valid");
@@ -232,8 +233,7 @@ impl LogicalModel {
     /// let issues = model.validate().expect("not cancelled");
     /// assert_eq!(issues[0].code(), "unknown-function");
     ///
-    /// let function = FunctionSymbol::boolean("f", 0).expect("not empty");
-    /// model.add_function(function).expect("a new name");
+    /// model.add_function(FunctionSymbol::boolean(f, 0)).expect("a new name");
     /// assert_eq!(model.validate(), Ok(vec![]));
     /// assert!(model.is_partially_specified(&a));
     /// ```
@@ -243,7 +243,7 @@ impl LogicalModel {
     /// Returns [`ModelError::DuplicateFunction`] when there already is a function with this name.
     pub fn add_function(&mut self, function: FunctionSymbol) -> Result<(), ModelError> {
         if self.find_function(function.name()).is_some() {
-            let name = function.name().to_owned();
+            let name = function.name().clone();
             return Err(ModelError::DuplicateFunction { name });
         }
         self.functions.push(function);
@@ -254,7 +254,7 @@ impl LogicalModel {
     ///
     /// The update functions are not changed. When they use the function, [`LogicalModel::validate`]
     /// reports it.
-    pub fn remove_function(&mut self, name: &str) -> Option<FunctionSymbol> {
+    pub fn remove_function(&mut self, name: &FunctionName) -> Option<FunctionSymbol> {
         let index = self.functions.iter().position(|it| it.name() == name)?;
         Some(self.functions.remove(index))
     }

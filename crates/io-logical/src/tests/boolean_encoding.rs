@@ -1,5 +1,5 @@
 use super::random::Random;
-use super::{State, at_least, call, equal, function, model, name, selected, states};
+use super::{State, at_least, call, equal, function, function_name, model, name, selected, states};
 use crate::{
     ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel,
     Regulation, UpdateFunction, Variable,
@@ -176,7 +176,7 @@ fn unknown_functions_become_symbols() {
     regulate(&mut model, "x", "x");
     let encoded = model.boolean_encoding();
     let symbols = [("f_a", 0), ("f_b", 3), ("f_x_b1", 2), ("f_x_b2", 2)];
-    let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
+    let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(function_name(name), arity));
     assert_eq!(encoded.functions(), symbols);
     let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
     let level = [
@@ -184,7 +184,7 @@ fn unknown_functions_become_symbols() {
         LevelExpression::from(Condition::and([one.clone(), two])),
     ];
     let call = |function: &str, arguments: Vec<LevelExpression>| {
-        let call = LevelExpression::call(function, arguments);
+        let call = LevelExpression::call(function_name(function), arguments);
         Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
     };
     let function = |variable: &str| encoded.find_variable(&name(variable))?.update_function();

@@ -1,4 +1,4 @@
-use crate::{Level, VariableName};
+use crate::{FunctionName, Level, VariableName};
 use std::fmt::{self, Display};
 
 /// The kind of a level in [`ModelError::LevelTooHigh`].
@@ -57,7 +57,7 @@ pub enum ModelError {
     #[error("the model already has a function `{name}`")]
     DuplicateFunction {
         /// The name of the function.
-        name: String,
+        name: FunctionName,
     },
     /// The model has no variable with this name.
     #[error("the model has no variable `{name}`")]

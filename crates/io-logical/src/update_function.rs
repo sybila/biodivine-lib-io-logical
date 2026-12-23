@@ -78,10 +78,11 @@ impl UpdateFunction {
     /// variable. `max_level` is the highest level that the expression can have.
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LevelExpression, UpdateFunction};
+    /// use biodivine_lib_io_logical::{FunctionName, Level, LevelExpression, UpdateFunction};
     ///
     /// // The terms are "2 if f() >= 2" and "1 if f() = 1", and the default level is 0.
-    /// let call = LevelExpression::call("f", []);
+    /// let f = FunctionName::new("f").expect("not empty");
+    /// let call = LevelExpression::call(f, []);
     /// let function = UpdateFunction::from_expression(call, Level::new(2)).expect("valid");
     /// assert_eq!(function.terms().len(), 2);
     /// ```

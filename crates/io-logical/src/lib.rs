@@ -49,7 +49,7 @@
 //! - [`Regulation`] says that one variable influences another one, with a [`Sign`] and an
 //!   [`Essentiality`].
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
-//!   whose values the model does not know.
+//!   whose values the model does not know. It is identified by a [`FunctionName`].
 //! - [`Annotations`] are links to databases, notes, and the authors of the model.
 //!
 //! Operations on models:
@@ -114,7 +114,7 @@ pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::level_expression::LevelExpression;
 pub use crate::logical_model::LogicalModel;
-pub use crate::name::VariableName;
+pub use crate::name::{FunctionName, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::update_function::{Term, UpdateFunction};
 pub use crate::validation::ValidationIssue;

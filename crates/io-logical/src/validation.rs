@@ -1,6 +1,7 @@
 use crate::search::{Satisfiability, Search, State};
 use crate::{
-    FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable, VariableName,
+    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
+    VariableName,
 };
 use biodivine_lib_io_core::Severity;
 use cancel_this::{Cancellable, is_cancelled};
@@ -53,7 +54,7 @@ pub enum ValidationIssue {
         /// The variable with the update function.
         variable: VariableName,
         /// The name of the uninterpreted function.
-        function: String,
+        function: FunctionName,
     },
     /// An uninterpreted function is used with another number of arguments than its declaration has.
     #[error(
@@ -64,7 +65,7 @@ pub enum ValidationIssue {
         /// The variable with the update function.
         variable: VariableName,
         /// The name of the uninterpreted function.
-        function: String,
+        function: FunctionName,
         /// The number of arguments in the declaration.
         expected: usize,
         /// The number of arguments in the update function.
@@ -80,7 +81,7 @@ pub enum ValidationIssue {
         /// The variable with the update function.
         variable: VariableName,
         /// The name of the uninterpreted function.
-        function: String,
+        function: FunctionName,
         /// The position of the argument.
         argument: usize,
         /// The highest level that the argument can have.
@@ -270,7 +271,7 @@ impl LogicalModel {
             max_levels.insert(variable.name(), variable.max_level());
         }
         let functions = self.functions().iter();
-        let functions: HashMap<&str, &FunctionSymbol> =
+        let functions: HashMap<&FunctionName, &FunctionSymbol> =
             functions.map(|it| (it.name(), it)).collect();
         let mut issues = Vec::new();
         let mut seen = HashSet::new();
@@ -340,15 +341,13 @@ fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a Level
 fn validate_calls(
     variable: &Variable,
     max_levels: &HashMap<&VariableName, Level>,
-    functions: &HashMap<&str, &FunctionSymbol>,
+    functions: &HashMap<&FunctionName, &FunctionSymbol>,
     issues: &mut Vec<ValidationIssue>,
 ) {
     // The highest level of an expression, or `None` when it uses something that does not exist.
     let max_level = |expression: &LevelExpression| match expression {
         LevelExpression::Variable(name) => max_levels.get(name).copied(),
-        LevelExpression::Call { function, .. } => {
-            functions.get(function.as_str()).map(|it| it.max_level())
-        }
+        LevelExpression::Call { function, .. } => functions.get(function).map(|it| it.max_level()),
         LevelExpression::Condition(_) => Some(Level::ONE),
     };
     let mut reported = HashSet::new();
@@ -366,7 +365,7 @@ fn validate_calls(
             return;
         };
         let (variable, function) = (variable.name().clone(), function.clone());
-        let Some(symbol) = functions.get(function.as_str()) else {
+        let Some(symbol) = functions.get(&function) else {
             report(ValidationIssue::UnknownFunction { variable, function });
             return;
         };

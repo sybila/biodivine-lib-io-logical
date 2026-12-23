@@ -1,7 +1,7 @@
 use crate::unique_names::UniqueNames;
 use crate::{
-    Condition, Essentiality, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
-    UpdateFunction, VariableName,
+    Condition, Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel,
+    Regulation, UpdateFunction, VariableName,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -39,8 +39,8 @@ impl LogicalModel {
     ///
     /// model.turn_unknown_functions_into_symbols();
     /// let [constant, function] = model.functions() else { panic!("there are two functions") };
-    /// assert_eq!((constant.name(), constant.arity()), ("f_a", 0));
-    /// assert_eq!(function.name(), "f_x");
+    /// assert_eq!((constant.name().as_str(), constant.arity()), ("f_a", 0));
+    /// assert_eq!(function.name().as_str(), "f_x");
     /// assert_eq!(function.argument_levels(), [Level::new(2)]);
     /// assert_eq!(function.max_level(), Level::new(2));
     /// ```
@@ -53,7 +53,7 @@ impl LogicalModel {
         let levels = self.variables.iter().map(|it| (it.name(), it.max_level()));
         let max_levels: HashMap<&VariableName, Level> = levels.collect();
         let variables = self.variables.iter().map(|it| it.name().as_str());
-        let functions = self.functions.iter().map(FunctionSymbol::name);
+        let functions = self.functions.iter().map(|it| it.name().as_str());
         let mut names = UniqueNames::new(variables.chain(functions));
 
         let mut changes = Vec::new();
@@ -66,7 +66,8 @@ impl LogicalModel {
             let arguments = create_arguments(regulations, &max_levels);
             let (arguments, levels): (Vec<_>, Vec<_>) = arguments.into_iter().unzip();
             let name = names.create(&format!("f_{}", variable.name()));
-            let call = LevelExpression::call(&name, arguments);
+            let name = FunctionName::new(name).expect("the name is not empty");
+            let call = LevelExpression::call(name.clone(), arguments);
             let symbol = FunctionSymbol::new(name, levels, variable.max_level());
             let function = UpdateFunction::from_expression(call, variable.max_level());
             let valid = "the level of the variable is valid";

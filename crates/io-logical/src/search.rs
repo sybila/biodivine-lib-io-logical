@@ -1,6 +1,6 @@
 //! Decides whether several conditions can hold in the same state.
 
-use crate::{Condition, Level, LevelExpression, LogicalModel, VariableName};
+use crate::{Condition, FunctionName, Level, LevelExpression, LogicalModel, VariableName};
 use cancel_this::{Cancellable, is_cancelled};
 use std::collections::{BTreeMap, HashMap};
 
@@ -54,7 +54,7 @@ struct Fixed<'a> {
 pub(crate) struct Search<'a> {
     max_levels: HashMap<&'a VariableName, Level>,
     /// The highest result of each uninterpreted function.
-    functions: HashMap<&'a str, Level>,
+    functions: HashMap<&'a FunctionName, Level>,
     max_evaluations: usize,
 }
 
@@ -159,9 +159,7 @@ impl<'a> Search<'a> {
     /// The highest result of a call, or `None` when the function is not declared.
     fn max_result(&self, call: &LevelExpression) -> Option<Level> {
         match call {
-            LevelExpression::Call { function, .. } => {
-                self.functions.get(function.as_str()).copied()
-            }
+            LevelExpression::Call { function, .. } => self.functions.get(function).copied(),
             _ => None,
         }
     }
