@@ -1,3 +1,4 @@
+use crate::conversion::levels::merge_neighbors;
 use crate::search::{Satisfiability, Search};
 use crate::{Condition, LogicalModel, Term, UpdateFunction, VariableName};
 use cancel_this::Cancellable;
@@ -22,7 +23,8 @@ impl LogicalModel {
     }
 
     /// The same as [`LogicalModel::make_terms_disjoint`], but adds at most `limit` parts of
-    /// conditions. When this is not enough, it returns the variable where it stopped, and the model
+    /// conditions. When this is not enough for a function, its neighboring terms with the same level
+    /// are merged. When this does not help, it returns the variable where it stopped, and the model
     /// stays the same.
     pub(crate) fn make_terms_disjoint_within(
         &mut self,
@@ -35,10 +37,18 @@ impl LogicalModel {
                 functions.push(None);
                 continue;
             };
-            let Some(function) = disjoint_function(&search, function, &mut limit)? else {
+            let before = limit;
+            let mut disjoint = disjoint_function(&search, function, &mut limit)?;
+            if disjoint.is_none() {
+                limit = before;
+                let terms = merge_neighbors(function.terms());
+                let merged = UpdateFunction::new(terms, function.default_level());
+                disjoint = disjoint_function(&search, &merged, &mut limit)?;
+            }
+            if disjoint.is_none() {
                 return Ok(Err(variable.name().clone()));
-            };
-            functions.push(Some(function));
+            }
+            functions.push(disjoint);
         }
         for (variable, function) in self.variables.iter_mut().zip(functions) {
             variable

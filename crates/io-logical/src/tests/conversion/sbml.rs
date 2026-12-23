@@ -552,8 +552,15 @@ fn errors_describe_what_cannot_be_written() {
     );
     // Each of the terms can hold together with the ones before it.
     let part = Condition::Or(vec![at_least("a", 1); 1000]);
-    let large = function(&vec![(1, part); 100], 0);
-    let large = model(&[("a", 1, None), ("c", 1, Some(large))]);
+    let with_terms = |level: fn(u32) -> u32| {
+        let terms: Vec<_> = (0..100).map(|it| (level(it), part.clone())).collect();
+        model(&[("a", 1, None), ("c", 1, Some(function(&terms, 0)))])
+    };
+    // Terms that have the same level can be merged.
+    let merged = convert(&with_terms(|_| 1));
+    let merged = merged.variables()[1].update_function().unwrap();
+    assert_eq!(merged.terms().len(), 1);
+    let large = with_terms(|index| index % 2);
     let expected = "`c`: the terms of the update function can hold at the same time, and the \
                     function is too large to change this [function-too-large]";
     assert_eq!(reasons(from_logical(&large, &strict)), [expected]);

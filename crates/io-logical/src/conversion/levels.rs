@@ -200,7 +200,7 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = simplify_terms(function, &max_levels);
         if is_ambiguous(&terms) {
-            terms = merge_neighbors(terms);
+            terms = merge_neighbors(&terms);
         }
         set_terms(variable, terms);
     }
@@ -280,7 +280,7 @@ fn simplify_terms(
 }
 
 /// Merges terms that are next to each other and have the same level.
-fn merge_neighbors(terms: Vec<Term>) -> Vec<Term> {
+pub(crate) fn merge_neighbors(terms: &[Term]) -> Vec<Term> {
     let groups = terms.chunk_by(|a, b| a.level() == b.level());
     let merge = |group: &[Term]| {
         let conditions = group.iter().map(|term| term.condition().clone());
