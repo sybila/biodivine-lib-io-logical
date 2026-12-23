@@ -56,7 +56,7 @@ fn comparisons_of_conditions_are_simplified() {
 
 #[test]
 fn a_function_can_select_the_value_of_an_expression() {
-    let function = UpdateFunction::from_expression(name("x"), Level::new(2));
+    let function = UpdateFunction::from_expression(name("x"), Level::new(2)).unwrap();
     let expected = super::function(&[(2, at_least("x", 2)), (1, equal("x", 1))], 0);
     assert_eq!(function, expected);
     for level in 1..=2 {
@@ -65,8 +65,10 @@ fn a_function_can_select_the_value_of_an_expression() {
     }
     assert_eq!(function.selects_at_least(Level::ZERO), Condition::True);
     assert_eq!(function.selects_at_least(Level::new(3)), Condition::False);
-    let constant = UpdateFunction::from_expression(name("x"), Level::ZERO);
+    let constant = UpdateFunction::from_expression(name("x"), Level::ZERO).unwrap();
     assert_eq!(constant, super::function(&[], 0));
+    let error = UpdateFunction::from_expression(name("x"), Level::new(u32::MAX));
+    assert_eq!(error, Err(too_high(LevelKind::Maximum, u32::MAX, 100)));
 }
 
 #[test]
