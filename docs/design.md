@@ -140,7 +140,9 @@ format crate and conversion.
 
 Each format has its own conventions where the intermediate model needs one:
 
-- *TabularQual:* terms are ordered by descending level, which is what its documentation intends.
+- *TabularQual:* terms are ordered by descending level, which is what its documentation intends. On
+  export, terms that have another order are made disjoint. A level above the `MaxLevel` raises it,
+  because an official example has this mistake.
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
