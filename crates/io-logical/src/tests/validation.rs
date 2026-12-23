@@ -124,6 +124,11 @@ fn uninterpreted_functions_are_not_guessed() {
         (2, Condition::and([without_a, equal("x", 1)])),
     ];
     assert_eq!(term_codes(&conflict), ["not-decidable"]);
+    let y = Some(function(&conflict, 0));
+    let model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None), ("y", 2, y)]);
+    let message = "whether term 2 of `y` is compatible with the others depends on an \
+                   uninterpreted function";
+    assert_eq!(problems(&model), [message]);
 }
 
 /// A model with a function that depends on all combinations of the given number of variables.
@@ -154,15 +159,36 @@ fn large_analyses_are_limited() {
             .add_variable(crate::Variable::new(name(variable)))
             .unwrap();
     }
-    // The search starts with inactive variables, so it has to go through all of them.
+    // The first term does not hold only when all variables are inactive.
     let any = Condition::or(variables.iter().map(|it| at_least(it, 1)));
+    let none = function(&[(1, !any.clone())], 0);
     let mut variable = crate::Variable::new(name("y"));
     let y = function(&[(1, any), (0, Condition::True)], 0);
     variable.set_update_function(Some(y)).unwrap();
     model.add_variable(variable).unwrap();
     let issues = model.validate().unwrap();
     let codes: Vec<_> = issues.iter().map(ValidationIssue::code).collect();
-    assert_eq!(codes, ["analysis-too-large", "analysis-too-large"]);
+    assert_eq!(codes, ["conflicting-terms", "analysis-too-large"]);
+
+    model.set_update_function(&name("y"), Some(none)).unwrap();
+    let message = "whether term 1 of `y` is compatible with the others is too difficult to decide";
+    assert_eq!(problems(&model), [message]);
+    let issue = &model.validate().unwrap()[0];
+    assert_eq!(issue.variable(), &name("y"));
+    assert_eq!(issue.severity(), Severity::Warning);
+}
+
+#[test]
+fn all_problems_of_a_regulation_are_reported() {
+    let mut model = model(&[("x", 2, None), ("y", 1, None)]);
+    let regulation = Regulation::new(name("x"), name("y")).with_threshold(Level::new(2));
+    model.add_regulation(regulation).unwrap();
+    let variable = model.find_variable_mut(&name("x")).unwrap();
+    variable.set_max_level(Level::ONE).unwrap();
+    *model.find_variable_mut(&name("y")).unwrap() = crate::Variable::new(name("z"));
+    let issues = model.validate().unwrap();
+    let codes: Vec<_> = issues.iter().map(ValidationIssue::code).collect();
+    assert_eq!(codes, ["unknown-variable", "threshold-too-high"]);
 }
 
 #[test]

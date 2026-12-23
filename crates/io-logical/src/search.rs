@@ -4,9 +4,10 @@ use crate::{Condition, Level, LogicalModel, VariableName};
 use cancel_this::{Cancellable, is_cancelled};
 use std::collections::{BTreeMap, HashMap};
 
-/// The search stops after this many steps. Real update functions need much less, because most
+/// The search stops after it evaluates this many conditions, where each part of a condition also
+/// counts. This takes less than a second. Real update functions need much less, because most
 /// conditions are decided by a few variables.
-const MAX_STEPS: usize = 1 << 16;
+const MAX_EVALUATIONS: usize = 1 << 26;
 
 /// The search stops when it has to fix the levels of more variables at once. It is recursive, so
 /// this also limits the size of the stack.
@@ -41,6 +42,7 @@ enum Value<'a> {
 /// Answers questions about the conditions of one model.
 pub(crate) struct Search<'a> {
     max_levels: HashMap<&'a VariableName, Level>,
+    max_evaluations: usize,
 }
 
 impl<'a> Search<'a> {
@@ -48,12 +50,17 @@ impl<'a> Search<'a> {
         let max_level = |it: &'a crate::Variable| (it.name(), it.max_level());
         Self {
             max_levels: model.variables().iter().map(max_level).collect(),
+            max_evaluations: MAX_EVALUATIONS,
         }
     }
 
     /// Decides whether there is a state in which each condition has the value next to it.
     pub(crate) fn satisfy(&self, conditions: &[(&Condition, bool)]) -> Cancellable<Satisfiability> {
-        self.search(conditions, &mut BTreeMap::new(), &mut 0)
+        self.search(
+            conditions,
+            &mut BTreeMap::new(),
+            &mut self.max_evaluations.clone(),
+        )
     }
 
     /// Fixes the level of one variable after another, until the value of all conditions is known.
@@ -61,20 +68,18 @@ impl<'a> Search<'a> {
         &self,
         conditions: &[(&'c Condition, bool)],
         levels: &mut BTreeMap<&'c VariableName, Level>,
-        steps: &mut usize,
+        remaining: &mut usize,
     ) -> Cancellable<Satisfiability> {
         is_cancelled!()?;
-        *steps += 1;
-        if *steps > MAX_STEPS || levels.len() > MAX_VARIABLES {
+        if *remaining == 0 || levels.len() > MAX_VARIABLES {
             return Ok(Satisfiability::TooLarge);
         }
-        let values =
-            conditions.iter().map(
-                |(condition, expected)| match self.evaluate(condition, levels) {
-                    Value::Known(value) => Value::Known(value == *expected),
-                    other => other,
-                },
-            );
+        let values = conditions.iter().map(|(condition, expected)| {
+            match self.evaluate(condition, levels, remaining) {
+                Value::Known(value) => Value::Known(value == *expected),
+                other => other,
+            }
+        });
         let variable = match all(values) {
             Value::Known(false) => return Ok(Satisfiability::Unsatisfiable),
             Value::Known(true) => {
@@ -87,11 +92,16 @@ impl<'a> Search<'a> {
         let mut result = Satisfiability::Unsatisfiable;
         for level in 0..=self.max_levels[variable].value() {
             levels.insert(variable, Level::new(level));
-            match self.search(conditions, levels, steps)? {
+            match self.search(conditions, levels, remaining)? {
                 Satisfiability::Unsatisfiable => {}
-                Satisfiability::NotDecidable => result = Satisfiability::NotDecidable,
-                decided => {
-                    result = decided;
+                Satisfiability::TooLarge => result = Satisfiability::TooLarge,
+                Satisfiability::NotDecidable => {
+                    if result != Satisfiability::TooLarge {
+                        result = Satisfiability::NotDecidable;
+                    }
+                }
+                satisfiable => {
+                    result = satisfiable;
                     break;
                 }
             }
@@ -104,7 +114,9 @@ impl<'a> Search<'a> {
         &self,
         condition: &'c Condition,
         levels: &BTreeMap<&'c VariableName, Level>,
+        remaining: &mut usize,
     ) -> Value<'c> {
+        *remaining = remaining.saturating_sub(1);
         match condition {
             Condition::True => Value::Known(true),
             Condition::False => Value::Known(false),
@@ -117,11 +129,13 @@ impl<'a> Search<'a> {
                 None if self.max_levels.contains_key(variable) => Value::Open(variable),
                 None => Value::Opaque,
             },
-            Condition::And(parts) => all(parts.iter().map(|it| self.evaluate(it, levels))),
+            Condition::And(parts) => {
+                all(parts.iter().map(|it| self.evaluate(it, levels, remaining)))
+            }
             Condition::Or(parts) => negate(all(parts
                 .iter()
-                .map(|it| negate(self.evaluate(it, levels))))),
-            Condition::Not(inner) => negate(self.evaluate(inner, levels)),
+                .map(|it| negate(self.evaluate(it, levels, remaining))))),
+            Condition::Not(inner) => negate(self.evaluate(inner, levels, remaining)),
             Condition::Call { .. } => Value::Opaque,
         }
     }
@@ -147,4 +161,25 @@ fn all<'a>(values: impl Iterator<Item = Value<'a>>) -> Value<'a> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Satisfiability, Search};
+    use crate::tests::{at_least, model};
+    use crate::{Condition, Level};
+
+    #[test]
+    fn the_number_of_evaluations_is_limited() {
+        let names = ["a", "b", "c", "d"];
+        let model = model(&names.map(|name| (name, 1, None)));
+        let all = Condition::and(names.map(|name| at_least(name, 1)));
+        let mut search = Search::new(&model);
+        let state = names.map(|name| (crate::tests::name(name), Level::ONE));
+        let found = Satisfiability::Satisfiable(state.to_vec());
+        assert_eq!(search.satisfy(&[(&all, true)]), Ok(found));
+        search.max_evaluations = 10;
+        let result = search.satisfy(&[(&all, true)]);
+        assert_eq!(result, Ok(Satisfiability::TooLarge));
+    }
 }
