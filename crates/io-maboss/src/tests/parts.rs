@@ -47,6 +47,7 @@ fn problems_of_all_files_are_reported() {
     assert_eq!(
         problems(&[
             ("a.cfg", "a"),
+            ("a.cfg", ""),
             ("b.cfg", ""),
             ("b.cfg", ""),
             ("c.txt", ""),
@@ -54,6 +55,7 @@ fn problems_of_all_files_are_reported() {
         ]),
         [
             "unexpected-end-of-input a.cfg 1:2",
+            "unexpected-part a.cfg 1:1",
             "unexpected-part b.cfg 1:1",
             "unexpected-part c.txt 1:1"
         ]
