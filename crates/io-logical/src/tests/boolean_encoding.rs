@@ -1,6 +1,8 @@
 use super::random::Random;
 use super::{State, at_least, equal, function, model, name, selected, states};
-use crate::{ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable};
+use crate::{
+    ComparisonOperator, Condition, Level, LogicalModel, Regulation, UpdateFunction, Variable,
+};
 
 /// The state of the encoded model for a state of the original one.
 fn encode(model: &LogicalModel, encoded: &LogicalModel, state: &State) -> State {
@@ -81,12 +83,13 @@ fn conditions_use_the_new_variables() {
         assert_eq!(actual, Some(&UpdateFunction::boolean(expected)));
     };
     let [one, two] = [at_least("x_b1", 1), at_least("x_b2", 1)];
-    expect(at_least("x", 1), Condition::or([one.clone(), two.clone()]));
-    expect(at_least("x", 2), two.clone());
+    let both = Condition::and([one.clone(), two]);
+    expect(at_least("x", 1), one.clone());
+    expect(at_least("x", 2), both.clone());
     expect(at_least("x", 0), Condition::True);
     expect(at_least("x", 3), Condition::False);
-    expect(equal("x", 0), !Condition::or([one, two.clone()]));
-    expect(equal("x", 2), two);
+    expect(equal("x", 0), !one);
+    expect(equal("x", 2), both);
 }
 
 #[test]
@@ -126,30 +129,56 @@ fn the_highest_level_is_encoded() {
     assert_eq!(model.boolean_encoding().variables().len(), 100);
 }
 
-/// The state of the encoded variables after a synchronous update.
-fn next_bits(encoded: &LogicalModel, bits: &[u32]) -> Vec<u32> {
-    let variables = encoded.variables();
-    let names = variables.iter().map(|it| it.name().clone());
-    let state: State = names.zip(bits.iter().copied().map(Level::new)).collect();
-    let levels = variables.iter().map(|it| selected(it, &state).value());
-    levels.collect()
+#[test]
+fn every_state_represents_a_level_after_one_step() {
+    for seed in 0..500 {
+        let original = Random::new(seed).model();
+        let encoded = original.boolean_encoding();
+        for state in states(&encoded) {
+            let next = |variable| selected(variable, &state) > Level::ZERO;
+            let mut next = encoded.variables().iter().map(next);
+            for variable in original.variables() {
+                let is_specified = !original.is_partially_specified(variable.name());
+                let count = usize::try_from(variable.max_level().value().max(1)).unwrap();
+                let bits: Vec<bool> = next.by_ref().take(count).collect();
+                assert!(!is_specified || bits.is_sorted_by(|lower, higher| lower >= higher));
+            }
+        }
+    }
 }
 
 #[test]
-fn states_without_a_level_can_be_left() {
-    // The level 2 selects 3, and the level 3 selects 0.
-    let function = function(&[(3, equal("x", 2)), (0, equal("x", 3))], 1);
-    let encoded = model(&[("x", 3, Some(function))]).boolean_encoding();
-    // With synchronous updates, these two states are a cycle.
-    assert_eq!(next_bits(&encoded, &[1, 0, 1]), [0, 1, 0]);
-    assert_eq!(next_bits(&encoded, &[0, 1, 0]), [1, 0, 1]);
-    // The variable below an active one can always be activated.
-    for state in 0..8u32 {
-        let bits = [state & 1, (state >> 1) & 1, state >> 2];
-        let next = next_bits(&encoded, &bits);
-        for index in 1..3 {
-            assert!(bits[index] == 0 || next[index - 1] == 1);
-        }
+fn only_partially_specified_variables_have_no_functions() {
+    let mut model = model(&[("a", 1, None), ("x", 2, None), ("y", 2, None)]);
+    let regulation = Regulation::new(name("a"), name("y"));
+    model.add_regulation(regulation).unwrap();
+    let encoded = model.boolean_encoding();
+    let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
+    let keep = [one.clone(), Condition::and([one, two])];
+    let [first, second] = keep.map(|it| Some(UpdateFunction::boolean(it)));
+    let functions = encoded
+        .variables()
+        .iter()
+        .map(|it| it.update_function().cloned());
+    assert_eq!(
+        functions.collect::<Vec<_>>(),
+        [None, first, second, None, None]
+    );
+}
+
+#[test]
+fn update_functions_use_the_other_variables_of_the_same_level() {
+    let function = function(&[(2, at_least("a", 1))], 0);
+    let model = model(&[("a", 1, None), ("x", 2, Some(function))]);
+    let encoded = model.boolean_encoding();
+    let [a, one, two] = ["a", "x_b1", "x_b2"].map(|name| at_least(name, 1));
+    let expected = [
+        Condition::or([a.clone(), Condition::and([one.clone(), two])]),
+        Condition::and([one, a]),
+    ];
+    for (variable, expected) in encoded.variables()[1..].iter().zip(expected) {
+        let expected = UpdateFunction::boolean(expected);
+        assert_eq!(variable.update_function(), Some(&expected));
     }
 }
 
