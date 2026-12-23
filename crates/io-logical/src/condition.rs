@@ -93,12 +93,12 @@ pub enum Condition {
     Or(Vec<Condition>),
     /// True when the inner condition is false.
     Not(Box<Condition>),
-    /// The value of an *uninterpreted* function: the model says which arguments it depends on, but
-    /// not how.
+    /// The value of an *uninterpreted* function: the model says which arguments it can depend on,
+    /// but not how. The function is declared by a [`FunctionSymbol`](crate::FunctionSymbol).
     Call {
         /// The name of the function.
         function: String,
-        /// The arguments of the function.
+        /// The arguments of the function, as many as its declaration says.
         arguments: Vec<Condition>,
     },
 }
@@ -110,6 +110,21 @@ impl Condition {
             variable,
             operator,
             level,
+        }
+    }
+
+    /// Adds the name and the number of arguments of each call to the list, including the calls in
+    /// arguments of other ones.
+    pub(crate) fn find_calls<'a>(&'a self, calls: &mut Vec<(&'a str, usize)>) {
+        if let Condition::Call {
+            function,
+            arguments,
+        } = self
+        {
+            calls.push((function, arguments.len()));
+        }
+        for child in self.children() {
+            child.find_calls(calls);
         }
     }
 
