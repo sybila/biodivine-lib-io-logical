@@ -144,6 +144,9 @@ Each format has its own conventions where the intermediate model needs one:
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
+  This has a size limit, above which the export fails. A variable that is regulated but has no
+  update function is a transition without a list of terms. The format requires the list, but AEON
+  writes such documents too, and the alternative is to invent a function.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
 - *Inputs* are written to `.bnet`, BooleanNet and MaBoSS as identity functions. An option omits
   them where the format allows it, but an input that nothing references is always written, so it

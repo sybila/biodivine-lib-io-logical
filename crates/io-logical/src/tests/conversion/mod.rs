@@ -4,6 +4,7 @@
 mod aeon;
 mod bnet;
 mod booleannet;
+mod sbml;
 
 use super::{name, selected, states};
 use crate::{
