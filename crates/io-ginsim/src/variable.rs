@@ -236,8 +236,8 @@ pub(crate) fn level(element: &XmlElement, attribute: &str) -> Option<u32> {
 ///
 /// - the identifier of an edge;
 /// - `source:target`, when there is only one edge between these variables;
-/// - `source:target:level`, when no edge has this identifier. It is active when the source has
-///   exactly this level.
+/// - `source:target:level`, for the edge that begins at this level, when no edge has this
+///   identifier.
 ///
 /// ```
 /// use biodivine_lib_io_ginsim::Parameter;
