@@ -53,7 +53,6 @@
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
 //! | `probabilistic-model` | error | a rule has a probability |
 //! | `repeated-target` | error | a variable has several rules |
-//! | `too-many-levels` | error | a variable has too many levels for the Boolean encoding |
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!

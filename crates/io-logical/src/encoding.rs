@@ -1,7 +1,6 @@
 use crate::conversion::names::UniqueNames;
 use crate::{
-    ComparisonOperator, Condition, Level, LevelKind, LogicalModel, ModelError, UpdateFunction,
-    Variable, VariableName,
+    ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable, VariableName,
 };
 use std::collections::HashMap;
 
@@ -9,9 +8,6 @@ use std::collections::HashMap;
 type Bits = Vec<VariableName>;
 
 impl LogicalModel {
-    /// The highest maximum level of a variable that [`LogicalModel::boolean_encoding`] accepts.
-    pub const HIGHEST_ENCODED_LEVEL: Level = Level::new(100);
-
     /// Creates a Boolean model that behaves similarly to this one.
     ///
     /// Each variable `x` with a maximum level `m` above 1 is replaced by the Boolean variables
@@ -24,8 +20,15 @@ impl LogicalModel {
     /// | 1 | 1 | 0 | 2 |
     /// | 1 | 1 | 1 | 3 |
     ///
+    /// This is the encoding of Van Ham, as described by Didier, Remy and Chaouiya in [Mapping
+    /// multivalued onto Boolean dynamics](https://hal.science/hal-00656334) (2011).
+    ///
     /// The states in which a lower variable is not active, but a higher one is, do not represent a
-    /// level. They are never reached from the other states.
+    /// level. They are never reached from the other states. The original encoding does not define
+    /// what happens in them. Here, the highest active variable decides the level, and the lower ones
+    /// can be activated one after another. With asynchronous updates, a state that represents a level
+    /// can therefore always be reached. With synchronous updates, there can be additional cycles of
+    /// states that do not represent a level.
     ///
     /// The variable `x_bk` is updated to `(f & x_b(k-1)) | x_b(k+1)`, where `f` is the condition
     /// under which the update function of `x` selects at least the level `k`. The update functions
@@ -52,17 +55,12 @@ impl LogicalModel {
     /// let mut model = LogicalModel::new();
     /// model.add_variable(variable).expect("a new name");
     ///
-    /// let encoded = model.boolean_encoding().expect("the maximum level is low");
+    /// let encoded = model.boolean_encoding();
     /// let names: Vec<&str> = encoded.variables().iter().map(|it| it.name().as_str()).collect();
     /// assert_eq!(names, ["x_b1", "x_b2"]);
     /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ModelError::LevelTooHigh`] when the maximum level of a variable is higher than
-    /// [`LogicalModel::HIGHEST_ENCODED_LEVEL`].
-    pub fn boolean_encoding(&self) -> Result<LogicalModel, ModelError> {
-        let bits = self.choose_bits()?;
+    pub fn boolean_encoding(&self) -> LogicalModel {
+        let bits = self.choose_bits();
         let encode_condition = |condition: &Condition| {
             condition.map_comparisons(&|name, operator, level| match bits.get(name) {
                 Some(bits) => encode_comparison(bits, operator, level),
@@ -81,25 +79,24 @@ impl LogicalModel {
                 result.variables.push(variable);
             }
         }
-        Ok(result)
+        result
     }
 
     /// Chooses the names of the Boolean variables for each variable that has to be replaced.
-    fn choose_bits(&self) -> Result<HashMap<&VariableName, Bits>, ModelError> {
+    fn choose_bits(&self) -> HashMap<&VariableName, Bits> {
         let mut unique = UniqueNames::new(self.variables().iter().map(|it| it.name().as_str()));
         let mut bits = HashMap::new();
         for variable in self.variables() {
             if variable.max_level() <= Level::ONE {
                 continue;
             }
-            LevelKind::Maximum.check(variable.max_level(), Self::HIGHEST_ENCODED_LEVEL)?;
             let names = variable.max_level().up_from_one().map(|level| {
                 let name = unique.create(&format!("{}_b{level}", variable.name()));
                 VariableName::new(name).expect("the name is not empty")
             });
             bits.insert(variable.name(), names.collect());
         }
-        Ok(bits)
+        bits
     }
 }
 
