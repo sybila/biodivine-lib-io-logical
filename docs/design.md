@@ -147,9 +147,9 @@ Each format has its own conventions where the intermediate model needs one:
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
-- *Inputs* are written to `.bnet`, BooleanNet and MaBoSS as identity functions. An option omits
-  them where the format allows it, but an input that nothing references is always written, so it
-  cannot disappear. Reading `x, x` gives an identity function.
+- *Inputs* are written to `.bnet` and BooleanNet as identity functions, so an input that nothing
+  references cannot disappear. Reading `x, x` gives an identity function. MaBoSS has its own way to
+  write an input: a node without attributes. It never changes, so there is no need for an option.
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
@@ -158,13 +158,25 @@ Each format has its own conventions where the intermediate model needs one:
   Annotations and a single initial state are converted. The layout and other entries of the archive
   (perturbations, simulation settings) are kept when a GINsim model is edited and saved, and
   reported when one is converted.
-- *MaBoSS:* a model is a `.bnd` and an optional list of `.cfg` files. The rates define the
-  dynamics, not the `logic` attribute. With parameter values from the configuration, the Boolean
-  function of `x` is `(!x & rate_up > 0) | (x & !(rate_down > 0))`. The loss of the rates is
-  reported, and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is
-  not decidable from zero tests, the conversion gives an error that names it. On export,
-  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1
-  in the `.cfg`.
+- *MaBoSS:* the conversion uses a `.bnd` file and one `.cfg` file, because the parameters in the
+  `.cfg` file can change the function of a node. The caller chooses the file when there are several,
+  and `from_logical` returns both parts without file names. The rates define the dynamics, not the
+  `logic` attribute. The Boolean function of `x` is
+  `(!x & rate_up > 0) | (x & !(rate_down > 0))`. It is written in the form of `logic` when both are
+  the same function. Otherwise, numbers are replaced by conditions, and arithmetic with several
+  nodes is evaluated in all states of these nodes, up to a limit. The loss of the rates is reported,
+  and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is not a
+  finite number, the conversion gives an error that names it. On export,
+  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1 in
+  the `.cfg`. An initial level is the value of `istate`. It is reported as lost when it is random.
+- *BMA:* update functions are arithmetic over scaled levels. They are read as the conditions under
+  which the rounded result reaches each level, and written as `max`, `min` and `1 - x` over
+  conditions that are 0 or 1. Ranges are shifted to start at zero. A variable without a function has
+  the default one, `avg(activators) - avg(inhibitors)`, so it is not an input. BMA moves a variable
+  by at most one level per step; the intermediate model does not describe steps, so this is only
+  documented. An unknown sign of a regulation is written as the one that follows from the form of
+  the update function, and a grid is written as the layout, because BMA does not show models without
+  one.
 
 ## 10. Multi-valued to Boolean conversion
 

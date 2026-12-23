@@ -2,9 +2,11 @@
 //! are in the other modules.
 
 mod aeon;
+mod bma;
 mod bnet;
 mod booleannet;
 mod ginsim;
+mod maboss;
 mod tabular_qual;
 
 use super::{name, selected, states};

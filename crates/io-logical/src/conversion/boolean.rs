@@ -8,6 +8,7 @@ use crate::{
     LogicalModel, Regulation, UpdateFunction, VariableName,
 };
 use biodivine_lib_io_core::{Expression, Span};
+use std::collections::HashSet;
 
 /// Changes a model so that a Boolean format can express its variables and their names.
 pub(crate) fn prepare(
@@ -17,7 +18,6 @@ pub(crate) fn prepare(
     log: &mut Log,
 ) -> Result<LogicalModel, ConversionError> {
     log.check_structure(model)?;
-
     let mut multi_valued = model
         .variables()
         .iter()
@@ -62,7 +62,24 @@ pub(crate) fn prepare(
 /// Turns inputs into identities, and reports an error for every other variable without an update
 /// function.
 pub(crate) fn require_functions(model: &mut LogicalModel, log: &mut Log) {
+    let missing = |it: &&crate::Variable| it.update_function().is_none();
+    let before: Vec<_> = model.variables().iter().filter(missing).cloned().collect();
     model.turn_inputs_into_identities();
+    let after: HashSet<_> = model
+        .variables()
+        .iter()
+        .filter(missing)
+        .map(|it| it.name())
+        .collect();
+    for input in before.iter().filter(|it| !after.contains(it.name())) {
+        let message = "the format has no inputs, so its update function keeps its level";
+        log.report("input-as-identity", Some(input.name()), message);
+    }
+    check_functions(model, log);
+}
+
+/// Reports an error for every variable without an update function.
+pub(crate) fn check_functions(model: &LogicalModel, log: &mut Log) {
     for variable in model.variables() {
         if variable.update_function().is_none() {
             let message = "the variable is regulated, but it has no update function";
@@ -159,7 +176,6 @@ impl Syntax<'_> {
         }
     }
 
-    /// Writes "and" or "or". The value of the condition is `empty` when there are no parts.
     /// Uses the opposite operator for a comparison. `!x >= 2` would be confusing, and the official
     /// parser of TabularQual does not accept it.
     fn negate(&self, expression: Expression) -> Expression {
@@ -183,6 +199,7 @@ impl Syntax<'_> {
         Expression::infix(*left, opposite, *right)
     }
 
+    /// Writes "and" or "or". The value of the condition is `empty` when there are no parts.
     fn write_nary(
         &self,
         operator: &str,
@@ -257,14 +274,14 @@ impl Expansion {
         }
     }
 
-    /// Reduces the number of parts that can still be repeated.
-    pub(crate) fn reserve(&mut self, size: usize) -> Result<(), TooLarge> {
-        self.remaining = self.remaining.checked_sub(size).ok_or(TooLarge)?;
+    /// Counts work or memory that is not proportional to the size of the model.
+    pub(crate) fn spend(&mut self, amount: usize) -> Result<(), TooLarge> {
+        self.remaining = self.remaining.checked_sub(amount).ok_or(TooLarge)?;
         Ok(())
     }
 
-    fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
-        self.reserve(condition.size())?;
+    pub(crate) fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
+        self.spend(condition.size())?;
         Ok(condition.clone())
     }
 
@@ -286,6 +303,18 @@ impl Expansion {
     ) -> Result<Condition, TooLarge> {
         let both = Condition::and([self.repeat(&left)?, self.repeat(&right)?]);
         Ok(Condition::or([both, Condition::and([!left, !right])]))
+    }
+
+    /// The condition that `on_true` holds if `condition` does, and `on_false` otherwise.
+    pub(crate) fn conditional(
+        &mut self,
+        condition: Condition,
+        on_true: Condition,
+        on_false: Condition,
+    ) -> Result<Condition, TooLarge> {
+        let when_true = Condition::and([self.repeat(&condition)?, on_true]);
+        let when_false = Condition::and([!condition, on_false]);
+        Ok(Condition::or([when_true, when_false]))
     }
 
     /// The condition that at least `count` of the operands hold.

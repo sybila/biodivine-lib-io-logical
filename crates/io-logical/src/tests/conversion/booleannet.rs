@@ -50,10 +50,13 @@ fn the_order_and_the_initial_values_are_kept() {
 
 #[test]
 fn reports_describe_what_is_different() {
-    let file = parse("# One.\na = Random\n1: a* = b\n2: b* = not a\nc* = 1\n");
+    let file = parse(
+        "# One.\na = b = c = True\na = Random\nb = False\nc = True\n1: a* = b\n2: b* = not a\nc* = 1\n",
+    );
     assert_eq!(
         report(to_logical(&file)),
         [
+            "2 repeated initial values are not included [repeated-initial-values-dropped]",
             "1 random initial value is not included [random-initial-values-dropped]",
             "2 ranks are not included [ranks-dropped]",
             "1 comment is not included [comments-dropped]",
@@ -71,6 +74,8 @@ fn reports_describe_what_is_different() {
         report(Ok(written)),
         [
             "`not`: the new name is `_not` [renamed]",
+            "`_not`: the format has no inputs, so its update function keeps its level \
+             [input-as-identity]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "4 annotations are not included [annotations-dropped]",
@@ -93,10 +98,11 @@ fn the_deepest_functions_are_converted() {
 
 #[test]
 fn errors_describe_what_is_not_possible() {
-    let file = parse("a* = b\na* = c\nb* = not Random\nc* = b and 2\n");
+    let file = parse("a* = Random\na* = c\nb* = not Random\nc* = b and 2\n");
     assert_eq!(
         reasons(to_logical(&file)),
         [
+            "`a`: the common model has no random values [random-constant]",
             "`a`: the variable has several rules [repeated-target]",
             "`b`: the common model has no random values [random-constant]",
             "`c`: the number `2` is not a Boolean value [invalid-number]",

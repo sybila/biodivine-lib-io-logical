@@ -216,7 +216,7 @@ pub(crate) fn normalize_functions(
             // In the worst case, each condition is repeated in all terms after it.
             let sizes = terms.iter().rev().enumerate();
             let size = sizes.map(|(count, term)| count * term.condition().size());
-            if expansion.reserve(size.sum()).is_err() {
+            if expansion.spend(size.sum()).is_err() {
                 let message = "the update function has too many terms with large conditions";
                 log.error(TooLarge::CODE, Some(variable.name()), message);
                 continue;

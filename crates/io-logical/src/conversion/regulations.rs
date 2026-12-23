@@ -1,0 +1,76 @@
+use crate::conversion::log::Log;
+use crate::{Essentiality, LogicalModel, Regulation, Sign, VariableName};
+use std::collections::{HashMap, HashSet};
+
+/// Merges the regulations with the same source and target, at the position of the first one.
+///
+/// The sign of a positive and a negative regulation together is [`Sign::Dual`].
+pub(crate) fn merge_regulations(regulations: &[Regulation], log: &mut Log) -> Vec<Regulation> {
+    let mut result: Vec<Regulation> = Vec::new();
+    let mut positions = HashMap::new();
+    let mut merged = HashSet::new();
+    for regulation in regulations {
+        let pair = (regulation.source(), regulation.target());
+        let position = *positions.entry(pair).or_insert(result.len());
+        let Some(first) = result.get_mut(position) else {
+            result.push(regulation.clone());
+            continue;
+        };
+        *first = first
+            .clone()
+            .with_sign(merge_signs(first.sign(), regulation.sign()));
+        if regulation.essentiality() == Essentiality::Essential {
+            *first = first.clone().with_essentiality(Essentiality::Essential);
+        }
+        if merged.insert(pair) {
+            let source = regulation.source();
+            let message = format!("several regulations by `{source}` are written as one");
+            log.report("regulations-merged", Some(regulation.target()), message);
+        }
+    }
+    result
+}
+
+/// The sign of two regulations together.
+pub(crate) fn merge_signs(first: Sign, second: Sign) -> Sign {
+    match (first, second) {
+        (Sign::Unknown, _) | (_, Sign::Unknown) => Sign::Unknown,
+        _ if first == second => first,
+        _ => Sign::Dual,
+    }
+}
+
+/// Adds a regulation for each variable that is used in an update function without one.
+pub(crate) fn add_missing_regulations(
+    model: &LogicalModel,
+    mut regulations: Vec<Regulation>,
+    log: &mut Log,
+) -> Vec<Regulation> {
+    let mut known: HashSet<(VariableName, VariableName)> = HashSet::new();
+    for regulation in &regulations {
+        known.insert((regulation.source().clone(), regulation.target().clone()));
+    }
+    for variable in model.variables() {
+        let mut used = Vec::new();
+        for term in variable
+            .update_function()
+            .into_iter()
+            .flat_map(|it| it.terms())
+        {
+            term.condition().find_variables(&mut used);
+        }
+        let mut sources = Vec::new();
+        for source in used {
+            if known.insert((source.clone(), variable.name().clone())) {
+                sources.push(format!("`{source}`"));
+                regulations.push(Regulation::new(source.clone(), variable.name().clone()));
+            }
+        }
+        if !sources.is_empty() {
+            let sources = sources.join(", ");
+            let message = format!("the update function uses {sources} without a regulation");
+            log.report("regulations-added", Some(variable.name()), message);
+        }
+    }
+    regulations
+}

@@ -6,6 +6,7 @@ pub(crate) mod levels;
 pub(crate) mod log;
 pub(crate) mod names;
 mod options;
+pub(crate) mod regulations;
 mod result;
 
 pub use options::{ConversionOptions, Dynamics, Renaming};

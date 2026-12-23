@@ -123,7 +123,9 @@ fn number_of(name: &str, prefix: &str) -> Option<u32> {
     let number = name.strip_prefix(prefix)?;
     match number {
         "" => Some(1),
-        _ if number.bytes().all(|byte| byte.is_ascii_digit()) => number.parse().ok(),
+        _ if number.bytes().all(|byte| byte.is_ascii_digit()) => {
+            number.parse().ok().filter(|number| *number > 0)
+        }
         _ => None,
     }
 }

@@ -35,8 +35,8 @@
 //!   either. GINsim keeps it at the level 0.
 //! - When a level of an update function is above the maximum level of the variable, the maximum is
 //!   raised.
-//! - Edges are regulations, and `minvalue` is the threshold. An edge with different effects for its
-//!   levels has the sign [`Sign::Dual`], or [`Sign::Unknown`] if one of the effects is unknown.
+//! - Edges are regulations, and `minvalue` is the threshold. An edge with several items in `effects`
+//!   becomes one regulation for each of them.
 //! - Links are annotations with the qualifier `link`, and comments are notes. The common model has
 //!   no annotations of regulations, so they are added to the annotations of the target.
 //! - A variable has an initial level when the file has only one initial state, and this state has
@@ -88,7 +88,6 @@
 //! | `annotations-moved` | report | annotations of edges are added to the target |
 //! | `archive-files-dropped` | report | the archive has other files, such as perturbations or simulation settings |
 //! | `display-names-dropped` | report | an XML file cannot contain a display name |
-//! | `effects-dropped` | report | an edge has a list of effects, which is replaced by one sign |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `initial-levels-dropped` | report | an initial state has several levels for a variable, a level that is too high, or an unknown variable |
 //! | `initial-state-names-dropped` | report | the common model has no name of the initial state |
@@ -107,7 +106,6 @@
 //! | `thresholds-changed` | report | a regulation gets the thresholds from the update function |
 //! | `thresholds-dropped` | report | a threshold is above the maximum level of the source |
 //! | `unknown-content-dropped` | report | an element or an attribute is not a part of the format, or it is a style |
-//! | `upper-thresholds-dropped` | report | an edge is not active at high levels of the source |
 //! | `cancelled` | error | a trigger of the crate [`cancel_this`] stopped the conversion |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | an update function is too large after a necessary change |
@@ -233,14 +231,7 @@ fn read_edges(
     result: &mut LogicalModel,
     log: &mut Log,
 ) {
-    let mut thresholds: HashMap<(&str, &str), BTreeSet<u32>> = HashMap::new();
-    for edge in model.edges() {
-        let levels = thresholds
-            .entry((edge.source(), edge.target()))
-            .or_default();
-        levels.insert(threshold(edge).unwrap_or(1));
-    }
-    let (mut of_inputs, mut too_high, mut upper, mut effects, mut moved) = (0, 0, 0, 0, 0);
+    let (mut of_inputs, mut too_high, mut moved) = (0, 0, 0);
     for edge in model.edges() {
         let target = positions[edge.target()];
         if model.variables()[target].is_input() {
@@ -252,47 +243,31 @@ fn read_edges(
 
         let source = &result.variables[positions[edge.source()]];
         let highest = source.max_level().value();
-        let mut regulation = Regulation::new(source.name().clone(), name(edge.target()));
-        match threshold(edge) {
-            Some(level) if level > highest => too_high += 1,
-            Some(level) => regulation = regulation.with_threshold(Level::new(level)),
-            None => {}
+        let regulation = Regulation::new(source.name().clone(), name(edge.target()));
+        let mut parts: Vec<_> = edge
+            .effects()
+            .map(|(level, sign)| (Some(level), Some(sign)))
+            .collect();
+        if parts.is_empty() {
+            parts.push((edge.min_level(), edge.sign()));
         }
-        // An edge usually ends where the next one begins.
-        let first = threshold(edge).unwrap_or(1).saturating_add(1);
-        let mut later = thresholds[&(edge.source(), edge.target())].range(first..);
-        let next = later.next().map_or(highest, |next| highest.min(next - 1));
-        upper += usize::from(edge.max_level().is_some_and(|it| it.min(highest) != next));
-
-        let mut signs = edge.effects().map(|(_, sign)| read_sign(sign));
-        let sign = match (edge.sign(), signs.next()) {
-            (Some(sign), _) => read_sign(sign),
-            (None, None) => Sign::Unknown,
-            (None, Some(first)) => {
-                effects += 1;
-                signs.fold(first, |all, sign| match (all, sign) {
-                    (Sign::Unknown, _) | (_, Sign::Unknown) => Sign::Unknown,
-                    _ if all == sign => sign,
-                    _ => Sign::Dual,
-                })
+        for (threshold, sign) in parts {
+            let mut regulation = regulation.clone();
+            match threshold {
+                Some(level) if level > highest => too_high += 1,
+                Some(level) => regulation = regulation.with_threshold(Level::new(level)),
+                None => {}
             }
-        };
-        result.regulations.push(regulation.with_sign(sign));
+            let sign = sign.map_or(Sign::Unknown, read_sign);
+            result.regulations.push(regulation.with_sign(sign));
+        }
     }
     log.dropped("regulations-dropped", of_inputs, "regulation");
     log.dropped("thresholds-dropped", too_high, "threshold");
-    log.dropped("upper-thresholds-dropped", upper, "upper threshold");
-    log.dropped("effects-dropped", effects, "effect list");
     if moved > 0 {
         let message = format!("annotations of edges are added to their targets ({moved})");
         log.report("annotations-moved", None, message);
     }
-}
-
-/// The lowest level of the source at which the edge has an effect, if the file gives it.
-fn threshold(edge: &Edge) -> Option<u32> {
-    let effects = edge.effects().map(|(level, _)| level);
-    edge.min_level().or(effects.min())
 }
 
 fn read_sign(sign: format::Sign) -> Sign {
@@ -770,7 +745,7 @@ impl FunctionWriter<'_> {
                 let mut sources = Vec::new();
                 term.condition().find_variables(&mut sources);
                 let size = sources.iter().map(|it| self.edges[it].edges.len());
-                if expansion.reserve(size.sum()).is_err() {
+                if expansion.spend(size.sum()).is_err() {
                     let message = "the update function needs too many references to edges";
                     return Err((TooLarge::CODE, message.to_owned()));
                 }

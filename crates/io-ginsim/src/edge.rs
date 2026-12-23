@@ -3,6 +3,7 @@ use crate::error::ModelError;
 use crate::expression::is_valid_id;
 use crate::variable::{check_word, level};
 use crate::xml::XmlElement;
+use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 
 /// The effect of a regulator.
@@ -43,9 +44,9 @@ impl Display for Sign {
 
 /// An edge of a model: a regulation of one variable by another one, or by itself.
 ///
-/// An edge is *active* when the level of its source is between [`Edge::min_level`] and
-/// [`Edge::max_level`]. There can be several edges between the same variables, for example with
-/// different signs for different levels.
+/// An edge is *active* from the level [`Edge::min_level`] of its source. There can be several edges
+/// between the same variables, for example with different signs for different levels. Then each of
+/// them ends where the next one begins.
 ///
 /// ```
 /// use biodivine_lib_io_ginsim::{Edge, Sign};
@@ -113,8 +114,7 @@ impl Edge {
     /// The lowest level of the source for which the edge is active (the *threshold*). An edge
     /// without it is active from level 1.
     ///
-    /// The difference between a missing level and level 1 is important for
-    /// [references](crate#references) in expressions.
+    /// When the edge has [effects](Edge::effects), it begins at their levels instead.
     pub fn min_level(&self) -> Option<u32> {
         level(&self.element, "minvalue")
     }
@@ -124,8 +124,8 @@ impl Edge {
         self.element.set_attribute("minvalue", level);
     }
 
-    /// The highest level of the source for which the edge is active. An edge without it has no such
-    /// limit.
+    /// The highest level of the source for which the edge is active. This is only information for the
+    /// reader: GINsim writes it when there is a next edge, but it does not use it.
     pub fn max_level(&self) -> Option<u32> {
         level(&self.element, "maxvalue")
     }
@@ -133,6 +133,15 @@ impl Edge {
     /// Sets or removes the highest active level.
     pub fn set_max_level(&mut self, level: Option<u32>) {
         self.element.set_attribute("maxvalue", level);
+    }
+
+    /// The levels at which the edge begins. There can be several ones only when it has effects.
+    pub(crate) fn active_from(&self) -> BTreeSet<u32> {
+        let mut levels: BTreeSet<u32> = self.effects().map(|(level, _)| level).collect();
+        if levels.is_empty() {
+            levels.insert(self.min_level().unwrap_or(1));
+        }
+        levels
     }
 
     /// The sign, if it is given. Some edges have [`Edge::effects`] instead.

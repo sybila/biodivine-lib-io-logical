@@ -169,8 +169,6 @@ fn losses_of_reading_are_reported() {
             "1 update function is not included [input-functions-dropped]",
             "1 regulation is not included [regulations-dropped]",
             "1 threshold is not included [thresholds-dropped]",
-            "1 upper threshold is not included [upper-thresholds-dropped]",
-            "1 effect list is not included [effects-dropped]",
             "annotations of edges are added to their targets (1) [annotations-moved]",
             "2 layout settings are not included [layout-dropped]",
             "2 other elements are not included [unknown-content-dropped]",
@@ -182,8 +180,14 @@ fn losses_of_reading_are_reported() {
     assert_eq!(a.display_name(), Some("Gene"));
     assert_eq!(a.annotations().links, [Annotation::new("link", "pubmed:1")]);
     assert_eq!(a.annotations().notes, ["note", "edge"]);
-    let signs: Vec<_> = model.regulations().iter().map(Regulation::sign).collect();
-    assert_eq!(signs, [Sign::Unknown, Sign::Dual]);
+    let regulations = model.regulations().iter();
+    let regulations: Vec<_> = regulations.map(|it| (it.threshold(), it.sign())).collect();
+    let expected = [
+        (None, Sign::Unknown),
+        (Some(Level::ONE), Sign::Positive),
+        (Some(Level::new(2)), Sign::Negative),
+    ];
+    assert_eq!(regulations, expected);
 }
 
 #[test]
