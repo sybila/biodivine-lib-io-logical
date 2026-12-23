@@ -128,21 +128,22 @@ fn initial_values_are_read() {
         "$p = 0.25; a.istate = $p; b.ISTATE = 0; c.istate = -1; d.istate = 1; d.istate = 0;
         [e, f].istate = 0.5 [1, 0], 0.5 [1, 1], 0 [0, 0]; [g].istate = 0 [1];
         unknown.istate = 1; h.istate = 1; h.istate = $q; [i].istate = 1 [0, 1];
-        [i].istate = $q [0], 1 [1]; j.istate = 1e308 * 1e308;";
-    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+        [i].istate = $q [0], 1 [1]; j.istate = 1e308 * 1e308;
+        [k].istate = 1 [-1]; [l].istate = 0 [0], 0 [1];";
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
     let network = names.map(|name| format!("node {name} {{}}\n")).concat();
     let model = read(&network, config).unwrap();
     let levels = model.value().variables().iter();
     let levels: Vec<_> = levels
         .map(|it| it.initial_level().map(Level::value))
         .collect();
-    let expected = [1, 0, 2, 0, 1, 2, 1, 1, 2, 2];
+    let expected = [1, 0, 2, 0, 1, 2, 1, 1, 2, 2, 2, 2];
     assert_eq!(levels, expected.map(|level| (level < 2).then_some(level)));
     assert_eq!(
         report(Ok(model)),
         [
             "2 random initial values are not included [random-initial-values-dropped]",
-            "5 invalid initial values are not included [invalid-initial-values-dropped]",
+            "7 invalid initial values are not included [invalid-initial-values-dropped]",
             "1 parameter is not included [parameters-dropped]",
         ]
     );
