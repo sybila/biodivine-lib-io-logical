@@ -1,4 +1,4 @@
-use crate::{Condition, Level};
+use crate::{ComparisonOperator, Condition, Level, LevelExpression};
 
 /// One term of an [`UpdateFunction`]: a level, and the condition that selects it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -72,6 +72,43 @@ impl UpdateFunction {
         Self::new(vec![Term::new(Level::ONE, condition)], Level::ZERO)
     }
 
+    /// Creates the function that always selects the value of an expression, such as the level of a
+    /// variable. `max_level` is the highest level that the expression can have.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Level, LevelExpression, UpdateFunction};
+    ///
+    /// // The terms are "2 if f() >= 2" and "1 if f() = 1", and the default level is 0.
+    /// let function = UpdateFunction::from_expression(LevelExpression::call("f", []), Level::new(2));
+    /// assert_eq!(function.terms().len(), 2);
+    /// ```
+    pub fn from_expression(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
+        let expression = expression.into();
+        let terms = max_level.up_from_one().rev().map(|level| {
+            let operator = if level == max_level {
+                ComparisonOperator::GreaterOrEqual
+            } else {
+                ComparisonOperator::Equal
+            };
+            let condition = Condition::comparison(expression.clone(), operator, level);
+            Term::new(level, condition)
+        });
+        Self::new(terms.collect(), Level::ZERO)
+    }
+
+    /// The expression from which [`UpdateFunction::from_expression`] creates this function.
+    fn as_expression(&self) -> Option<&LevelExpression> {
+        let first = self.terms.first()?;
+        let Condition::Comparison { expression, .. } = first.condition() else {
+            return None;
+        };
+        // The number of terms is compared first, because it can be much lower than the level.
+        let count = usize::try_from(first.level().value()).ok()?;
+        let is_same = self.terms.len() == count
+            && *self == Self::from_expression(expression.clone(), first.level());
+        is_same.then_some(expression)
+    }
+
     /// The terms. Their order matters, because the first one that holds is used.
     pub fn terms(&self) -> &[Term] {
         &self.terms
@@ -87,6 +124,13 @@ impl UpdateFunction {
     /// For a Boolean variable and [`Level::ONE`], this is the update function as a single
     /// condition.
     pub fn selects_at_least(&self, level: Level) -> Condition {
+        if level > Level::ZERO
+            && level <= self.highest_level()
+            && let Some(expression) = self.as_expression()
+        {
+            let operator = ComparisonOperator::GreaterOrEqual;
+            return Condition::comparison(expression.clone(), operator, level);
+        }
         let mut result = if self.default_level >= level {
             Condition::True
         } else {
