@@ -18,7 +18,9 @@ review.
 - `make verify` runs every gate: format check, Clippy with warnings denied, the test suites, a real
   build with the minimum supported Rust version (1.95), and rustdoc with warnings denied. It must
   pass before a change is committed.
-- `make build`, `make test`, `make lint`, `make docs` run single gates.
+- `make build`, `make test`, `make lint`, `make docs` run single gates for the crates in `crates/`.
+- `make verify-py-sys` runs the gates of the Python wrapper crate. Cargo commands without `-p` or
+  `--workspace` do not build it. After a change of a public Rust API, change the wrapper too.
 
 ## Rules
 
@@ -51,6 +53,7 @@ review.
 | `crates/io-tabular-qual` | the TabularQual format (CSV and XLSX) |
 | `crates/io-ginsim` | GINsim archives |
 | `crates/io-logical` | the common model of all formats, and the conversions to and from it |
+| `biodivine-lib-io-logical-py-sys` | the Python classes for all crates; its README explains the structure |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |
 

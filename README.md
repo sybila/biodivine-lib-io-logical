@@ -25,6 +25,10 @@ The crates are added one at a time. Available now:
 | [`biodivine-lib-io-ginsim`](crates/io-ginsim) | GINsim archives |
 | [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of `.aeon`, `.bnet`, BooleanNet, MaBoSS and BMA; the others will follow |
 
+The crate [`biodivine-lib-io-logical-py-sys`](biodivine-lib-io-logical-py-sys) has Python classes
+for all these crates. It is not published on crates.io; the repository
+[`biodivine-py`](https://github.com/sybila/biodivine-py) uses it for its Python package.
+
 SBML-qual and BMA have their own libraries,
 [`biodivine-lib-sbml`](https://github.com/sybila/biodivine-lib-sbml) and
 [`biodivine-lib-io-bma`](https://github.com/sybila/biodivine-lib-io-bma).

@@ -10,6 +10,8 @@
 #   * the minimum-Rust-version gate is a real build with the oldest toolchain the crate declares
 #     (`rust-version` in Cargo.toml), not a version-string check; it covers the tests too.
 #   * rustdoc runs with warnings denied, so a broken link fails the gate.
+#   * commands without `-p` check the crates in `crates/` (`default-members` in Cargo.toml). The
+#     Python wrapper crate has its own gates at the end, because its tests need a Python interpreter.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,20 +43,23 @@ fi
 
 # --- format and lint --------------------------------------------------------------------------
 run cargo fmt --check
-run cargo clippy --workspace --all-features --all-targets -- -D warnings
+run cargo clippy --all-features --all-targets -- -D warnings
 
 # --- tests -------------------------------------------------------------------------------------
-run cargo test --workspace --all-features
+run cargo test --all-features
 
 # The other gates use all features, so this checks that the features are really optional.
-run cargo check --workspace
+run cargo check
 
 # --- minimum supported Rust version -------------------------------------------------------------
-run cargo "+$MSRV" check --workspace --all-features --all-targets
-run cargo "+$MSRV" test --workspace --all-features --no-run
+run cargo "+$MSRV" check --all-features --all-targets
+run cargo "+$MSRV" test --all-features --no-run
 
 # --- documentation ------------------------------------------------------------------------------
-run env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+run env RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
+
+# --- the Python wrapper crate --------------------------------------------------------------------
+run make verify-py-sys
 
 printf '\n=== summary\n'
 if [ "$failures" -eq 0 ]; then
