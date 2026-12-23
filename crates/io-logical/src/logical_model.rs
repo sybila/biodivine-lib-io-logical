@@ -284,7 +284,10 @@ impl LogicalModel {
         };
         match variable.update_function() {
             None => self.regulations_of(name).next().is_some(),
-            Some(function) => function.terms().iter().any(|it| it.condition().has_calls()),
+            Some(function) => function
+                .terms()
+                .iter()
+                .any(|it| it.condition().find_call().is_some()),
         }
     }
 

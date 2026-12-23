@@ -76,6 +76,15 @@ impl LevelExpression {
         }
     }
 
+    /// The variable, when the model has no uninterpreted functions, and
+    /// [`Condition::simplify_levels`] was used.
+    pub(crate) fn expect_variable(&self) -> &VariableName {
+        match self {
+            LevelExpression::Variable(name) => name,
+            _ => unreachable!("only variables are compared"),
+        }
+    }
+
     /// The number of expressions and conditions in this one, including itself.
     pub(crate) fn size(&self) -> usize {
         1 + match self {

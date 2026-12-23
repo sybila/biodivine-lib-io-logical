@@ -28,12 +28,7 @@ pub(crate) fn prepare(
     is_valid_name: fn(&str) -> bool,
     log: &mut Log,
 ) -> Result<LogicalModel, ConversionError> {
-    for issue in model.validate_structure() {
-        log.error(issue.code(), Some(issue.variable()), issue.to_string());
-    }
-    log.check()?;
-    log.dropped_functions(model);
-
+    log.check_structure(model)?;
     let mut multi_valued = model
         .variables()
         .iter()
@@ -284,11 +279,14 @@ impl Expansion {
         }
     }
 
-    fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
-        self.remaining = self
-            .remaining
-            .checked_sub(condition.size())
-            .ok_or(TooLarge)?;
+    /// Counts work or memory that is not proportional to the size of the model.
+    pub(crate) fn spend(&mut self, amount: usize) -> Result<(), TooLarge> {
+        self.remaining = self.remaining.checked_sub(amount).ok_or(TooLarge)?;
+        Ok(())
+    }
+
+    pub(crate) fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
+        self.spend(condition.size())?;
         Ok(condition.clone())
     }
 

@@ -137,10 +137,25 @@ impl Condition {
         }
     }
 
-    /// Whether the condition uses an uninterpreted function.
-    pub(crate) fn has_calls(&self) -> bool {
-        let mut result = false;
-        self.visit(&mut |it| result |= matches!(it, LevelExpression::Call { .. }));
+    /// The same condition without comparisons of other conditions, such as `(x > 0) = 1`. Then, only
+    /// variables and calls of uninterpreted functions are compared.
+    pub(crate) fn simplify_levels(&self) -> Condition {
+        self.map_comparisons(&|expression, operator, level| match expression {
+            LevelExpression::Condition(condition) => {
+                Condition::comparison(condition.simplify_levels(), operator, level)
+            }
+            other => Condition::comparison(other.clone(), operator, level),
+        })
+    }
+
+    /// The name of an uninterpreted function that is used in the condition.
+    pub(crate) fn find_call(&self) -> Option<&str> {
+        let mut result = None;
+        self.visit(&mut |expression| {
+            if let LevelExpression::Call { function, .. } = expression {
+                result.get_or_insert(function.as_str());
+            }
+        });
         result
     }
 

@@ -59,9 +59,20 @@ impl Log {
         self.dropped("initial-levels-dropped", count, "initial level");
     }
 
+    /// Fails if a part of the model uses something that is not in the model. Reports the
+    /// uninterpreted functions that are not used.
+    pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
+        for issue in model.validate_structure() {
+            self.error(issue.code(), Some(issue.variable()), issue.to_string());
+        }
+        self.check()?;
+        self.dropped_functions(model);
+        Ok(())
+    }
+
     /// Reports the uninterpreted functions that are declared, but not used. No format can express
     /// them, because `.aeon` files have no declarations.
-    pub(crate) fn dropped_functions(&mut self, model: &LogicalModel) {
+    fn dropped_functions(&mut self, model: &LogicalModel) {
         let used = model.used_functions();
         let functions = model.functions().iter();
         let count = functions.filter(|it| !used.contains(it.name())).count();
