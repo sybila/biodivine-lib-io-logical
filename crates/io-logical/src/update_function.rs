@@ -87,27 +87,21 @@ impl UpdateFunction {
     /// For a Boolean variable and [`Level::ONE`], this is the update function as a single
     /// condition.
     pub fn selects_at_least(&self, level: Level) -> Condition {
-        let mut result = if self.default_level >= level {
+        // Neighboring terms with the same outcome are processed together.
+        let has_level = |term: &Term| term.level >= level;
+        let groups = self.terms.chunk_by(|a, b| has_level(a) == has_level(b));
+        let groups: Vec<(bool, Condition)> = groups
+            .map(|group| {
+                let conditions = group.iter().map(|term| term.condition.clone());
+                (has_level(&group[0]), Condition::or(conditions))
+            })
+            .collect();
+        let otherwise = if self.default_level >= level {
             Condition::True
         } else {
             Condition::False
         };
-        // `result` is the condition for the terms that were already visited, so it applies only
-        // when the condition of the current term does not hold. The neighboring terms with the same
-        // outcome are processed together, which keeps the result flat.
-        for group in self
-            .terms
-            .chunk_by(|a, b| (a.level >= level) == (b.level >= level))
-            .rev()
-        {
-            let conditions = group.iter().map(|term| term.condition.clone());
-            result = if group[0].level >= level {
-                Condition::or(conditions.chain([result]))
-            } else {
-                Condition::and(conditions.map(|condition| !condition).chain([result]))
-            };
-        }
-        result
+        select(&groups, otherwise)
     }
 
     /// The highest level that the function mentions as a result.
@@ -124,4 +118,27 @@ impl UpdateFunction {
             self.default_level,
         )
     }
+}
+
+/// The outcome of the first group whose condition holds, or `otherwise` when there is none.
+fn select(groups: &[(bool, Condition)], otherwise: Condition) -> Condition {
+    /// With more groups, the condition is split into two halves to limit its depth.
+    const MAX_CHAIN: usize = 16;
+
+    if groups.len() > MAX_CHAIN {
+        let (first, second) = groups.split_at(groups.len() / 2);
+        let any_of_first = Condition::or(first.iter().map(|(_, condition)| condition.clone()));
+        let second = Condition::and([!any_of_first, select(second, otherwise)]);
+        return Condition::or([select(first, Condition::False), second]);
+    }
+    let mut result = otherwise;
+    for (outcome, condition) in groups.iter().rev() {
+        // `result` applies only when the condition of this group does not hold.
+        result = if *outcome {
+            Condition::or([condition.clone(), result])
+        } else {
+            Condition::and([!condition.clone(), result])
+        };
+    }
+    result
 }
