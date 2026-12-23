@@ -26,7 +26,7 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 ## What the crate supports
 
-- Variables with any number of levels, update functions, regulations and annotations.
+- Variables with up to 1,000 levels, update functions, regulations and annotations.
 - Models that are not complete: inputs, variables without an update function, and uninterpreted
   functions.
 - Validation of models, including update functions with terms that are in conflict or never used.
