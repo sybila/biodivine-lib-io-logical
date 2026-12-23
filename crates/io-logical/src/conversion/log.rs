@@ -59,6 +59,14 @@ impl Log {
         self.dropped("initial-levels-dropped", count, "initial level");
     }
 
+    /// Fails if a part of the model uses something that is not in the model.
+    pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
+        for issue in model.validate_structure() {
+            self.error(issue.code(), Some(issue.variable()), issue.to_string());
+        }
+        self.check()
+    }
+
     /// Fails if there was an error.
     pub(crate) fn check(&mut self) -> Result<(), ConversionError> {
         ConversionError::new(std::mem::take(&mut self.errors)).map_or(Ok(()), Err)
