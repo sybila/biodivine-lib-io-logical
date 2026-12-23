@@ -1,6 +1,8 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, function, model, name};
-use super::{add_regulation, assert_same_behavior, permissive, reasons, report};
+use super::{
+    add_regulation, assert_same_behavior, check_level_expressions, permissive, reasons, report,
+};
 use crate::ComparisonOperator::{Greater, Less, LessOrEqual};
 use crate::sbml::{from_logical, to_logical};
 use crate::{
@@ -677,4 +679,9 @@ fn dates_and_formulas_without_a_place_are_reported() {
             "1 transition date is not included [annotations-dropped]",
         ]
     );
+}
+
+#[test]
+fn levels_of_functions_and_conditions_are_written_if_possible() {
+    check_level_expressions(from_logical);
 }

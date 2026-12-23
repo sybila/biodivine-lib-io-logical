@@ -1,6 +1,9 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, function, model, name, selected, states};
-use super::{add_descriptions, add_regulation, assert_same_behavior, reasons, report};
+use super::{
+    add_descriptions, add_regulation, assert_same_behavior, check_level_expressions, reasons,
+    report,
+};
 use crate::bma::{from_logical, to_logical};
 use crate::{
     Condition, ConversionOptions, Essentiality, Level, LogicalModel, Regulation, Sign,
@@ -539,4 +542,9 @@ fn long_and_deep_functions_are_converted() {
     assert_same_behavior(&model, &read(&write(&model)));
     let error = to_logical(&nest(10_000, open, "))")).unwrap_err();
     assert_eq!(error.reasons()[0].code(), "function-too-large");
+}
+
+#[test]
+fn levels_of_functions_and_conditions_are_written_if_possible() {
+    check_level_expressions(from_logical);
 }

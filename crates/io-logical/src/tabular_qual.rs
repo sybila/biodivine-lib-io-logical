@@ -97,7 +97,8 @@
 use crate::conversion::boolean::{Expansion, Syntax, TooLarge, no_span};
 use crate::conversion::levels::{Reader, normalize_functions, set_levels};
 use crate::conversion::log::{Log, count_people_and_dates};
-use crate::conversion::names::{UniqueNames, keep_as_display_names, rename_variables};
+use crate::conversion::names::{keep_as_display_names, rename_variables};
+use crate::unique_names::UniqueNames;
 use crate::{
     Annotation, Annotations, ComparisonOperator, Condition, Conversion, ConversionError,
     ConversionOptions, Level, LogicalModel, Person, Regulation, Sign, Term, UpdateFunction,

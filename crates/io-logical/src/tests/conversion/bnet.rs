@@ -1,8 +1,8 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, evaluate, function, model, name, states};
 use super::{
-    add_descriptions, add_regulation, assert_same_behavior, check_common_errors, deepest_function,
-    permissive, reasons, report,
+    add_descriptions, add_regulation, assert_same_behavior, check_common_errors,
+    check_missing_functions, deepest_function, permissive, reasons, report,
 };
 use crate::bnet::{from_logical, to_logical};
 use crate::{ConversionOptions, LogicalModel, UpdateFunction};
@@ -127,9 +127,9 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
             "`x`: the variable has levels up to 2, but the format is Boolean; one Boolean \
              variable for each level replaces it, with update functions that keep the level of the \
              input [boolean-encoding]",
-            "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "1 annotation is not included [annotations-dropped]",
+            "1 regulation is not included [regulations-dropped]",
             "2 initial levels are not included [initial-levels-dropped]",
             "3 annotations are not included [annotations-dropped]",
         ]
@@ -153,6 +153,7 @@ fn errors_describe_what_is_not_possible() {
     assert_eq!(error.reasons()[0].code(), "function-too-large");
 
     check_common_errors(from_logical);
+    check_missing_functions(from_logical);
     let options = ConversionOptions::default();
     let f = UpdateFunction::boolean(call("f", &[]));
     let mut model = model(&[("a", 1, Some(f)), ("b", 1, None)]);

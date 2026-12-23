@@ -3,8 +3,8 @@
 use super::annotation::{Subject, write_annotations};
 use super::formula::write_condition;
 use crate::conversion::log::Log;
-use crate::conversion::names::UniqueNames;
 use crate::conversion::regulations::add_missing_regulations;
+use crate::unique_names::UniqueNames;
 use crate::{
     Conversion, ConversionError, Level, LogicalModel, Regulation, Sign, UpdateFunction, Variable,
     VariableName,

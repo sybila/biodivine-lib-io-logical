@@ -1,8 +1,8 @@
 use super::super::random::Random;
 use super::super::{at_least, equal, function, model, name};
 use super::{
-    add_regulation, assert_same_behavior, check_multi_valued_errors, deepest_function,
-    deepest_mixed_function, permissive, reasons, report,
+    add_regulation, assert_same_behavior, check_level_expressions, check_multi_valued_errors,
+    deepest_function, deepest_mixed_function, permissive, reasons, report,
 };
 use crate::tabular_qual::{from_logical, to_logical};
 use crate::{
@@ -416,4 +416,9 @@ fn constants_can_have_any_case() {
         let level = super::super::selected(&model.variables()[0], &super::super::State::new());
         assert_eq!(level, Level::new(expected), "{text}: {function:?}");
     }
+}
+
+#[test]
+fn levels_of_functions_and_conditions_are_written_if_possible() {
+    check_level_expressions(from_logical);
 }
