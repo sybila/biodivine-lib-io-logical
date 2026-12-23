@@ -1,8 +1,8 @@
 use super::random::Random;
 use super::{at_least, call, equal, evaluate, function, model, name, selected, states};
 use crate::{
-    Annotations, Condition, Essentiality, Level, LevelKind, LogicalModel, ModelError, Regulation,
-    Sign, UpdateFunction, Variable,
+    Annotation, Annotations, Condition, Essentiality, Level, LevelKind, LogicalModel, ModelError,
+    Regulation, Sign, UpdateFunction, Variable,
 };
 use std::collections::BTreeMap;
 
@@ -233,6 +233,28 @@ fn inputs_can_be_described_by_functions() {
     }
     model.turn_identities_into_inputs();
     assert_eq!(model, original);
+}
+
+#[test]
+fn values_have_a_text_form() {
+    use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
+    let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
+    assert_eq!(
+        operators.map(|it| it.to_string()),
+        ["<", "<=", "=", ">=", ">"]
+    );
+    use LevelKind::{Function, Initial, Maximum, Threshold};
+    assert_eq!(
+        [Maximum, Initial, Function, Threshold].map(|it| it.to_string()),
+        [
+            "maximum level",
+            "initial level",
+            "level in the update function",
+            "threshold of the regulation",
+        ]
+    );
+    let link = Annotation::new("is", "x");
+    assert_eq!((link.qualifier(), link.resource()), ("is", "x"));
 }
 
 #[test]
