@@ -426,12 +426,12 @@ impl Reader {
             Some(qual::Sign::Positive) => Sign::Positive,
             Some(qual::Sign::Negative) => Sign::Negative,
             Some(qual::Sign::Dual) => Sign::Dual,
-            Some(qual::Sign::Unknown) | None => Sign::Unknown,
+            Some(qual::Sign::Unknown) | None => Sign::Unrestricted,
         };
+        // The value `false` does not say that the function cannot depend on the species.
         let essentiality = match self.attribute(input, "essential", described) {
             Some(true) => Essentiality::Essential,
-            Some(false) => Essentiality::NotEssential,
-            None => Essentiality::Unknown,
+            Some(false) | None => Essentiality::Unrestricted,
         };
         Some(Input {
             source: self.referenced_species(input, described)?,
