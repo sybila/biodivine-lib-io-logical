@@ -139,5 +139,5 @@ pub use crate::model::{AeonModel, UpdateFunction};
 pub use crate::regulation::{Regulation, Sign};
 pub use crate::variable_name::VariableName;
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Diagnostic, Dialect, Expression, ParseError, Parsed, Position, Severity, Span,
 };
