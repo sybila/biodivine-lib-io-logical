@@ -118,7 +118,7 @@
 //!
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 
-use crate::conversion::boolean::{Expansion, Syntax, TooLarge, no_span};
+use crate::conversion::boolean::{Expansion, Syntax, TooLarge, UninterpretedFunction, no_span};
 use crate::conversion::levels::{
     Reader, max_levels, normalize_functions, selected_levels, set_levels,
 };
@@ -126,8 +126,8 @@ use crate::conversion::log::{Log, count_people_and_dates};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
 use crate::{
     Annotation, Annotations, ComparisonOperator, Condition, Conversion, ConversionError,
-    ConversionOptions, Level, LogicalModel, Regulation, Sign, Term, UpdateFunction, Variable,
-    VariableName,
+    ConversionOptions, Level, LevelExpression, LogicalModel, Regulation, Sign, Term,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_ginsim as format;
@@ -663,7 +663,7 @@ type Comparison<'a> = (&'a VariableName, ComparisonOperator, Level);
 
 fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>>) {
     if let Condition::Comparison {
-        variable,
+        expression: LevelExpression::Variable(variable),
         operator,
         level,
     } = condition
@@ -673,10 +673,6 @@ fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>
     for child in condition.children() {
         find_comparisons(child, found);
     }
-}
-
-fn contains_call(condition: &Condition) -> bool {
-    matches!(condition, Condition::Call { .. }) || condition.children().iter().any(contains_call)
 }
 
 /// The first and the last level for which the comparison holds.
@@ -700,6 +696,10 @@ impl FunctionWriter<'_> {
         expansion: &mut Expansion,
     ) -> Result<(), (&'static str, String)> {
         let error = |message| ("function-not-expressible", message);
+        let mut conditions = function.terms().iter().map(Term::condition);
+        if let Some(name) = conditions.find_map(Condition::find_call) {
+            return Err(error(UninterpretedFunction::new(name).message()));
+        }
         let constant = match function.terms() {
             [] => Some(Level::ZERO),
             [term] if *term.condition() == Condition::True => Some(term.level()),
@@ -719,12 +719,7 @@ impl FunctionWriter<'_> {
         }
 
         let size = function.terms().iter().map(|it| it.condition().size());
-        // Uninterpreted functions are an error, which is found when the expressions are written.
-        let has_calls = function
-            .terms()
-            .iter()
-            .any(|it| contains_call(it.condition()));
-        if !has_calls && self.prefers_parameters(size.sum()) {
+        if self.prefers_parameters(size.sum()) {
             let connections: Vec<_> = self.edges.values().copied().collect();
             let mut parameters = Vec::new();
             find_parameters(function.terms(), &connections, &mut vec![], &mut parameters);
@@ -828,8 +823,8 @@ fn find_parameters(
     let inactive = (!connection.edges.contains_key(&0)).then_some((0, None));
     for (start, id) in inactive.into_iter().chain(edges) {
         // The conditions do not change their value inside of the range of an edge.
-        let choose = |variable: &VariableName, operator: ComparisonOperator, level| {
-            if variable != connection.source {
+        let choose = |variable: &LevelExpression, operator: ComparisonOperator, level| {
+            if variable.expect_variable() != connection.source {
                 Condition::comparison(variable.clone(), operator, level)
             } else if operator.holds(Level::new(start), level) {
                 Condition::True

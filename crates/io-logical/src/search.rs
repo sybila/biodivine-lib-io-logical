@@ -1,6 +1,6 @@
 //! Decides whether several conditions can hold in the same state.
 
-use crate::{Condition, Level, LogicalModel, VariableName};
+use crate::{Condition, Level, LevelExpression, LogicalModel, VariableName};
 use cancel_this::{Cancellable, is_cancelled};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -14,8 +14,10 @@ const MAX_EVALUATIONS: usize = 1 << 26;
 /// terms needs a search for each pair of them.
 const MAX_TOTAL_EVALUATIONS: usize = 1 << 27;
 
-/// The search stops when it has to fix the levels of more variables at once. It is recursive, so
-/// this also limits the size of the stack.
+/// The search stops when it has to fix the levels of more variables and functions at once. It is
+/// recursive, so this also limits the size of the stack.
+/// The search stops when it has to fix the levels of more variables and functions at once. It is
+/// recursive, so this also limits the size of the stack.
 const MAX_VARIABLES: usize = 500;
 
 /// The levels of variables that make a condition true, whatever the levels of the others are.
@@ -28,7 +30,8 @@ pub(crate) enum Satisfiability {
     Satisfiable(State),
     /// There is no state in which all conditions hold.
     Unsatisfiable,
-    /// The result depends on an uninterpreted function, or on a variable that does not exist.
+    /// The result depends on an uninterpreted function, or on something that does not exist. The
+    /// conditions can hold in the same state, but only for some of the possible functions.
     NotDecidable,
     /// The search was stopped by its limits.
     TooLarge,
@@ -40,13 +43,25 @@ enum Value<'a> {
     Known(bool),
     /// The value can depend on the level of this variable.
     Open(&'a VariableName),
-    /// The value cannot be determined from the levels of variables.
-    Opaque,
+    /// The value depends on the result of this call of an uninterpreted function, or on something that
+    /// does not exist.
+    Opaque(Option<&'a LevelExpression>),
+}
+
+/// The levels that the search has fixed.
+#[derive(Default)]
+struct Fixed<'a> {
+    variables: BTreeMap<&'a VariableName, Level>,
+    /// The results of calls of uninterpreted functions. The same function always has the same result
+    /// for the same arguments.
+    calls: HashMap<&'a LevelExpression, Level>,
 }
 
 /// Answers questions about the conditions of one model.
 pub(crate) struct Search<'a> {
     max_levels: HashMap<&'a VariableName, Level>,
+    /// The highest result of each uninterpreted function.
+    functions: HashMap<&'a str, Level>,
     max_evaluations: usize,
     /// The number of evaluations that are left for all searches.
     remaining: Cell<usize>,
@@ -55,8 +70,10 @@ pub(crate) struct Search<'a> {
 impl<'a> Search<'a> {
     pub(crate) fn new(model: &'a LogicalModel) -> Self {
         let max_level = |it: &'a crate::Variable| (it.name(), it.max_level());
+        let functions = model.functions().iter();
         Self {
             max_levels: model.variables().iter().map(max_level).collect(),
+            functions: functions.map(|it| (it.name(), it.max_level())).collect(),
             max_evaluations: MAX_EVALUATIONS,
             remaining: Cell::new(MAX_TOTAL_EVALUATIONS),
         }
@@ -66,7 +83,7 @@ impl<'a> Search<'a> {
     pub(crate) fn satisfy(&self, conditions: &[(&Condition, bool)]) -> Cancellable<Satisfiability> {
         let limit = self.max_evaluations.min(self.remaining.get());
         let mut remaining = limit;
-        let result = self.search(conditions, &mut BTreeMap::new(), &mut remaining);
+        let result = self.search(conditions, &mut Fixed::default(), &mut remaining);
         let used = limit - remaining;
         self.remaining.set(self.remaining.get() - used);
         result
@@ -76,11 +93,11 @@ impl<'a> Search<'a> {
     fn search<'c>(
         &self,
         conditions: &[(&'c Condition, bool)],
-        levels: &mut BTreeMap<&'c VariableName, Level>,
+        levels: &mut Fixed<'c>,
         remaining: &mut usize,
     ) -> Cancellable<Satisfiability> {
         is_cancelled!()?;
-        if *remaining == 0 || levels.len() > MAX_VARIABLES {
+        if *remaining == 0 || levels.variables.len() + levels.calls.len() > MAX_VARIABLES {
             return Ok(Satisfiability::TooLarge);
         }
         let values = conditions.iter().map(|(condition, expected)| {
@@ -92,15 +109,21 @@ impl<'a> Search<'a> {
         let variable = match all(values) {
             Value::Known(false) => return Ok(Satisfiability::Unsatisfiable),
             Value::Known(true) => {
-                let fixed = levels.iter().map(|(name, level)| ((*name).clone(), *level));
+                let fixed = levels
+                    .variables
+                    .iter()
+                    .map(|(name, level)| ((*name).clone(), *level));
                 return Ok(Satisfiability::Satisfiable(fixed.collect()));
             }
-            Value::Opaque => return Ok(Satisfiability::NotDecidable),
+            Value::Opaque(None) => return Ok(Satisfiability::NotDecidable),
+            Value::Opaque(Some(call)) => {
+                return self.search_call(call, conditions, levels, remaining);
+            }
             Value::Open(variable) => variable,
         };
         let mut result = Satisfiability::Unsatisfiable;
         for level in 0..=self.max_levels[variable].value() {
-            levels.insert(variable, Level::new(level));
+            levels.variables.insert(variable, Level::new(level));
             match self.search(conditions, levels, remaining)? {
                 Satisfiability::Unsatisfiable => {}
                 Satisfiability::TooLarge => result = Satisfiability::TooLarge,
@@ -115,14 +138,49 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        levels.remove(variable);
+        levels.variables.remove(variable);
         Ok(result)
+    }
+
+    /// Tries every result of a call. The conditions are not satisfiable when this is the case for all
+    /// results, and it depends on the function otherwise.
+    fn search_call<'c>(
+        &self,
+        call: &'c LevelExpression,
+        conditions: &[(&'c Condition, bool)],
+        levels: &mut Fixed<'c>,
+        remaining: &mut usize,
+    ) -> Cancellable<Satisfiability> {
+        let mut result = Satisfiability::Unsatisfiable;
+        for level in 0..=self.max_result(call).map_or(0, Level::value) {
+            levels.calls.insert(call, Level::new(level));
+            match self.search(conditions, levels, remaining)? {
+                Satisfiability::Unsatisfiable => {}
+                Satisfiability::TooLarge => result = Satisfiability::TooLarge,
+                Satisfiability::NotDecidable | Satisfiability::Satisfiable(_) => {
+                    result = Satisfiability::NotDecidable;
+                    break;
+                }
+            }
+        }
+        levels.calls.remove(call);
+        Ok(result)
+    }
+
+    /// The highest result of a call, or `None` when the function is not declared.
+    fn max_result(&self, call: &LevelExpression) -> Option<Level> {
+        match call {
+            LevelExpression::Call { function, .. } => {
+                self.functions.get(function.as_str()).copied()
+            }
+            _ => None,
+        }
     }
 
     fn evaluate<'c>(
         &self,
         condition: &'c Condition,
-        levels: &BTreeMap<&'c VariableName, Level>,
+        levels: &Fixed<'c>,
         remaining: &mut usize,
     ) -> Value<'c> {
         *remaining = remaining.saturating_sub(1);
@@ -130,13 +188,27 @@ impl<'a> Search<'a> {
             Condition::True => Value::Known(true),
             Condition::False => Value::Known(false),
             Condition::Comparison {
-                variable,
+                expression,
                 operator,
                 level,
-            } => match levels.get(variable) {
-                Some(value) => Value::Known(operator.holds(*value, *level)),
-                None if self.max_levels.contains_key(variable) => Value::Open(variable),
-                None => Value::Opaque,
+            } => match expression {
+                LevelExpression::Variable(variable) => match levels.variables.get(variable) {
+                    Some(value) => Value::Known(operator.holds(*value, *level)),
+                    None if self.max_levels.contains_key(variable) => Value::Open(variable),
+                    None => Value::Opaque(None),
+                },
+                LevelExpression::Call { .. } => match levels.calls.get(expression) {
+                    Some(value) => Value::Known(operator.holds(*value, *level)),
+                    None => Value::Opaque(self.max_result(expression).map(|_| expression)),
+                },
+                LevelExpression::Condition(condition) => {
+                    let holds = |value| operator.holds(value, *level);
+                    match (holds(Level::ZERO), holds(Level::ONE)) {
+                        (false, true) => self.evaluate(condition, levels, remaining),
+                        (true, false) => negate(self.evaluate(condition, levels, remaining)),
+                        (value, _) => Value::Known(value),
+                    }
+                }
             },
             Condition::And(parts) => {
                 all(parts.iter().map(|it| self.evaluate(it, levels, remaining)))
@@ -145,7 +217,6 @@ impl<'a> Search<'a> {
                 .iter()
                 .map(|it| negate(self.evaluate(it, levels, remaining))))),
             Condition::Not(inner) => negate(self.evaluate(inner, levels, remaining)),
-            Condition::Call { .. } => Value::Opaque,
         }
     }
 }
@@ -164,8 +235,8 @@ fn all<'a>(values: impl Iterator<Item = Value<'a>>) -> Value<'a> {
     for value in values {
         match (value, result) {
             (Value::Known(false), _) => return value,
-            (Value::Open(_), Value::Known(_) | Value::Opaque)
-            | (Value::Opaque, Value::Known(_)) => result = value,
+            (Value::Open(_), Value::Known(_) | Value::Opaque(_))
+            | (Value::Opaque(_), Value::Known(_)) => result = value,
             _ => {}
         }
     }

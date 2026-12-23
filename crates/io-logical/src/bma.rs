@@ -114,8 +114,8 @@ use crate::bma::reader::{Problem, Reader, Steps};
 use crate::bma::writer::Writer;
 use crate::conversion::boolean::{Expansion, TooLarge, require_functions};
 use crate::conversion::log::Log;
-use crate::conversion::names::UniqueNames;
 use crate::conversion::regulations::{add_missing_regulations, merge_regulations};
+use crate::unique_names::UniqueNames;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, Regulation,
     Sign, Term, UpdateFunction, Variable, VariableName,
@@ -463,7 +463,7 @@ fn write_functions(
             continue;
         };
         let mut conditions = function.terms().iter().map(Term::condition);
-        if let Some(name) = conditions.find_map(find_call) {
+        if let Some(name) = conditions.find_map(Condition::find_call) {
             let message = format!("the format has no uninterpreted functions, such as `{name}`");
             log.error("function-not-expressible", Some(variable.name()), message);
             continue;
@@ -479,14 +479,6 @@ fn write_functions(
         }
     }
     result
-}
-
-/// The name of an uninterpreted function in the condition.
-fn find_call(condition: &Condition) -> Option<&str> {
-    match condition {
-        Condition::Call { function, .. } => Some(function),
-        other => other.children().iter().find_map(find_call),
-    }
 }
 
 fn report_dropped(model: &LogicalModel, log: &mut Log) {

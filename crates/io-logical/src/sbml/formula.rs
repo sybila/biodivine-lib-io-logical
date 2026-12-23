@@ -4,7 +4,7 @@ use super::element_name;
 use super::write::Writer;
 use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
 use crate::conversion::boolean::{Expansion, TooLarge};
-use crate::{ComparisonOperator, Condition, Level, VariableName};
+use crate::{ComparisonOperator, Condition, Level, LevelExpression, VariableName};
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_sbml::xml::XmlElement;
 use biodivine_lib_xml_dom::Element;
@@ -261,14 +261,25 @@ pub(super) fn write_condition(
         Condition::And(parts) if parts.is_empty() => return write_constant(writer, parent, "true"),
         Condition::Or(parts) if parts.is_empty() => return write_constant(writer, parent, "false"),
         Condition::Comparison {
-            variable,
+            expression,
             operator,
             level,
-        } => return write_comparison(writer, parent, variable, *operator, *level),
+        } => {
+            return match expression {
+                LevelExpression::Variable(variable) => {
+                    write_comparison(writer, parent, variable, *operator, *level)
+                }
+                LevelExpression::Call { function, .. } => Err(no_functions(function)),
+                LevelExpression::Condition(inner) => {
+                    let condition =
+                        Condition::comparison(inner.as_ref().clone(), *operator, *level);
+                    write_condition(writer, parent, &condition, depth)
+                }
+            };
+        }
         Condition::And(_) => ("and", condition.children()),
         Condition::Or(_) => ("or", condition.children()),
         Condition::Not(_) => ("not", condition.children()),
-        Condition::Call { function, .. } => return Err(no_functions(function)),
     };
     let apply = write_operator(writer, parent, operator);
     for part in parts {
