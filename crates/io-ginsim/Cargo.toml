@@ -1,0 +1,23 @@
+[package]
+name = "biodivine-lib-io-ginsim"
+description = "Reading and writing the .zginml and .ginml formats of GINsim for logical models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["ginsim", "ginml", "boolean-network", "systems-biology"]
+categories = ["science", "parser-implementations"]
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+biodivine-lib-xml-dom = "0.2.0"
+thiserror = "2"
+# GINsim only uses the "deflate" compression.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
