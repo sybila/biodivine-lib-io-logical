@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, HashMap};
 /// conditions are decided by a few variables.
 const MAX_EVALUATIONS: usize = 1 << 26;
 
-/// The search stops when it has to fix the levels of more variables and functions at once. It is recursive, so
-/// this also limits the size of the stack.
+/// The search stops when it has to fix the levels of more variables and functions at once. It is
+/// recursive, so this also limits the size of the stack.
 const MAX_VARIABLES: usize = 500;
 
 /// The levels of variables that make a condition true, whatever the levels of the others are.
