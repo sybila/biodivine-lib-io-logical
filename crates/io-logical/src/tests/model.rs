@@ -1,8 +1,8 @@
 use super::random::Random;
 use super::{at_least, call, equal, evaluate, function, model, name, selected, states};
 use crate::{
-    Annotation, Annotations, Condition, Essentiality, Level, LevelKind, LogicalModel, ModelError,
-    Regulation, Sign, UpdateFunction, Variable,
+    Annotation, Annotations, Condition, Essentiality, FunctionSymbol, Level, LevelKind,
+    LogicalModel, ModelError, Regulation, Sign, UpdateFunction, Variable,
 };
 use std::collections::BTreeMap;
 
@@ -189,6 +189,28 @@ fn variables_are_renamed_everywhere() {
         .add_regulation(Regulation::new(name("b"), name("a")))
         .unwrap();
     assert_eq!(model, expected);
+}
+
+#[test]
+fn functions_are_declared_once() {
+    let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
+    let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
+    let [f, g] =
+        [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::new(name, arity).unwrap());
+    assert_eq!(model.functions(), [f.clone(), g.clone()]);
+    assert_eq!(model.find_function("g"), Some(&g));
+    assert_eq!(model.boolean_encoding().functions(), model.functions());
+
+    let error = model.add_function(FunctionSymbol::new("f", 3).unwrap());
+    let name = "f".to_owned();
+    assert_eq!(error, Err(ModelError::DuplicateFunction { name }));
+    assert_eq!(model.remove_function("f"), Some(f));
+    assert_eq!(model.remove_function("f"), None);
+    assert_eq!(model.functions(), [g]);
+    assert_eq!(FunctionSymbol::new("", 0), Err(ModelError::EmptyName));
+
+    assert!(model.is_partially_specified(&super::name("b")));
+    assert!(!model.is_partially_specified(&super::name("a")));
 }
 
 #[test]

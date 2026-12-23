@@ -36,7 +36,10 @@ impl Random {
             4 | 5 => Condition::And(parts(self)),
             6 => Condition::Or(parts(self)),
             7 => Condition::Not(Box::new(self.condition(names, depth - 1))),
-            _ => call("f", &parts(self)),
+            _ => {
+                let arguments = parts(self);
+                call(&format!("f{}", arguments.len()), &arguments)
+            }
         }
     }
 
