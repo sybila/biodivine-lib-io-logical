@@ -38,8 +38,8 @@ impl LogicalModel {
     ///   that represents a level can always be reached. No attractor contains them.
     ///
     /// For the same reason, an input with more than two levels gets update functions that keep its
-    /// level. This does not include variables that are only partially specified: their new variables
-    /// have no update functions, so they can be in any state.
+    /// level. This does not include variables that are regulated but have no update function: their
+    /// new variables have no update functions either, so they can be in any state.
     ///
     /// The result differs from the original model:
     ///
@@ -77,6 +77,7 @@ impl LogicalModel {
             self.regulations().iter().map(Regulation::target).collect();
         let mut result = LogicalModel::new();
         *result.annotations_mut() = self.annotations().clone();
+        result.functions = self.functions.clone();
         for variable in self.variables() {
             if let Some(bits) = bits.get(variable.name()) {
                 let is_input = !regulated.contains(variable.name());

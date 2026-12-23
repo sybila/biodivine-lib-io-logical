@@ -48,6 +48,8 @@
 //!   variables.
 //! - [`Regulation`] says that one variable influences another one, with a [`Sign`] and an
 //!   [`Essentiality`].
+//! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
+//!   whose values the model does not know.
 //! - [`Annotations`] are links to databases, notes, and the authors of the model.
 //!
 //! Operations on models:
@@ -68,15 +70,17 @@
 //! updated, or if a variable reaches the selected level in a single step, because each tool has its
 //! own rules for this.
 //!
-//! A variable without an update function is an *input* when nothing regulates it, and it is
-//! *partially specified* otherwise. Conditions can also use *uninterpreted functions*
-//! ([`Condition::Call`]), of which only the name and the arguments are known.
+//! A variable without an update function is an *input* when nothing regulates it. Otherwise, the
+//! variable is *partially specified*. Conditions can also use *uninterpreted functions*
+//! ([`Condition::Call`]), of which only the name and the arguments are known. The model has a list
+//! of them, and a variable that uses one is also partially specified.
 
 mod annotations;
 mod condition;
 mod disjoint;
 mod encoding;
 mod error;
+mod function_symbol;
 mod level;
 mod logical_model;
 mod name;
@@ -91,6 +95,7 @@ mod variable;
 pub use crate::annotations::{Annotation, Annotations, Person};
 pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::error::{LevelKind, ModelError};
+pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::logical_model::LogicalModel;
 pub use crate::name::VariableName;
