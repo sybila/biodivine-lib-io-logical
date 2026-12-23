@@ -50,8 +50,7 @@ dependencies = [
 [[package]]
 name = "biodivine-lib-io-bma"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5e0a71aff2544b30d8c77f83774d35630062e7153eb52f25f2201afd2cda5a4"
+source = "git+https://github.com/sybila/biodivine-lib-io-bma?tag=v0.2.0#50cef6ded112f53ae35ce0007972d6a0c5f50f5e"
 dependencies = [
  "cancel-this",
  "rust_decimal",
@@ -60,6 +59,16 @@ dependencies = [
  "serde_json",
  "serde_with",
  "thiserror",
+]
+
+[[package]]
+name = "biodivine-lib-io-bma-py-sys"
+version = "0.1.0"
+source = "git+https://github.com/sybila/biodivine-lib-io-bma?tag=v0.2.0#50cef6ded112f53ae35ce0007972d6a0c5f50f5e"
+dependencies = [
+ "biodivine-lib-io-bma",
+ "cancel-this",
+ "pyo3",
 ]
 
 [[package]]
@@ -107,6 +116,23 @@ dependencies = [
  "biodivine-lib-io-maboss",
  "cancel-this",
  "thiserror",
+]
+
+[[package]]
+name = "biodivine-lib-io-logical-py-sys"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-aeon",
+ "biodivine-lib-io-bma-py-sys",
+ "biodivine-lib-io-bnet",
+ "biodivine-lib-io-booleannet",
+ "biodivine-lib-io-core",
+ "biodivine-lib-io-ginsim",
+ "biodivine-lib-io-logical",
+ "biodivine-lib-io-maboss",
+ "biodivine-lib-io-tabular-qual",
+ "cancel-this",
+ "pyo3",
 ]
 
 [[package]]
@@ -223,6 +249,7 @@ dependencies = [
  "dyn-clone",
  "lazy_static",
  "log",
+ "pyo3",
 ]
 
 [[package]]
@@ -482,6 +509,12 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hex"
@@ -810,6 +843,64 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pyo3"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655"
+dependencies = [
+ "libc",
+ "once_cell",
+ "portable-atomic",
+ "pyo3-build-config",
+ "pyo3-ffi",
+ "pyo3-macros",
+ "rust_decimal",
+]
+
+[[package]]
+name = "pyo3-build-config"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b3fc0c4d08f6bb10e71fe39dfb9e2f59c6eb6854e22ec8092f50c69a4499adb"
+dependencies = [
+ "target-lexicon",
+]
+
+[[package]]
+name = "pyo3-ffi"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dfc0b8e19df29aad7086cf977bb0c2a2f143e30567eb113e9cf72b62ca698330"
+dependencies = [
+ "libc",
+ "pyo3-build-config",
+]
+
+[[package]]
+name = "pyo3-macros"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6100e8a4b5eba53afaa5ed078364851a0b2499c553a44c31026b929049b49dc6"
+dependencies = [
+ "proc-macro2",
+ "pyo3-macros-backend",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "pyo3-macros-backend"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6143877a16e82b5a727b7127ff4cd86858a24a28d745d72f43e6f227c7b1bdb3"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1148,6 +1239,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "thiserror"
