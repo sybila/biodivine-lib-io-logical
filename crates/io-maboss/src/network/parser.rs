@@ -49,7 +49,8 @@ impl Parser<'_> {
             self.0.population_error(word_span, &what);
             return None;
         }
-        if !self.0.eat(':') && !self.0.eat(',') {
+        let has_comma = self.0.eat(',');
+        if !has_comma && !self.0.eat(':') {
             return self.0.unexpected("`:` or `,` after the name of a node");
         }
         self.0.peek();
@@ -58,7 +59,8 @@ impl Parser<'_> {
         self.0.move_to(span.end());
         self.0.eat(';');
         let is_header = |logic: &Expression| {
-            name == "targets"
+            has_comma
+                && name == "targets"
                 && matches!(logic, Expression::Identifier { name, .. } if name == "factors")
         };
         // The header of a `.bnet` file is not a node.
