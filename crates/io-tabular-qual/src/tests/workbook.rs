@@ -153,6 +153,18 @@ fn large_workbooks_are_rejected() {
     let options = WorkbookOptions::default().with_max_unpacked_bytes(1000);
     assert_eq!(first_code(&bytes, &options), "workbook-too-large");
 
+    // When an archive declares wrong sizes, reading stops at them. Each size is in two places.
+    let mut bytes = bytes;
+    for index in 0..bytes.len() - 4 {
+        let size = match &bytes[index..index + 4] {
+            b"PK\x03\x04" => index + 22,
+            b"PK\x01\x02" => index + 24,
+            _ => continue,
+        };
+        bytes[size..size + 4].copy_from_slice(&[1, 0, 0, 0]);
+    }
+    assert_eq!(first_code(&bytes, &options), "invalid-workbook");
+
     let names: Vec<String> = (0..257).map(|index| format!("s{index}")).collect();
     let sheets: Vec<(&str, &[_])> = names.iter().map(|name| (name.as_str(), &[][..])).collect();
     let options = WorkbookOptions::default();
