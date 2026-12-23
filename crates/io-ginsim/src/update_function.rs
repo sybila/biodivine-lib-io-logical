@@ -6,7 +6,7 @@ use biodivine_lib_io_core::{
     Associativity, Diagnostic, Dialect, Expression, NumberSpec, Operator, ParseError, Position,
     Severity, Span, TextInput,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Display};
 use std::sync::LazyLock;
 
@@ -43,7 +43,7 @@ impl UpdateFunction {
 
 /// A level of an [`UpdateFunction`] and its condition.
 ///
-/// It is printed as the level and the condition, for example `1: A >= 1 & !(B == 2)`.
+/// It is printed as the level and the condition, for example `1: A >= 1 & !(B >= 2)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UpdateTerm {
     level: u32,
@@ -59,8 +59,8 @@ impl UpdateTerm {
 
     /// The condition. It has only these parts:
     ///
-    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=`,
-    ///   `<=` or `==`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
+    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=` or
+    ///   `<=`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
     ///   on the right;
     /// - the constants true and false: an [`Expression::Literal`] with the text `1` or `0`;
     /// - the operators `&` and `|` ([`Expression::Nary`]) and `!` ([`Expression::Prefix`]).
@@ -76,7 +76,6 @@ static CONDITIONS: LazyLock<Dialect> = LazyLock::new(|| {
         .with_operator(Operator::nary("&", 2))
         .with_operator(comparison(">="))
         .with_operator(comparison("<="))
-        .with_operator(comparison("=="))
         .with_operator(Operator::prefix("!", 4))
         .with_numbers(NumberSpec::Integer)
         .build()
@@ -109,10 +108,10 @@ fn holds(condition: &Expression, level_of: &impl Fn(&str) -> u32) -> bool {
                 unreachable!("comparisons have a variable on the left and a level on the right")
             };
             let level: u32 = text.parse().expect("the literal is a level");
-            match operator.as_str() {
-                ">=" => level_of(name) >= level,
-                "<=" => level_of(name) <= level,
-                _ => level_of(name) == level,
+            if operator == ">=" {
+                level_of(name) >= level
+            } else {
+                level_of(name) <= level
             }
         }
         _ => unreachable!("conditions have no other parts"),
@@ -165,10 +164,38 @@ pub(crate) fn update_function(
     Ok(Some(UpdateFunction { terms }))
 }
 
-/// What is known about the edges that a text can refer to.
+/// The levels of a regulator between the start of an edge and the start of the next one. An edge with
+/// a list of effects has a range for each of them.
+struct Range<'a> {
+    source: &'a str,
+    start: u32,
+    /// The last range does not have an end.
+    end: Option<u32>,
+}
+
+impl Range<'_> {
+    /// The condition that the level is in the range.
+    fn is_active(&self, span: Span) -> Expression {
+        let start = compare(self.source, ">=", self.start, span);
+        let end = self.end.map(|end| compare(self.source, "<=", end, span));
+        all([Some(start), end].into_iter().flatten())
+    }
+
+    /// The condition that the level is not in the range.
+    fn is_inactive(&self) -> Expression {
+        let span = Span::new(0, 0);
+        let below = self.start.checked_sub(1);
+        let below = below.map(|level| compare(self.source, "<=", level, span));
+        let above = self.end.and_then(|level| level.checked_add(1));
+        let above = above.map(|level| compare(self.source, ">=", level, span));
+        any([below, above].into_iter().flatten())
+    }
+}
+
+/// What is known about the ranges that a text can refer to.
 #[derive(Clone, Copy)]
 enum Found {
-    /// The index of the only edge.
+    /// The index of the only range.
     One(usize),
     Many,
 }
@@ -178,10 +205,9 @@ type Lookup<K> = HashMap<K, Found>;
 struct Reader<'a> {
     model: &'a GinsimModel,
     variable: &'a Variable,
-    incoming: &'a [&'a Edge],
+    ranges: Vec<Range<'a>>,
     by_id: Lookup<&'a str>,
     by_source: Lookup<&'a str>,
-    /// Only has the edges with an explicit lowest level.
     by_level: Lookup<(&'a str, u32)>,
     /// The lowest level at which each regulator has an effect.
     thresholds: HashMap<&'a str, u32>,
@@ -189,29 +215,39 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(model: &'a GinsimModel, variable: &'a Variable, incoming: &'a [&'a Edge]) -> Self {
+    fn new(model: &'a GinsimModel, variable: &'a Variable, incoming: &[&'a Edge]) -> Self {
+        let mut ranges = Vec::new();
         let mut by_id = Lookup::new();
         let mut by_source = Lookup::new();
         let mut by_level = Lookup::new();
-        let mut thresholds = HashMap::new();
-        for (index, edge) in incoming.iter().enumerate() {
+        let mut starts: HashMap<&str, BTreeSet<u32>> = HashMap::new();
+        for edge in incoming {
             let source = edge.source();
-            if let Some(id) = edge.id() {
-                add(&mut by_id, id, index);
+            for start in edge.active_from() {
+                let index = ranges.len();
+                if let Some(id) = edge.id() {
+                    add(&mut by_id, id, index);
+                }
+                add(&mut by_source, source, index);
+                add(&mut by_level, (source, start), index);
+                starts.entry(source).or_default().insert(start);
+                let end = None;
+                ranges.push(Range { source, start, end });
             }
-            add(&mut by_source, source, index);
-            if let Some(level) = edge.min_level() {
-                add(&mut by_level, (source, level), index);
-            }
-            let first_effect = || edge.effects().map(|(level, _)| level).min();
-            let threshold = edge.min_level().or_else(first_effect).unwrap_or(1);
-            let lowest = thresholds.entry(source).or_insert(threshold);
-            *lowest = threshold.min(*lowest);
+        }
+        for range in &mut ranges {
+            let mut later = starts[range.source].range(range.start..).skip(1);
+            range.end = later.next().map(|next| next - 1);
+        }
+        let mut thresholds = HashMap::new();
+        for range in &ranges {
+            let lowest = thresholds.entry(range.source).or_insert(range.start);
+            *lowest = range.start.min(*lowest);
         }
         Self {
             model,
             variable,
-            incoming,
+            ranges,
             by_id,
             by_source,
             by_level,
@@ -283,12 +319,13 @@ impl<'a> Reader<'a> {
             return Err(("unknown-variable", message));
         }
         let Some(level) = level else {
-            let threshold = self.thresholds.get(source).copied().unwrap_or(1);
-            return Ok(compare(source, ">=", threshold, span));
+            let threshold = self.thresholds.get(source);
+            let threshold = threshold.ok_or_else(|| self.unknown_edge(name))?;
+            return Ok(compare(source, ">=", *threshold, span));
         };
         match self.by_level.get(&(source, level)) {
-            Some(Found::One(index)) => Ok(is_active(self.incoming[*index], span)),
-            None => Ok(compare(source, "==", level, span)),
+            Some(Found::One(index)) => Ok(self.ranges[*index].is_active(span)),
+            None => Err(self.unknown_edge(name)),
             Some(Found::Many) => {
                 let message = format!("`{name}` refers to more than one edge");
                 Err(("ambiguous-reference", message))
@@ -296,12 +333,17 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn unknown_edge(&self, name: &str) -> (&'static str, String) {
+        let message = format!("`{name}` does not refer to an edge to the variable");
+        ("unknown-edge", message)
+    }
+
     /// Adds the terms for the parameters and the base level.
     fn read_parameters(&mut self, terms: &mut Vec<(u32, Expression)>) {
         let count = self.variable.parameters().count();
-        let sources: usize = self.incoming.iter().map(|edge| edge.source().len()).sum();
+        let sources: usize = self.ranges.iter().map(|range| range.source.len()).sum();
         if count.saturating_mul(sources) > MAX_PARAMETER_BYTES {
-            let edges = self.incoming.len();
+            let edges = self.ranges.len();
             let message = format!(
                 "the conditions of {count} parameters for {edges} edges to the variable are too \
                  large"
@@ -314,29 +356,18 @@ impl<'a> Reader<'a> {
             }
         }
         if let Some(level) = self.variable.base_level() {
-            let edges = self.incoming.iter();
-            terms.push((level, all(edges.map(|edge| is_inactive(edge)))));
+            terms.push((level, all(self.ranges.iter().map(Range::is_inactive))));
         }
     }
 
     fn read_parameter(&mut self, parameter: &Parameter) -> Option<Expression> {
-        let span = Span::new(0, 0);
         let mut conditions = Vec::new();
-        let mut active_edges = HashSet::new();
-        // A level of a variable decides about all edges from it.
-        let mut fixed_sources = HashSet::new();
+        let mut active = HashSet::new();
         for interaction in parameter.interactions() {
-            let interaction = interaction.as_str();
-            let found = self.by_id.get(interaction);
-            let found = found.or_else(|| {
-                let (source, target) = interaction.rsplit_once(':')?;
-                let edges = self.by_source.get(source)?;
-                (target == self.variable.id()).then_some(edges)
-            });
-            match found {
+            match self.find_interaction(interaction) {
                 Some(Found::One(index)) => {
-                    active_edges.insert(*index);
-                    conditions.push(is_active(self.incoming[*index], span));
+                    active.insert(index);
+                    conditions.push(self.ranges[index].is_active(Span::new(0, 0)));
                 }
                 Some(Found::Many) => {
                     let message = format!("`{interaction}` refers to more than one edge");
@@ -344,30 +375,32 @@ impl<'a> Reader<'a> {
                     return None;
                 }
                 None => {
-                    let Some((source, level)) = self.level_of_source(interaction) else {
-                        let message = format!("`{interaction}` is not an edge to the variable");
-                        self.error("unknown-edge", message);
-                        return None;
-                    };
-                    fixed_sources.insert(source);
-                    conditions.push(compare(source, "==", level, span));
+                    let (code, message) = self.unknown_edge(interaction);
+                    self.error(code, message);
+                    return None;
                 }
             }
         }
-        for (index, edge) in self.incoming.iter().enumerate() {
-            if !active_edges.contains(&index) && !fixed_sources.contains(edge.source()) {
-                conditions.push(is_inactive(edge));
+        for (index, range) in self.ranges.iter().enumerate() {
+            if !active.contains(&index) {
+                conditions.push(range.is_inactive());
             }
         }
         Some(all(conditions))
     }
 
-    /// Reads an interaction of the form `source:target:level`.
-    fn level_of_source<'b>(&self, interaction: &'b str) -> Option<(&'b str, u32)> {
-        let (edge, level) = interaction.rsplit_once(':')?;
-        let (source, target) = edge.rsplit_once(':')?;
-        let is_valid = target == self.variable.id() && self.model.find_variable(source).is_some();
-        is_valid.then_some((source, level.parse().ok()?))
+    /// An interaction is the identifier of an edge, `source:target`, or `source:target:level`.
+    fn find_interaction(&self, interaction: &str) -> Option<Found> {
+        if let Some(found) = self.by_id.get(interaction) {
+            return Some(*found);
+        }
+        let (start, end) = interaction.rsplit_once(':')?;
+        let target = self.variable.id();
+        if end == target {
+            return self.by_source.get(start).copied();
+        }
+        let (source, _) = start.rsplit_once(':').filter(|(_, it)| *it == target)?;
+        self.by_level.get(&(source, end.parse().ok()?)).copied()
     }
 }
 
@@ -395,22 +428,4 @@ fn all(conditions: impl IntoIterator<Item = Expression>) -> Expression {
 fn any(conditions: impl IntoIterator<Item = Expression>) -> Expression {
     let constant = || Expression::literal("0", Span::new(0, 0));
     Expression::nary("|", conditions).unwrap_or_else(constant)
-}
-
-/// The condition that the edge is active.
-fn is_active(edge: &Edge, span: Span) -> Expression {
-    let min = compare(edge.source(), ">=", edge.min_level().unwrap_or(1), span);
-    let max = edge.max_level();
-    let max = max.map(|level| compare(edge.source(), "<=", level, span));
-    all([Some(min), max].into_iter().flatten())
-}
-
-/// The condition that the edge is not active.
-fn is_inactive(edge: &Edge) -> Expression {
-    let span = Span::new(0, 0);
-    let below = edge.min_level().unwrap_or(1).checked_sub(1);
-    let below = below.map(|level| compare(edge.source(), "<=", level, span));
-    let above = edge.max_level().and_then(|level| level.checked_add(1));
-    let above = above.map(|level| compare(edge.source(), ">=", level, span));
-    any([below, above].into_iter().flatten())
 }
