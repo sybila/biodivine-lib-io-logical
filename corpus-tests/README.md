@@ -3,6 +3,7 @@
 This program reads a collection of models and checks the libraries with each of them:
 
 1. Every file is read, written, and read again. The result must be the same.
+   SBML documents are only read, because `biodivine-lib-sbml` has its own tests for writing.
 2. The files of one model in different formats must have the same behavior.
 3. The model is converted to every format and back. The behavior must stay the same.
 

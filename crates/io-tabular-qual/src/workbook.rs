@@ -253,7 +253,17 @@ fn unpacked_size(bytes: &[u8]) -> Option<u64> {
             value.checked_mul(256)?.checked_add(usize::from(*digit))
         })
     };
-    let end = bytes.windows(END.len()).rposition(|window| window == END)?;
+    // The comment at the end of the archive can contain the same bytes as the mark of the end record.
+    let mut ends = (0..bytes.len())
+        .rev()
+        .filter(|&at| bytes[at..].starts_with(END));
+    let last = ends.next()?;
+    let has_whole_comment =
+        |at: &usize| number(at + 20, 2).is_some_and(|length| at + 22 + length == bytes.len());
+    let end = std::iter::once(last)
+        .chain(ends)
+        .find(has_whole_comment)
+        .unwrap_or(last);
     let count = number(end + 10, 2)?;
     let mut entry = number(end + 16, 4)?;
     let mut sum = 0u64;

@@ -604,8 +604,20 @@ fn the_deepest_functions_are_converted() {
         let error = to_logical(&nest(open, 500)).unwrap_err();
         assert_eq!(error.reasons()[0].code(), "formula-not-supported");
     }
+    // An implication on the left side becomes a negation in an "or".
+    let nest = |count: usize| {
+        let open = "<apply><implies/>".repeat(count);
+        let close = format!("{comparison}</apply>").repeat(count);
+        with_formula(&format!("{open}{comparison}{close}"))
+    };
+    let model = to_logical(&nest(249)).unwrap().into_value();
+    assert_same_behavior(&model, &convert(&model));
+    let error = to_logical(&nest(250)).unwrap_err();
+    assert_eq!(error.reasons()[0].code(), "formula-not-supported");
     // Long chains of the same operator are often written in this way.
-    let model = to_logical(&nest(&format!("<apply><and/>{comparison}"), 5000));
+    let open = format!("<apply><and/>{comparison}").repeat(5000);
+    let close = "</apply>".repeat(5000);
+    let model = to_logical(&with_formula(&format!("{open}{comparison}{close}")));
     assert_same_behavior(
         &convert(model.as_ref().unwrap().value()),
         model.unwrap().value(),
