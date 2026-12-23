@@ -64,7 +64,7 @@
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
-use crate::conversion::boolean::{self, Syntax, no_span};
+use crate::conversion::boolean::{self, Syntax, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -221,9 +221,11 @@ pub fn from_logical(
 ) -> Result<Conversion<BooleannetModel>, ConversionError> {
     let mut log = Log::default();
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
-    let mut model = boolean::prepare(model, options, is_valid, &mut log)?;
+    let regulations = model.regulations();
+    let unknown = UnknownFunctions::Forbid;
+    let mut model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::require_functions(&mut model, &mut log);
-    boolean::drop_regulations(model.regulations(), &mut log);
+    boolean::drop_regulations(regulations, &mut log);
     log.dropped_descriptions(&model);
 
     let target = |variable: &Variable| {
