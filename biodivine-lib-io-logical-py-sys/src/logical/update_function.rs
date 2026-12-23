@@ -1,9 +1,11 @@
 //! The update functions of the common model: [`PyUpdateFunction`] and [`PyTerm`].
 
 use super::PyCondition;
+use super::condition::limit_depth;
 use crate::convert::{unwrap_all, wrap_all};
 use crate::macros::class;
 use biodivine_lib_io_logical::{Level, Term, UpdateFunction};
+use pyo3::PyResult;
 
 class! {
     /// A part of an update function: a level, and the condition that selects it.
@@ -43,7 +45,7 @@ class! {
     }
 
     /// The condition under which the function selects the given level or a higher one.
-    fn selects_at_least(&self, level: u32) -> PyCondition {
-        self.inner.selects_at_least(Level::new(level)).into()
+    fn selects_at_least(&self, level: u32) -> PyResult<PyCondition> {
+        limit_depth(self.inner.selects_at_least(Level::new(level)))
     }
 }

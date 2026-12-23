@@ -113,7 +113,7 @@ class! {
 
 /// The code that works with conditions is recursive, so a very deep condition would exceed the
 /// stack. The parsers have the same limit for expressions.
-fn limit_depth(condition: Condition) -> PyResult<PyCondition> {
+pub(super) fn limit_depth(condition: Condition) -> PyResult<PyCondition> {
     fn depth(condition: &Condition) -> usize {
         1 + condition.children().iter().map(depth).max().unwrap_or(0)
     }

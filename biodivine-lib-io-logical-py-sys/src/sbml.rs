@@ -8,6 +8,7 @@ use biodivine_lib_sbml::Sbml;
 use biodivine_lib_sbml::xml::{SbmlObject, XmlElement};
 use biodivine_lib_sbml_sys::PySbml;
 use biodivine_lib_xml_dom_sys::PyElement;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// Converts an `Sbml` document of the module `sbml` to a `LogicalModel`.
@@ -17,7 +18,9 @@ fn sbml_to_logical(py: Python<'_>, document: &Bound<'_, PySbml>) -> PyResult<PyC
     let root = document.getattr("element")?;
     let root = root.cast::<PyElement>()?.borrow().rust_element().clone();
     let document = Sbml::try_from_element(XmlElement::new(root));
-    let document = document.expect("the root of a document is an `sbml` element");
+    let document = document.ok_or_else(|| {
+        PyValueError::new_err("the root of the document is not an `sbml` element")
+    })?;
     convert_from(py, || to_logical(&document))
 }
 

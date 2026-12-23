@@ -82,6 +82,7 @@ class! {
 #[derive(Debug)]
 pub struct PyConversion {
     /// The new model. For MaBoSS, it is a pair of a `BndModel` and a `RunConfigModel`.
+    /// This is always the same object, and not a copy.
     #[pyo3(get)]
     value: Py<PyAny>,
     /// A list of `ReportEntry` objects. It is empty when both models have the same content.

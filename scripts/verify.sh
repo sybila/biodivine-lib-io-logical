@@ -44,6 +44,7 @@ fi
 # --- format and lint --------------------------------------------------------------------------
 run cargo fmt --check
 run cargo clippy --all-features --all-targets -- -D warnings
+run cargo clippy -p corpus-tests --all-targets -- -D warnings
 
 # --- tests -------------------------------------------------------------------------------------
 run cargo test --all-features

@@ -46,7 +46,7 @@ class! {
 #[pyclass(module = "biodivine_sys.io_logical", name = "Parsed", frozen)]
 #[derive(Debug)]
 pub struct PyParsed {
-    /// The model.
+    /// The model. This is always the same object, and not a copy.
     #[pyo3(get)]
     value: Py<PyAny>,
     /// The warnings, in the order of the file. Each is a `Diagnostic`.
