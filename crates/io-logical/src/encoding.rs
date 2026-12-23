@@ -36,17 +36,14 @@ impl LogicalModel {
     /// - They are left after one step with synchronous updates. With asynchronous updates, a state
     ///   that represents a level can always be reached. No attractor contains them.
     ///
-    /// For the same reason, an input with more than two levels gets update functions that keep its
-    /// level.
-    ///
     /// **A variable changes by one level in each step** in the new model, even when its update function
     /// selects a more distant level.
     ///
     /// # Unknown functions
     ///
-    /// When a variable is regulated, but has no update function, it gets a new uninterpreted function
-    /// first, as in [`LogicalModel::turn_unknown_functions_into_symbols`]. This is not necessary when
-    /// the variable and all of its regulators are Boolean.
+    /// Variables without an update function get a new uninterpreted function first, as in
+    /// [`LogicalModel::turn_unknown_functions_into_symbols`]. So every variable of the new model has
+    /// an update function.
     ///
     /// Functions with more than two levels are replaced in the same way as variables. For example,
     /// `f(x) >= 2` is `f_b1(...) & f_b2(...)`, where the arguments are the conditions `x >= 1`,
@@ -91,7 +88,7 @@ impl LogicalModel {
     /// ```
     pub fn boolean_encoding(&self) -> LogicalModel {
         let mut model = self.clone();
-        model.turn_into_symbols(true);
+        model.turn_unknown_functions_into_symbols();
         model.encode()
     }
 
@@ -118,13 +115,16 @@ impl LogicalModel {
     }
 }
 
-/// Creates the Boolean variables for one variable. When it has no update function, it is an input,
-/// and the new variables keep its level.
+/// Creates the Boolean variables for one variable, which must have an update function.
 fn encode_variable(
     variable: &Variable,
     bits: &[VariableName],
     encoder: &Encoder<'_>,
 ) -> Vec<Variable> {
+    let function = variable.update_function();
+    let function = function.expect("missing functions were replaced");
+    // The general form is also correct for an input, but this one is shorter.
+    let is_input = *function == variable.identity();
     let is_active = |name: &VariableName| Condition::at_least(name, Level::ONE);
     let encode_level = |(index, level): (usize, Level)| {
         let mut encoded = Variable::new(bits[index].clone());
@@ -134,13 +134,14 @@ fn encode_variable(
                 true => Level::ONE,
                 false => Level::ZERO,
             });
-        let mut condition = match variable.update_function() {
-            Some(function) => encoder.encode_condition(&function.selects_at_least(level)),
-            None => is_active(&bits[index]),
+        let mut condition = if is_input {
+            is_active(&bits[index])
+        } else {
+            encoder.encode_condition(&function.selects_at_least(level))
         };
         // The variable stays active while the next one is active.
         if let Some(next) = bits.get(index + 1)
-            && variable.update_function().is_some()
+            && !is_input
         {
             let keep = Condition::and([is_active(&bits[index]), is_active(next)]);
             condition = Condition::or([condition, keep]);

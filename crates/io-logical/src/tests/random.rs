@@ -74,6 +74,8 @@ impl Random {
             let max_level = self.below(4);
             (name, max_level, self.function(&names, max_level))
         });
-        model(&variables)
+        let mut result = model(&variables);
+        result.turn_unknown_constants_into_inputs();
+        result
     }
 }

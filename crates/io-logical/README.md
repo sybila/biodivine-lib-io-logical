@@ -4,7 +4,8 @@ A common model of Boolean and multi-valued networks, independent of file formats
 
 ## Example
 
-This example creates a model in which `b` is active when the input `a` is not, and checks it.
+This example creates a model in which `b` is active when `a` is not, and checks it. The
+update function of `a` is not known.
 
 ```rust
 use biodivine_lib_io_logical::{
@@ -20,15 +21,14 @@ let inactive = Condition::comparison(a.clone(), ComparisonOperator::Less, Level:
 let function = UpdateFunction::boolean(inactive);
 model.set_update_function(&b, Some(function)).expect("the variable exists");
 
-assert!(model.is_input(&a));
+assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
 assert_eq!(model.validate(), Ok(vec![]));
 ```
 
 ## What the crate supports
 
 - Variables with levels up to 100, update functions, regulations and annotations.
-- Models that are not complete: inputs, variables without an update function, and uninterpreted
-  functions.
+- Models that are not complete: variables without an update function, and uninterpreted functions.
 - Validation of models, including update functions with terms that are in conflict or never used.
 - The conversion of multi-valued models to Boolean ones.
 

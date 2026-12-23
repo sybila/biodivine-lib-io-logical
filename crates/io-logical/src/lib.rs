@@ -61,8 +61,9 @@
 //!   in each state.
 //! - [`LogicalModel::turn_unknown_functions_into_symbols`] gives variables without an update function
 //!   a new uninterpreted function of their regulators.
-//! - [`LogicalModel::turn_inputs_into_identities`] and
-//!   [`LogicalModel::turn_identities_into_inputs`] change how inputs are described.
+//! - [`LogicalModel::turn_unknown_constants_into_inputs`] and
+//!   [`LogicalModel::turn_inputs_into_unknown_constants`] change if the level of a variable that
+//!   nothing regulates is a part of the state, or a part of what is not known about the model.
 //!
 //! # The meaning of a model
 //!
@@ -72,10 +73,19 @@
 //! updated, or if a variable reaches the selected level in a single step, because each tool has its
 //! own rules for this.
 //!
-//! A variable without an update function is an *input* when nothing regulates it. Otherwise, the
-//! variable is *partially specified*. Conditions can also use *uninterpreted functions*
-//! ([`LevelExpression::Call`]), of which only the name and the arguments are known. The model has a list
-//! of them, and a variable that uses one is also partially specified.
+//! A variable without an update function is *partially specified*: it has some function of its
+//! regulators, but it is not known which one. This has the same meaning for all variables, so these
+//! terms follow from it:
+//!
+//! - A *constant* has an update function that always selects the same level.
+//! - An *unknown constant* has no update function and no regulators. It tends to some level, but it is
+//!   not known to which one.
+//! - An *input* has an update function that always selects its current level. The level is given by the
+//!   initial state, and never changes.
+//!
+//! Conditions can also use *uninterpreted functions* ([`LevelExpression::Call`]), of which only the
+//! name and the arguments are known. The model has a list of them, and a variable that uses one is
+//! also partially specified.
 
 mod annotations;
 mod condition;

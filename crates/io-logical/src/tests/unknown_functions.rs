@@ -31,7 +31,7 @@ fn arguments(max_level: u32, thresholds: &[Option<u32>]) -> (Vec<Level>, Vec<Lev
     else {
         panic!("the function is a call");
     };
-    (model.functions()[0].argument_levels().to_vec(), arguments)
+    (model.functions()[1].argument_levels().to_vec(), arguments)
 }
 
 #[test]
@@ -70,6 +70,7 @@ fn only_unknown_functions_are_replaced() {
     // The name `f_x` is a variable, and `y` has no essential regulators.
     let two = Level::new(2);
     let symbols = [
+        FunctionSymbol::boolean("f_a", 0).unwrap(),
         FunctionSymbol::new("f_x_2", [Level::ONE], two).unwrap(),
         FunctionSymbol::boolean("f_y", 0).unwrap(),
     ];
@@ -77,7 +78,6 @@ fn only_unknown_functions_are_replaced() {
     let call = LevelExpression::call("f_x_2", [name("a").into()]);
     let expected = UpdateFunction::from_expression(call, two).unwrap();
     assert_eq!(model.variables()[2].update_function(), Some(&expected));
-    assert_eq!(model.variables()[..2], original.variables()[..2]);
     assert_eq!(model.regulations(), original.regulations());
     assert!(model.is_partially_specified(&name("x")));
 
@@ -87,8 +87,15 @@ fn only_unknown_functions_are_replaced() {
 }
 
 #[test]
-fn inputs_have_no_unknown_function() {
+fn unknown_constants_become_functions_without_arguments() {
     let mut model = model(&[("x", 2, None)]);
+    let mut input = model.clone();
     model.turn_unknown_functions_into_symbols();
-    assert!(model.functions().is_empty() && model.is_input(&name("x")));
+    let symbol = FunctionSymbol::new("f_x", [], Level::new(2)).unwrap();
+    assert_eq!(model.functions(), [symbol]);
+
+    input.turn_unknown_constants_into_inputs();
+    let original = input.clone();
+    input.turn_unknown_functions_into_symbols();
+    assert_eq!(input, original);
 }

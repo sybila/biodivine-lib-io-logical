@@ -13,8 +13,7 @@ struct Pair<'a> {
     regulations: Vec<&'a Regulation>,
 }
 
-/// Creates the regulations of the encoded model. `model` has a regulated variable without an update
-/// function only if it is not replaced.
+/// Creates the regulations of the encoded model.
 pub(super) fn encode_regulations(model: &LogicalModel, names: &Names<'_>) -> Vec<Regulation> {
     let mut result = Vec::new();
     let mut complete = HashSet::new();
@@ -136,6 +135,7 @@ fn uses_own_level(source_index: usize, target_index: usize, count: usize) -> boo
 /// own level.
 fn encode_own_levels(variable: &Variable, names: &Names<'_>, result: &mut Vec<Regulation>) {
     let bits = &names.variables[variable.name()];
+    let is_input = variable.update_function() == Some(&variable.identity());
     let mut uses_itself = false;
     if let Some(function) = variable.update_function() {
         for term in function.terms() {
@@ -147,8 +147,7 @@ fn encode_own_levels(variable: &Variable, names: &Names<'_>, result: &mut Vec<Re
     for (target_index, target) in bits.iter().enumerate() {
         for (source_index, source) in bits.iter().enumerate() {
             let regulation = Regulation::new(source.clone(), target.clone());
-            let regulation = if variable.update_function().is_none() {
-                // The functions of an input keep its level.
+            let regulation = if is_input {
                 if source_index > target_index {
                     continue;
                 }

@@ -224,6 +224,7 @@ fn variables_are_renamed_everywhere() {
 fn functions_are_declared_once() {
     let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
     let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
+    model.turn_unknown_constants_into_inputs();
     let [f, g] =
         [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
     assert_eq!(model.functions(), [f.clone(), g.clone()]);
@@ -245,25 +246,35 @@ fn functions_are_declared_once() {
 }
 
 #[test]
-fn inputs_can_be_described_by_functions() {
+fn unknown_constants_can_be_inputs() {
     let mut model = model(&[("x", 2, None), ("y", 1, None), ("z", 0, None)]);
-    model
-        .add_regulation(Regulation::new(name("x"), name("y")))
-        .unwrap();
-    assert!(model.is_input(&name("x")) && !model.is_partially_specified(&name("x")));
-    assert!(!model.is_input(&name("y")) && model.is_partially_specified(&name("y")));
+    let regulation = |source, target| Regulation::new(name(source), name(target));
+    let inessential =
+        |source, target| regulation(source, target).with_essentiality(Essentiality::Inessential);
+    model.add_regulation(regulation("x", "y")).unwrap();
+    model.add_regulation(inessential("y", "x")).unwrap();
+    let original = model.clone();
+    model.add_regulation(inessential("x", "x")).unwrap();
+    for variable in ["x", "y", "z"] {
+        assert!(model.is_partially_specified(&name(variable)));
+        assert!(!model.is_input(&name(variable)));
+    }
     assert!(!model.is_input(&name("u")) && !model.is_partially_specified(&name("u")));
 
-    let original = model.clone();
-    model.turn_inputs_into_identities();
-    assert!(!model.is_input(&name("x")));
-    assert!(model.is_partially_specified(&name("y")));
+    model.turn_unknown_constants_into_inputs();
+    assert!(model.is_input(&name("x")) && model.is_input(&name("z")));
+    assert!(!model.is_partially_specified(&name("x")));
+    // It has a regulator, so it is not a constant.
+    assert!(model.is_partially_specified(&name("y")) && !model.is_input(&name("y")));
+    // An input depends on itself.
+    assert_eq!(model.regulations(), original.regulations());
     for state in states(&model) {
-        for variable in model.variables() {
+        for variable in [&model.variables()[0], &model.variables()[2]] {
             assert_eq!(selected(variable, &state), state[variable.name()]);
         }
     }
-    model.turn_identities_into_inputs();
+    model.add_regulation(regulation("x", "x")).unwrap();
+    model.turn_inputs_into_unknown_constants();
     assert_eq!(model, original);
 }
 
