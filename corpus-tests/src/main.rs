@@ -4,7 +4,8 @@ mod behavior;
 mod formats;
 
 use crate::behavior::compare;
-use crate::formats::FORMATS;
+use crate::formats::{FORMATS, Format, SBML};
+use biodivine_lib_io_logical::{Level, LogicalModel};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -12,6 +13,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Files that do not have all variables of the other files of the same model.
 const INCOMPLETE_FILES: &[(&str, &str)] = &[("039", ".bnet"), ("094", ".bnet")];
+
+/// Models with such large SBML documents that the crate `biodivine-lib-sbml` needs minutes to read
+/// them.
+const LARGE_DOCUMENTS: &[&str] = &["079", "248", "253"];
 
 fn main() -> ExitCode {
     let Some(directory) = std::env::args_os().nth(1) else {
@@ -79,11 +84,11 @@ fn check_model(directory: &Path) -> Vec<String> {
         let Some(path) = format.file.map(|file| directory.join(file)) else {
             continue;
         };
-        if !path.exists() {
+        if !path.exists() || is_skipped(&name, format) {
             continue;
         }
-        let text = std::fs::read_to_string(&path).map_err(Into::into);
-        match text.and_then(|text| (format.read)(&text)) {
+        let content = std::fs::read(&path).map_err(Into::into);
+        match content.and_then(|content| (format.read)(&content)) {
             Ok(model) => files.push((format.name, model)),
             Err(error) => problems.push(format!("{name}: the {} file: {error}", format.name)),
         }
@@ -99,8 +104,12 @@ fn check_model(directory: &Path) -> Vec<String> {
             problems.push(format!("{name}: the {format} file: {problem}"));
         }
     }
+    let is_boolean = is_boolean(reference);
     for format in FORMATS {
-        let result = (format.write)(reference).and_then(|text| (format.read)(&text));
+        if is_skipped(&name, format) || (format.is_boolean && !is_boolean) {
+            continue;
+        }
+        let result = (format.write)(reference).and_then(|file| (format.read)(&file));
         let result = match result {
             Ok(model) => compare(reference, &model),
             Err(error) => Err(error.to_string()),
@@ -110,4 +119,13 @@ fn check_model(directory: &Path) -> Vec<String> {
         }
     }
     problems
+}
+
+fn is_skipped(model: &str, format: &Format) -> bool {
+    format.name == SBML && LARGE_DOCUMENTS.contains(&model)
+}
+
+fn is_boolean(model: &LogicalModel) -> bool {
+    let mut variables = model.variables().iter();
+    variables.all(|variable| variable.max_level() == Level::ONE)
 }

@@ -377,8 +377,11 @@ dependencies = [
  "biodivine-lib-io-bma",
  "biodivine-lib-io-bnet",
  "biodivine-lib-io-booleannet",
+ "biodivine-lib-io-ginsim",
  "biodivine-lib-io-logical",
  "biodivine-lib-io-maboss",
+ "biodivine-lib-io-tabular-qual",
+ "biodivine-lib-sbml",
 ]
 
 [[package]]

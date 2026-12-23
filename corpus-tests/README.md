@@ -9,11 +9,14 @@ This program reads a collection of models and checks the libraries with each of 
 It compares the update functions in all states of their variables when there are at most 2,048 of
 them, and in 2,048 random states otherwise. The random states are the same in every run.
 
+A model with more than two levels is only converted to the formats that support it.
+
 The models are not a part of this repository. The program needs a directory where every model has its
-own subdirectory, with files such as `model.aeon`, `model.bnet`, `model.booleannet.txt` and
-`model.bma.json`. Missing files are skipped. The list of
-known differences is for the models of
-[Biodivine Boolean Models](https://github.com/sybila/biodivine-boolean-models).
+own subdirectory with one or more of these files: `model.aeon`, `model.bnet`,
+`model.booleannet.txt`, `model.bma.json`, `model.zginml` and `model.sbml`. There are no known problems
+with the models of [Biodivine Boolean Models](https://github.com/sybila/biodivine-boolean-models).
+Two of its `.bnet` files do not have all variables, and three of its SBML documents are so large that
+reading them takes minutes, so these files are skipped.
 
 ```text
 make corpus CORPUS=path/to/the/directory
