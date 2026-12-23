@@ -20,5 +20,6 @@ biodivine-lib-io-aeon = { path = "../io-aeon", version = "0.1.0" }
 biodivine-lib-io-bnet = { path = "../io-bnet", version = "0.1.0" }
 biodivine-lib-io-booleannet = { path = "../io-booleannet", version = "0.1.0" }
 biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+biodivine-lib-io-maboss = { path = "../io-maboss", version = "0.1.0" }
 cancel-this = { version = "0.6", default-features = false }
 thiserror = "2"
