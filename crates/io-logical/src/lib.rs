@@ -45,7 +45,7 @@
 //!   its parts.
 //! - [`Variable`] has a [`VariableName`], a range of [`Level`]s, and an [`UpdateFunction`].
 //! - [`UpdateFunction`] is a list of [`Term`]s. Each has a [`Condition`] on the levels of
-//!   variables.
+//!   variables. A condition compares a [`LevelExpression`], usually a variable, with a fixed level.
 //! - [`Regulation`] says that one variable influences another one, with a [`Sign`] and an
 //!   [`Essentiality`].
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
@@ -59,6 +59,8 @@
 //! - [`LogicalModel::boolean_encoding`] replaces multi-valued variables by Boolean ones.
 //! - [`LogicalModel::make_terms_disjoint`] changes update functions so that at most one term holds
 //!   in each state.
+//! - [`LogicalModel::turn_unknown_functions_into_symbols`] gives variables without an update function
+//!   a new uninterpreted function of their regulators.
 //! - [`LogicalModel::turn_inputs_into_identities`] and
 //!   [`LogicalModel::turn_identities_into_inputs`] change how inputs are described.
 //!
@@ -72,7 +74,7 @@
 //!
 //! A variable without an update function is an *input* when nothing regulates it. Otherwise, the
 //! variable is *partially specified*. Conditions can also use *uninterpreted functions*
-//! ([`Condition::Call`]), of which only the name and the arguments are known. The model has a list
+//! ([`LevelExpression::Call`]), of which only the name and the arguments are known. The model has a list
 //! of them, and a variable that uses one is also partially specified.
 
 mod annotations;
@@ -82,12 +84,15 @@ mod encoding;
 mod error;
 mod function_symbol;
 mod level;
+mod level_expression;
 mod logical_model;
 mod name;
 mod regulation;
 mod search;
 #[cfg(test)]
 mod tests;
+mod unique_names;
+mod unknown_functions;
 mod update_function;
 mod validation;
 mod variable;
@@ -97,6 +102,7 @@ pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::error::{LevelKind, ModelError};
 pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
+pub use crate::level_expression::LevelExpression;
 pub use crate::logical_model::LogicalModel;
 pub use crate::name::VariableName;
 pub use crate::regulation::{Essentiality, Regulation, Sign};

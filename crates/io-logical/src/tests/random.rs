@@ -2,7 +2,7 @@
 
 use super::{call, model};
 use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
-use crate::{Condition, Level, LogicalModel, UpdateFunction};
+use crate::{Condition, Level, LevelExpression, LogicalModel, UpdateFunction};
 
 /// A simple generator of random numbers, so that the tests always do the same.
 pub(crate) struct Random(u64);
@@ -26,16 +26,31 @@ impl Random {
                 .map(|_| random.condition(names, depth - 1))
                 .collect::<Vec<_>>()
         };
-        match if depth == 0 { 0 } else { self.below(9) } {
+        match if depth == 0 { 0 } else { self.below(10) } {
             0..=3 => {
                 let name = names[usize::try_from(self.below(3)).expect("small")];
                 let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
                 let operator = operators[usize::try_from(self.below(5)).expect("small")];
                 Condition::comparison(super::name(name), operator, Level::new(self.below(4)))
             }
-            4 | 5 => Condition::And(parts(self)),
-            6 => Condition::Or(parts(self)),
-            7 => Condition::Not(Box::new(self.condition(names, depth - 1))),
+            4 => {
+                // The first argument has three levels when it is the result of the same function.
+                let mut create = || {
+                    let argument = LevelExpression::from(self.condition(names, 0));
+                    let second = LevelExpression::from(self.condition(names, depth - 1));
+                    LevelExpression::call("m", [argument, second])
+                };
+                let [inner, outer] = [create(), create()];
+                let second =
+                    LevelExpression::from(!Condition::comparison(outer, Equal, Level::ONE));
+                let call = LevelExpression::call("m", [inner, second]);
+                let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
+                let operator = operators[usize::try_from(self.below(5)).expect("small")];
+                Condition::comparison(call, operator, Level::new(self.below(4)))
+            }
+            5 | 6 => Condition::And(parts(self)),
+            7 => Condition::Or(parts(self)),
+            8 => Condition::Not(Box::new(self.condition(names, depth - 1))),
             _ => {
                 let arguments = parts(self);
                 call(&format!("f{}", arguments.len()), &arguments)
