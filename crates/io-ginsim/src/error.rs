@@ -29,7 +29,8 @@ pub enum ModelError {
         /// What is wrong with it.
         reason: String,
     },
-    /// An expression term has no expressions, or an initial state has a variable without levels.
+    /// An expression term has no expressions, an initial state has a variable without levels, or a
+    /// link has no text.
     #[error("{0} must not be empty")]
     Empty(&'static str),
     /// There already is a variable with this identifier.

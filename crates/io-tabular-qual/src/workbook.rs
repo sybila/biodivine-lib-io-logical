@@ -179,6 +179,7 @@ fn read_worksheets(
     options: &WorkbookOptions,
 ) -> Result<Vec<Worksheet>, WorkbookProblem> {
     // The library reads some files of the archive as a whole, so their size is checked before.
+    // It does not read more of a file than the declared size.
     let unpacked = unpacked_size(bytes)
         .ok_or_else(|| WorkbookProblem::Invalid("the archive is damaged".to_owned()))?;
     if unpacked > u64::try_from(options.max_unpacked_bytes).unwrap_or(u64::MAX) {
@@ -208,7 +209,7 @@ fn read_rows(
     let mut rows: BTreeMap<usize, Vec<Cell>> = BTreeMap::new();
     while let Some(cell) = cells.next_cell()? {
         let text = cell_text(cell.get_value());
-        if text.trim().is_empty() {
+        if text.is_empty() {
             continue;
         }
         let to_index = |index: u32| usize::try_from(index).map_err(|_| WorkbookProblem::TooLarge);
@@ -269,9 +270,14 @@ fn unpacked_size(bytes: &[u8]) -> Option<u64> {
 }
 
 fn write(model: &TabularQualModel) -> Result<Vec<u8>, WriteError> {
+    let tables = model.tables();
+    if tables.len() > MAX_WORKSHEETS {
+        let reason = format!("there are more than {MAX_WORKSHEETS} worksheets");
+        return Err(WriteError::InvalidWorkbook { reason });
+    }
     let write_tables = || {
         let mut workbook = rust_xlsxwriter::Workbook::new();
-        for (name, rows) in model.tables() {
+        for (name, rows) in tables {
             let worksheet = workbook.add_worksheet();
             worksheet.set_name(name)?;
             for (row, cells) in (0u32..).zip(&rows) {

@@ -2,6 +2,7 @@ use crate::config::RunConfigModel;
 use crate::error::ModelError;
 use crate::network::BndModel;
 use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Severity, Span, TextInput};
+use std::collections::HashSet;
 
 const NETWORK_EXTENSION: &str = ".bnd";
 const CONFIG_EXTENSION: &str = ".cfg";
@@ -66,16 +67,17 @@ impl MaBoSSModel {
         let mut problems = Vec::new();
         let mut network_files = 0;
         let mut network = None;
-        let mut configs: Vec<(String, RunConfigModel)> = Vec::new();
+        let mut configs = Vec::new();
+        let mut config_names = HashSet::new();
         for (name, text) in parts {
             let (name, text) = (name.as_ref(), text.as_ref());
-            let is_unique = configs.iter().all(|(other, _)| other != name);
             let result = if has_extension(name, NETWORK_EXTENSION) {
                 network_files += 1;
                 BndModel::parse(text).map(|parsed| {
                     network = Some((name.to_owned(), parsed.into_value()));
                 })
-            } else if has_extension(name, CONFIG_EXTENSION) && is_unique {
+            } else if has_extension(name, CONFIG_EXTENSION) && config_names.insert(name.to_owned())
+            {
                 RunConfigModel::parse(text).map(|parsed| {
                     configs.push((name.to_owned(), parsed.into_value()));
                 })

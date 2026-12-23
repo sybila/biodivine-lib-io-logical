@@ -10,7 +10,7 @@ const EVALUATION_LIMIT: u64 = 1 << 31;
 
 /// The number of parts of expressions that references (`@name`) can add to the functions of a
 /// network. It stops networks where the references grow exponentially.
-const REFERENCE_LIMIT: usize = 1_000_000;
+const REFERENCE_LIMIT: usize = 4_000_000;
 
 /// The Boolean function of a node, as the result of [`BndModel::derive_functions`].
 #[derive(Debug, Clone, PartialEq, Eq)]

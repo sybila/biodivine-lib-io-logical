@@ -1,4 +1,4 @@
-use super::{check_round_trip, read, read_transitions, rules};
+use super::{SPECIES, check_round_trip, read, read_transitions, rules};
 use crate::{ReadError, Sign, SpeciesType, TabularQualModel};
 use std::path::Path;
 
@@ -113,6 +113,28 @@ fn a_model_can_be_written_to_a_directory() {
 /// A path that no other test and no other process uses.
 pub(super) fn tempfile(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("io-tabular-qual-{}-{name}", std::process::id()))
+}
+
+#[test]
+fn the_order_of_other_sheets_does_not_matter() {
+    let transitions = ("Transitions.csv", "Target,Rule\n");
+    let (a, b) = (("a.csv", "1\n"), ("b.csv", "2\n"));
+    let species = ("Species.csv", SPECIES);
+    let model = read(&[species, transitions, a, b]).into_value();
+    assert_eq!(read(&[b, a, species, transitions]).value(), &model);
+    let mut other = model.clone();
+    let sheet = other.remove_other_sheet(0).expect("there are two sheets");
+    other.add_other_sheet(sheet).expect("the name is not used");
+    assert_eq!(other, model);
+}
+
+#[test]
+fn columns_are_numbered_from_one() {
+    let species = ("Species.csv", "Species_ID,Notes0,Notes1\nA,x,y\n");
+    let parsed = read(&[species, ("Transitions.csv", "Target,Rule\n")]);
+    assert_eq!(parsed.warnings()[0].code(), "unknown-column");
+    let notes: Vec<_> = parsed.value().species()[0].notes().collect();
+    assert_eq!(notes, ["y"]);
 }
 
 #[test]

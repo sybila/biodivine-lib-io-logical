@@ -386,7 +386,7 @@ impl<'a> Parser<'a> {
                                    with one of them after a `_`";
                     self.warning("unknown-sheet", sheet.start, message);
                 }
-                model.other_sheets.push(other);
+                model.insert_other_sheet(other);
             }
             Err(_) => {
                 let message = "expected a name that can be a part of a file name";
@@ -527,16 +527,18 @@ impl<'a> Parser<'a> {
         cells: &mut Cells,
         model: Option<&TabularQualModel>,
     ) -> bool {
-        let Some(cell) = table.find(row, column) else {
+        let cell = table.find(row, column);
+        let name = cell.map_or("", |cell| read_reference(cell.text.trim()));
+        let place = cell.map_or(row[0].place, |cell| cell.place);
+        if name.is_empty() {
             let message = format!("expected the name of a species in the column `{column}`");
-            self.error("missing-species", row[0].place, message);
+            self.error("missing-species", place, message);
             return false;
-        };
-        let name = read_reference(cell.text.trim());
+        }
         if let Some(model) = model
             && let Err(error) = model.check_reference(name)
         {
-            self.error("unknown-species", cell.place, error.to_string());
+            self.error("unknown-species", place, error.to_string());
             return false;
         }
         cells.set(column, name);

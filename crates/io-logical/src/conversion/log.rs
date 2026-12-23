@@ -67,8 +67,7 @@ impl Log {
     pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
         let is_known = |it: &&Regulation| it.essentiality() != Essentiality::Unknown;
         let count = model.regulations().iter().filter(is_known).count();
-        let item = "statement about the essentiality of regulation";
-        self.dropped("essentiality-dropped", count, item);
+        self.dropped("essentiality-dropped", count, "essentiality statement");
     }
 
     /// Adds the error for a conversion that was stopped by the [`cancel_this`] crate.
@@ -98,10 +97,13 @@ impl Log {
 
 /// The number of links, notes, people and dates.
 pub(crate) fn count_items(annotations: &Annotations) -> usize {
+    annotations.links.len() + annotations.notes.len() + count_people_and_dates(annotations)
+}
+
+/// The number of the annotations that are only useful for a whole model.
+pub(crate) fn count_people_and_dates(annotations: &Annotations) -> usize {
     let dates = [&annotations.created, &annotations.modified];
-    annotations.links.len()
-        + annotations.notes.len()
-        + annotations.creators.len()
+    annotations.creators.len()
         + annotations.contributors.len()
         + dates.into_iter().flatten().count()
 }

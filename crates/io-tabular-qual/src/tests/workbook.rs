@@ -67,7 +67,7 @@ fn a_workbook_contains_the_same_model_as_csv_files() {
         ("Transitions.csv", "Target,Level,Rule\nA,2,B:1\n"),
         ("Interactions.csv", "Target,Source\nA,B\n"),
         ("Model.csv", "Model_ID,1\n"),
-        ("README.csv", ",a\n\nb\n"),
+        ("README.csv", "\" \",a\n\nb\n"),
     ])
     .into_value();
     let bytes = model.write_workbook_bytes().expect("valid");
@@ -87,7 +87,13 @@ fn a_workbook_contains_the_same_model_as_csv_files() {
     let sheet = OtherSheet::new(&"a".repeat(32), Vec::new()).expect("valid");
     other.add_other_sheet(sheet).expect("valid");
     model.info_mut().add_note(&"a".repeat(32_768));
-    for model in [model, other] {
+    let mut many = other.clone();
+    for index in 0..256 {
+        let sheet = OtherSheet::new(&format!("s{index}"), Vec::new()).expect("valid");
+        many.add_other_sheet(sheet).expect("valid");
+    }
+    many.remove_other_sheet(1);
+    for model in [model, other, many] {
         let result = model.write_workbook_bytes();
         assert!(matches!(result, Err(WriteError::InvalidWorkbook { .. })));
     }
@@ -146,6 +152,18 @@ fn large_workbooks_are_rejected() {
     assert_eq!(first_code(&bytes, &options), "workbook-too-large");
     let options = WorkbookOptions::default().with_max_unpacked_bytes(1000);
     assert_eq!(first_code(&bytes, &options), "workbook-too-large");
+
+    // When an archive declares wrong sizes, reading stops at them. Each size is in two places.
+    let mut bytes = bytes;
+    for index in 0..bytes.len() - 4 {
+        let size = match &bytes[index..index + 4] {
+            b"PK\x03\x04" => index + 22,
+            b"PK\x01\x02" => index + 24,
+            _ => continue,
+        };
+        bytes[size..size + 4].copy_from_slice(&[1, 0, 0, 0]);
+    }
+    assert_eq!(first_code(&bytes, &options), "invalid-workbook");
 
     let names: Vec<String> = (0..257).map(|index| format!("s{index}")).collect();
     let sheets: Vec<(&str, &[_])> = names.iter().map(|name| (name.as_str(), &[][..])).collect();

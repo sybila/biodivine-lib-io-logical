@@ -42,9 +42,8 @@ io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-b
   `io-ginsim` uses the XML DOM library (`biodivine-lib-xml-dom`), because the GINsim archive is
   XML. It never mentions `LogicalModel` or another format.
 - `io-logical` uses the XML DOM library too: the RDF annotations of an
-  SBML document (the BioModels vocabulary, the `identifiers.org` URLs, the vCard people) are built
-  and read there, because `biodivine-lib-sbml` exposes the annotations of an element only as raw
-  XML.
+  SBML document (the BioModels vocabulary, links, the vCard people) are built and read there, because
+  `biodivine-lib-sbml` exposes the annotations of an element only as raw XML.
 - `io-logical` always contains the conversions of all formats. A Cargo feature per format would only
   save a few seconds of build time, while every combination of the features would have to be tested.
 - The crate that owns the older `.aeon`, `.bnet` and BooleanNet parsers
@@ -140,7 +139,9 @@ format crate and conversion.
 
 Each format has its own conventions where the intermediate model needs one:
 
-- *TabularQual:* terms are ordered by descending level, which is what its documentation intends.
+- *TabularQual:* terms are ordered by descending level, which is what its documentation intends. On
+  export, terms that have another order are made disjoint. A level above the `MaxLevel` raises it,
+  because an official example has this mistake.
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
@@ -148,22 +149,36 @@ Each format has its own conventions where the intermediate model needs one:
   update function is a transition without a list of terms. The format requires the list, but AEON
   writes such documents too, and the alternative is to invent a function.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
-- *Inputs* are written to `.bnet`, BooleanNet and MaBoSS as identity functions. An option omits
-  them where the format allows it, but an input that nothing references is always written, so it
-  cannot disappear. Reading `x, x` gives an identity function.
+- *Inputs* are written to `.bnet` and BooleanNet as identity functions, so an input that nothing
+  references cannot disappear. Reading `x, x` gives an identity function. MaBoSS has its own way to
+  write an input: a node without attributes. It never changes, so there is no need for an option.
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
-  threshold. All content of the archive is read; the model, its layout, its annotations and its
-  initial states are written, and other entries (perturbations, simulation settings) are kept when
-  a GINsim model is edited and saved, and reported when one is converted.
-- *MaBoSS:* a model is a `.bnd` and an optional list of `.cfg` files. The rates define the
-  dynamics, not the `logic` attribute. With parameter values from the configuration, the Boolean
-  function of `x` is `(!x & rate_up > 0) | (x & !(rate_down > 0))`. The loss of the rates is
-  reported, and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is
-  not decidable from zero tests, the conversion gives an error that names it. On export,
-  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1
-  in the `.cfg`.
+  threshold. On export, every level at which a condition changes its value gets an edge,
+  and terms are always made disjoint, because GINsim does not define what overlapping levels mean.
+  Annotations and a single initial state are converted. The layout and other entries of the archive
+  (perturbations, simulation settings) are kept when a GINsim model is edited and saved, and
+  reported when one is converted.
+- *MaBoSS:* the conversion uses a `.bnd` file and one `.cfg` file, because the parameters in the
+  `.cfg` file can change the function of a node. The caller chooses the file when there are several,
+  and `from_logical` returns both parts without file names. The rates define the dynamics, not the
+  `logic` attribute. The Boolean function of `x` is
+  `(!x & rate_up > 0) | (x & !(rate_down > 0))`. It is written in the form of `logic` when both are
+  the same function. Otherwise, numbers are replaced by conditions, and arithmetic with several
+  nodes is evaluated in all states of these nodes, up to a limit. The loss of the rates is reported,
+  and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is not a
+  finite number, the conversion gives an error that names it. On export,
+  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1 in
+  the `.cfg`. An initial level is the value of `istate`. It is reported as lost when it is random.
+- *BMA:* update functions are arithmetic over scaled levels. They are read as the conditions under
+  which the rounded result reaches each level, and written as `max`, `min` and `1 - x` over
+  conditions that are 0 or 1. Ranges are shifted to start at zero. A variable without a function has
+  the default one, `avg(activators) - avg(inhibitors)`, so it is not an input. BMA moves a variable
+  by at most one level per step; the intermediate model does not describe steps, so this is only
+  documented. An unknown sign of a regulation is written as the one that follows from the form of
+  the update function, and a grid is written as the layout, because BMA does not show models without
+  one.
 
 ## 10. Multi-valued to Boolean conversion
 

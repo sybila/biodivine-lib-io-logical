@@ -147,7 +147,7 @@ impl Variable {
             expressions: element
                 .child_elements()
                 .filter(|child| child.name() == "exp")
-                .filter_map(|child| child.attribute("str").map(str::to_owned))
+                .filter_map(|child| expression_text(child).map(str::to_owned))
                 .collect(),
         });
         terms.filter(|term| !term.expressions.is_empty())
@@ -236,8 +236,8 @@ pub(crate) fn level(element: &XmlElement, attribute: &str) -> Option<u32> {
 ///
 /// - the identifier of an edge;
 /// - `source:target`, when there is only one edge between these variables;
-/// - `source:target:level`, when no edge has this identifier. It is active when the source has
-///   exactly this level.
+/// - `source:target:level`, for the edge that begins at this level, when no edge has this
+///   identifier.
 ///
 /// ```
 /// use biodivine_lib_io_ginsim::Parameter;
@@ -347,4 +347,10 @@ impl ExpressionTerm {
     pub fn expressions(&self) -> &[String] {
         &self.expressions
     }
+}
+
+/// The expression in an element `exp`, or `None` when it is missing or empty.
+pub(crate) fn expression_text(element: &XmlElement) -> Option<&str> {
+    let text = element.attribute("str");
+    text.filter(|text| !text.trim().is_empty())
 }

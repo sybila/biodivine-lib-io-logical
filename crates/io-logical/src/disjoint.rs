@@ -49,8 +49,8 @@ impl LogicalModel {
     }
 }
 
-/// Returns `None` when the limit for the number of added parts is reached.
-fn disjoint_function(
+/// Returns `None` when more than `limit` parts of conditions have to be added.
+pub(crate) fn disjoint_function(
     search: &Search<'_>,
     function: &UpdateFunction,
     limit: &mut usize,

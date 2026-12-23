@@ -515,7 +515,7 @@ fn reports_describe_what_is_not_written() {
             "`a`: conditions are changed so that only one term holds in each state \
              [terms-changed]",
             "`a`: the update function uses `b_1` without a regulation [regulations-added]",
-            "1 statement about the essentiality of regulation is not included \
+            "1 essentiality statement is not included \
              [essentiality-dropped]",
             "an XML document cannot contain some control characters (removed characters: 1) \
              [characters-removed]",

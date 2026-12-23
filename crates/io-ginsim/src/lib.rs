@@ -78,14 +78,24 @@
 //!
 //! ## Edges
 //!
-//! An edge is *active* when the level of its source is at least `minvalue` (1 when it is missing)
-//! and at most `maxvalue` (no limit when it is missing). There can be several edges between the same
-//! variables. For example, this source has a different effect at level 1 than at the levels above:
+//! An edge is *active* when the level of its source is at least `minvalue` (1 when it is missing).
+//! There can be several edges between the same variables. Then each edge ends where the next one
+//! begins. For example, this source has a different effect at level 1 than at the levels above:
 //!
 //! ```xml
 //! <edge id="A:B:1" from="A" to="B" minvalue="1" maxvalue="1" sign="positive"/>
 //! <edge id="A:B:2" from="A" to="B" minvalue="2" sign="negative"/>
 //! ```
+//!
+//! An edge with several items in `effects` has the same meaning as several edges. This is the same
+//! regulation as above:
+//!
+//! ```xml
+//! <edge id="A:B" from="A" to="B" effects="1:positive 2:negative"/>
+//! ```
+//!
+//! The attribute `maxvalue` has no meaning, because the start of the next edge is enough. GINsim
+//! writes it, but does not use it.
 //!
 //! ## References
 //!
@@ -95,30 +105,27 @@
 //!
 //! | reference | condition | meaning with the edges above |
 //! | --- | --- | --- |
-//! | `A:2`, and there is an edge from `A` with `minvalue="2"` | this edge is active | `A >= 2` |
-//! | `A:3`, and there is no such edge | `A` has exactly this level | `A == 3` |
-//! | `A` | `A` has at least the lowest level with an effect | `A >= 1` |
+//! | `A:1` | the edge that begins at level 1 is active | `A >= 1 & A <= 1` |
+//! | `A:2` | the edge that begins at level 2 is active | `A >= 2` |
+//! | `A` | any of the edges is active | `A >= 1` |
 //!
-//! A level after a colon therefore selects an **edge**, and is not a threshold: with the edges
-//! above, `A:1` means `A >= 1 & A <= 1`. The edge must have the attribute `minvalue`; an edge
-//! without it is not selected by `A:1`. The number is also not the one at the end of the identifier
-//! of the edge.
-//!
-//! For a reference without a level, the lowest level with an effect is the lowest `minvalue` of the
-//! edges. When an edge has no `minvalue`, it is the lowest level in its attribute `effects`, or 1.
-//! It is also 1 when there is no edge.
+//! A level after a colon therefore selects an **edge**, and is not a threshold. It is also not the
+//! number at the end of the identifier of the edge. A reference without an edge, such as `A:3`, is
+//! the error `unknown-edge`. In GINsim, such a reference never holds, which is probably a mistake in
+//! the model.
 //!
 //! ## Parameters
 //!
 //! A parameter applies when all its interactions are active, and **all other edges to the variable
-//! are not active**. [`Parameter`] lists the forms of an interaction. An interaction that is a level
-//! of a variable decides about all edges from this variable.
+//! are not active**. [`Parameter`] lists the forms of an interaction.
 //!
 //! For example, let `B` have the two edges above and an edge from `C`. The parameter with the
 //! interaction `A:B:2` applies when `A >= 2 & C <= 0`. The base level applies when
 //! `A <= 0 & C <= 0`.
 //!
-//! These rules agree with the SBML files that GINsim exports.
+//! These rules agree with GINsim 3.1. The only difference is a variable with terms or parameters for
+//! several levels that apply together. GINsim does not define this case, and version 3.1 selects the
+//! level 0.
 //!
 //! # What is kept in a file
 //!
@@ -169,7 +176,7 @@
 //! | `unknown-variable` | the variable does not exist |
 //! | `invalid-reference` | there is something else than a level after a colon |
 //! | `ambiguous-reference` | a reference or an interaction fits more than one edge |
-//! | `unknown-edge` | an interaction does not fit any edge to the variable |
+//! | `unknown-edge` | a reference or an interaction does not fit any edge to the variable |
 //! | `too-many-parameters` | the number of parameters times the total length of the names of the sources of all edges is above 10,000,000 |
 //! | `expression-too-deep` | a condition is nested too deeply |
 //!
@@ -201,5 +208,5 @@ pub use crate::update_function::{UpdateFunction, UpdateTerm};
 pub use crate::variable::{ExpressionTerm, Parameter, Variable};
 pub use crate::xml::{XmlElement, XmlNode};
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Diagnostic, Dialect, Expression, ParseError, Parsed, Position, Severity, Span,
 };

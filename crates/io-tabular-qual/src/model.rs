@@ -482,8 +482,15 @@ impl TabularQualModel {
                 name: sheet.name().to_owned(),
             });
         }
-        self.other_sheets.push(sheet);
+        self.insert_other_sheet(sheet);
         Ok(())
+    }
+
+    /// The files of a model have no order, so the sheets are sorted by their names.
+    pub(crate) fn insert_other_sheet(&mut self, sheet: OtherSheet) {
+        let is_before = |other: &OtherSheet| other.name() < sheet.name();
+        let index = self.other_sheets.partition_point(is_before);
+        self.other_sheets.insert(index, sheet);
     }
 
     /// Removes the sheet at a position of [`TabularQualModel::other_sheets`]. Returns `None` when
