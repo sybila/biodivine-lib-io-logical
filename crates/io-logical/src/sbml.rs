@@ -72,6 +72,7 @@
 //! | `elements-dropped` | report | the common model has nothing for an element, such as a compartment or a layout |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `formatting-dropped` | report | notes have more than plain paragraphs |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `maximum-level-assumed` | report | a species has no maximum level |
 //! | `operators-replaced` | report | a formula has operators that the common model does not have |
 //! | `qualifier-changed` | report | the format does not have the qualifier of a link |
