@@ -26,8 +26,8 @@
 //!
 //! # From GINsim
 //!
-//! - A variable that is an input has no update function. If the file has an update function or edges
-//!   for it, they have no effect, and they are not included.
+//! - The update function of an input keeps its level. If the file has an update function or edges for
+//!   it, they have no effect, and they are not included.
 //! - Expressions and logical parameters are translated to one update function, which selects the
 //!   highest level that applies. See the documentation of the
 //!   [format](biodivine_lib_io_ginsim#update-functions) for their meaning.
@@ -107,6 +107,7 @@
 //! | `thresholds-changed` | report | a regulation gets the thresholds from the update function |
 //! | `thresholds-dropped` | report | a threshold is above the maximum level of the source |
 //! | `unknown-content-dropped` | report | an element or an attribute is not a part of the format, or it is a style |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `cancelled` | error | a trigger of the crate [`cancel_this`] stopped the conversion |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | an update function is too large after a necessary change |
@@ -120,7 +121,7 @@
 
 use crate::conversion::boolean::{Expansion, Syntax, TooLarge, UninterpretedFunction, no_span};
 use crate::conversion::levels::{
-    Reader, max_levels, normalize_functions, selected_levels, set_levels,
+    Reader, max_levels, normalize_functions, remove_input_functions, selected_levels, set_levels,
 };
 use crate::conversion::log::{Log, count_people_and_dates};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
@@ -179,6 +180,11 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
             }
         };
         set_levels(&mut variable, source.max_level(), None, function, &mut log);
+        if source.is_input() {
+            variable
+                .set_update_function(Some(variable.identity()))
+                .expect("the function selects only levels of the variable");
+        }
         result.variables.push(variable);
     }
     log.dropped(
@@ -356,6 +362,7 @@ pub fn from_logical(
     let mut model = model.clone();
     keep_as_display_names(&mut model, is_valid_name);
     rename_variables(&mut model, options.renaming(), is_valid_name, &mut log);
+    let inputs = remove_input_functions(&mut model, &mut log);
     let mut expansion = Expansion::new();
     normalize_functions(
         &mut model,
@@ -374,12 +381,13 @@ pub fn from_logical(
     }
     let mut result = GinsimModel::new();
     let mut losses = Losses::default();
-    let mut inputs = HashSet::new();
     let no_edges = BTreeMap::new();
     for variable in model.variables() {
         let mut written = write_variable(variable, &mut losses);
         let edges = incoming.get(variable.name()).unwrap_or(&no_edges);
-        if let Some(function) = variable.update_function() {
+        if inputs.contains(variable.name()) {
+            written.make_input();
+        } else if let Some(function) = variable.update_function() {
             let writer = FunctionWriter {
                 edges,
                 max_levels: &max_levels,
@@ -387,9 +395,6 @@ pub fn from_logical(
             if let Err((code, message)) = writer.write(function, &mut written, &mut expansion) {
                 log.error(code, Some(variable.name()), message);
             }
-        } else if edges.is_empty() {
-            inputs.insert(variable.name());
-            written.make_input();
         } else {
             report_missing_function(variable, &mut log);
         }
@@ -473,7 +478,7 @@ fn write_variable(variable: &Variable, losses: &mut Losses) -> format::Variable 
 
 fn write_initial_levels(
     model: &LogicalModel,
-    inputs: &HashSet<&VariableName>,
+    inputs: &HashSet<VariableName>,
     result: &mut GinsimModel,
 ) {
     let (mut of_variables, mut of_inputs) = (Vec::new(), Vec::new());

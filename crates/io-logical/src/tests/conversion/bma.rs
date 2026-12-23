@@ -206,7 +206,7 @@ fn functions_are_readable() {
     let [low, middle, high] = [equal("m", 0), equal("m", 1), equal("m", 2)];
     let c = function(&[(2, Condition::and([a.clone(), !b.clone()])), (1, b)], 0);
     let d = function(&[(0, a.clone()), (2, middle.clone())], 1);
-    let model = model(&[
+    let mut model = model(&[
         ("a", 1, None),
         ("b", 1, Some(UpdateFunction::boolean(low))),
         ("m", 2, Some(c)),
@@ -219,6 +219,7 @@ fn functions_are_readable() {
         ("p", 2, Some(function(&[(1, a), (1, at_least("m", 3))], 1))),
         ("zero", 0, None),
     ]);
+    model.turn_unknown_constants_into_inputs();
     let written = write(&model);
     assert_eq!(
         functions(&written),
@@ -340,7 +341,8 @@ fn missing_signs_follow_from_the_function() {
     let report = report(Ok(result));
     assert_eq!(
         report[0],
-        "`a`: the format has no inputs, so its update function keeps its level [input-as-identity]"
+        "`a`: the variable is an unknown constant, which the format cannot express, so it is written \
+         as an input [unknown-constant-as-input]"
     );
     assert_eq!(
         report[3..],
