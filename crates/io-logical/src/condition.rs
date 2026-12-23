@@ -1,0 +1,252 @@
+use crate::{Level, LevelExpression, VariableName};
+use std::fmt::{self, Display};
+use std::ops::Not;
+
+/// How the value of a [`LevelExpression`] is compared with a fixed level.
+///
+/// ```
+/// use biodivine_lib_io_logical::{ComparisonOperator, Level};
+///
+/// assert!(ComparisonOperator::Less.holds(Level::ZERO, Level::ONE));
+/// assert_eq!(ComparisonOperator::GreaterOrEqual.to_string(), ">=");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ComparisonOperator {
+    /// The level is lower than the fixed one.
+    Less,
+    /// The level is not higher than the fixed one.
+    LessOrEqual,
+    /// The levels are the same.
+    Equal,
+    /// The level is not lower than the fixed one.
+    GreaterOrEqual,
+    /// The level is higher than the fixed one.
+    Greater,
+}
+
+impl ComparisonOperator {
+    /// The result of the comparison `left operator right`.
+    pub fn holds(self, left: Level, right: Level) -> bool {
+        match self {
+            ComparisonOperator::Less => left < right,
+            ComparisonOperator::LessOrEqual => left <= right,
+            ComparisonOperator::Equal => left == right,
+            ComparisonOperator::GreaterOrEqual => left >= right,
+            ComparisonOperator::Greater => left > right,
+        }
+    }
+}
+
+impl Display for ComparisonOperator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ComparisonOperator::Less => "<",
+            ComparisonOperator::LessOrEqual => "<=",
+            ComparisonOperator::Equal => "=",
+            ComparisonOperator::GreaterOrEqual => ">=",
+            ComparisonOperator::Greater => ">",
+        })
+    }
+}
+
+/// A condition on the levels of variables, which is either true or false in each state.
+///
+/// Conditions are usually created with [`Condition::comparison`], [`Condition::and`],
+/// [`Condition::or`] and the operator `!`. These keep the condition simple: nested "and" and "or"
+/// are merged, constants are evaluated, and a double negation is removed.
+///
+/// All methods of this type are recursive, so code that nests conditions in a loop must take care
+/// of the depth. Conditions that are created from files are never too deep, because the parsers
+/// limit the depth of expressions.
+///
+/// Only the comparisons use levels: each compares a [`LevelExpression`], which is usually a variable,
+/// with a fixed level.
+///
+/// ```
+/// use biodivine_lib_io_logical::{ComparisonOperator, Condition, Level, VariableName};
+///
+/// let is_active = |name: &str| {
+///     let name = VariableName::new(name).expect("not empty");
+///     Condition::comparison(name, ComparisonOperator::GreaterOrEqual, Level::ONE)
+/// };
+/// let condition = Condition::and([is_active("a"), !is_active("b")]);
+/// let Condition::And(parts) = condition else {
+///     panic!("the condition has two parts");
+/// };
+/// assert_eq!(parts[0], is_active("a"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Condition {
+    /// Always true.
+    True,
+    /// Always false.
+    False,
+    /// A comparison of a level with a fixed one.
+    Comparison {
+        /// The variable or function whose level is compared.
+        expression: LevelExpression,
+        /// The kind of the comparison.
+        operator: ComparisonOperator,
+        /// The fixed level.
+        level: Level,
+    },
+    /// True when all parts are true.
+    And(Vec<Condition>),
+    /// True when at least one part is true.
+    Or(Vec<Condition>),
+    /// True when the inner condition is false.
+    Not(Box<Condition>),
+}
+
+impl Condition {
+    /// Compares the level of a variable, or the value of another expression, with a fixed level.
+    ///
+    /// When the expression is a [`LevelExpression::Condition`], the result is this condition, its
+    /// negation, or a constant.
+    pub fn comparison(
+        expression: impl Into<LevelExpression>,
+        operator: ComparisonOperator,
+        level: Level,
+    ) -> Self {
+        match expression.into() {
+            LevelExpression::Condition(condition) => {
+                let results = [Level::ZERO, Level::ONE].map(|it| operator.holds(it, level));
+                match results {
+                    [false, false] => Condition::False,
+                    [false, true] => *condition,
+                    [true, false] => !*condition,
+                    [true, true] => Condition::True,
+                }
+            }
+            expression => Condition::Comparison {
+                expression,
+                operator,
+                level,
+            },
+        }
+    }
+
+    /// Calls `visit` for all level expressions in this condition, including the arguments of
+    /// functions.
+    pub(crate) fn visit<'a>(&'a self, visit: &mut dyn FnMut(&'a LevelExpression)) {
+        if let Condition::Comparison { expression, .. } = self {
+            expression.visit(visit);
+        }
+        for child in self.children() {
+            child.visit(visit);
+        }
+    }
+
+    /// Whether the condition uses an uninterpreted function.
+    pub(crate) fn has_calls(&self) -> bool {
+        let mut result = false;
+        self.visit(&mut |it| result |= matches!(it, LevelExpression::Call { .. }));
+        result
+    }
+
+    /// The condition that `variable` has at least the given level.
+    pub(crate) fn at_least(variable: &VariableName, level: Level) -> Self {
+        Self::comparison(variable.clone(), ComparisonOperator::GreaterOrEqual, level)
+    }
+
+    /// True when all given conditions are true, which includes the case when there are none.
+    ///
+    /// The parts of a nested [`Condition::And`] are added directly. [`Condition::True`] is left
+    /// out, and [`Condition::False`] is the whole result when it is one of the conditions.
+    pub fn and(conditions: impl IntoIterator<Item = Condition>) -> Self {
+        let mut parts = Vec::new();
+        for condition in conditions {
+            match condition {
+                Condition::True => {}
+                Condition::False => return Condition::False,
+                Condition::And(inner) => parts.extend(inner),
+                other => parts.push(other),
+            }
+        }
+        match parts.len() {
+            0 => Condition::True,
+            1 => parts.remove(0),
+            _ => Condition::And(parts),
+        }
+    }
+
+    /// True when at least one of the given conditions is true. Without any, the result is
+    /// [`Condition::False`].
+    ///
+    /// The parts of a nested [`Condition::Or`] are added directly. [`Condition::False`] is left
+    /// out, and [`Condition::True`] is the whole result when it is one of the conditions.
+    pub fn or(conditions: impl IntoIterator<Item = Condition>) -> Self {
+        let mut parts = Vec::new();
+        for condition in conditions {
+            match condition {
+                Condition::False => {}
+                Condition::True => return Condition::True,
+                Condition::Or(inner) => parts.extend(inner),
+                other => parts.push(other),
+            }
+        }
+        match parts.len() {
+            0 => Condition::False,
+            1 => parts.remove(0),
+            _ => Condition::Or(parts),
+        }
+    }
+
+    /// The conditions that this one directly consists of: the parts of "and", "or" and "not". A
+    /// comparison has none, even if it uses a function with conditions as arguments.
+    pub fn children(&self) -> &[Condition] {
+        match self {
+            Condition::True | Condition::False | Condition::Comparison { .. } => &[],
+            Condition::And(parts) | Condition::Or(parts) => parts,
+            Condition::Not(inner) => std::slice::from_ref(inner),
+        }
+    }
+
+    /// Replaces every comparison with the result of `replace`.
+    pub(crate) fn map_comparisons(
+        &self,
+        replace: &impl Fn(&LevelExpression, ComparisonOperator, Level) -> Condition,
+    ) -> Condition {
+        let map_all = |parts: &[Condition]| -> Vec<Condition> {
+            let mapped = parts.iter().map(|part| part.map_comparisons(replace));
+            mapped.collect()
+        };
+        match self {
+            Condition::True => Condition::True,
+            Condition::False => Condition::False,
+            Condition::Comparison {
+                expression,
+                operator,
+                level,
+            } => replace(expression, *operator, *level),
+            Condition::And(parts) => Condition::and(map_all(parts)),
+            Condition::Or(parts) => Condition::or(map_all(parts)),
+            Condition::Not(inner) => !inner.map_comparisons(replace),
+        }
+    }
+
+    /// Changes the names of all variables.
+    pub(crate) fn rename_variables(
+        &self,
+        rename: &impl Fn(&VariableName) -> VariableName,
+    ) -> Condition {
+        self.map_comparisons(&|expression, operator, level| {
+            Condition::comparison(expression.rename_variables(rename), operator, level)
+        })
+    }
+}
+
+impl Not for Condition {
+    type Output = Condition;
+
+    /// Negates the condition. The result for a constant is the other constant, and a double
+    /// negation is removed.
+    fn not(self) -> Condition {
+        match self {
+            Condition::True => Condition::False,
+            Condition::False => Condition::True,
+            Condition::Not(inner) => *inner,
+            other => Condition::Not(Box::new(other)),
+        }
+    }
+}

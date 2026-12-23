@@ -18,6 +18,7 @@ The crates are added one at a time. Available now:
 | --- | --- |
 | [`biodivine-lib-io-core`](crates/io-core) | shared building blocks: diagnostics, spans, expression parsing |
 | [`biodivine-lib-io-bnet`](crates/io-bnet) | the `.bnet` format |
+| [`biodivine-lib-io-logical`](crates/io-logical) | the common model; the conversions will follow |
 
 Planned:
 
@@ -28,7 +29,6 @@ Planned:
 | `biodivine-lib-io-tabular-qual` | the TabularQual format (CSV and XLSX) |
 | `biodivine-lib-io-ginsim` | GINsim archives |
 | `biodivine-lib-io-maboss` | the MaBoSS format (`.bnd` and `.cfg`) |
-| `biodivine-lib-io-logical` | the intermediate model and all conversions |
 
 SBML-qual and BMA have their own libraries,
 [`biodivine-lib-sbml`](https://github.com/sybila/biodivine-lib-sbml) and

@@ -118,15 +118,44 @@ format crate and conversion.
 ## 8. Semantics of the intermediate model
 
 - A variable has an identifier, an optional display name, levels `0..=max_level`, an optional
-  initial level, an optional position, and annotations (qualifier and resource pairs, and notes).
-- Its update function is *unknown* (an input if it has no regulators, otherwise partially
-  specified), or an ordered list of `(level, condition)` terms and a default level. The first term
-  that holds wins.
-- Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
-  uninterpreted functions, which only the `.aeon` format has.
+  initial level, and annotations (qualifier and resource pairs, and notes). The maximum level is
+  limited to 100, because functions such as the identity have one term per level, and their Boolean
+  encoding grows with the cube of the level. Published models use much lower levels.
+- Its update function is missing, or it is an ordered list of `(level, condition)` terms and a default
+  level. The first term that holds wins.
+- A missing update function is always an unknown function of the regulators, and an unknown constant
+  when there are none. An input is a variable whose update function is the identity. Many formats
+  have variables without a function that keep their level. A missing function could also have this
+  meaning when nothing regulates the variable, but then its meaning would change with the first
+  regulation. With one rule for all variables, an operation does not need a special case for inputs.
+  The cost is that reading such a format adds an update function that is not in the file.
+- There are two kinds of expressions. A *level expression* has a level: it is a variable, a call of an
+  uninterpreted function, or a condition (with the level 1 or 0). A *condition* is true or false: it
+  is a comparison of a level expression with a constant, or a combination of conditions by "and",
+  "or" and "not". There is no arithmetic: only the functions of BMA models use it, and
+  they can be converted to conditions.
+- An uninterpreted function has a declaration (`FunctionSymbol`) with the highest level of each
+  argument and of the result. Of the supported formats, only `.aeon` has such functions, and there
+  everything is Boolean. More levels are necessary to describe the unknown function of a
+  multi-valued variable. The `.aeon` format has no declarations, but with them, a wrong name or a
+  missing argument is an error instead of a second unknown function.
+- Variables and functions have separate types of names (`VariableName` and `FunctionName`). Both can
+  be any text that is not empty. The names are independent, so a variable and a function can have
+  the same one, and with two types it is not possible to use one in place of the other by mistake.
+- `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
+  is a separate operation, because a missing function and a named one are different things in the
+  files, and most conversions should report the first one as it is.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
-  unknown) and an essentiality (yes, no, unknown).
+  unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
+  the update function. "Unrestricted" is the default and means that there is no requirement, so they
+  have the same meaning for known and unknown functions. Every sign is correct for a source without
+  influence, so a regulation can be both dual and inessential.
 - Variables keep the order of the source file.
+- The methods of the model prevent errors that concern one variable. Errors that depend on several
+  parts, such as an update function that uses a missing variable, are found by `validate`, so that
+  a model can be built in any order.
+- Validation also finds terms that are in conflict or never used. This is a hard problem in general,
+  so the search has a fixed limit, and it says when it could not decide. It can be cancelled.
 
 ## 9. Rules per format
 
@@ -137,9 +166,12 @@ Each format has its own conventions where the intermediate model needs one:
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
-- *Inputs* are written to `.bnet`, BooleanNet and MaBoSS as identity functions. An option omits
-  them where the format allows it, but an input that nothing references is always written, so it
-  cannot disappear. Reading `x, x` gives an identity function.
+- *Inputs* have identity functions in the intermediate model. They are written in this form to
+  `.bnet` and BooleanNet, and in the form that the format has for them to the others. A variable
+  without a rule keeps its level in most formats, so it is read as an input. In `.aeon` files, it has
+  an unknown function, as in the intermediate model.
+- *Unknown constants* are written as inputs to the formats without unknown functions, and the report
+  says so. The long-term behavior for all possible constants is the same.
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
@@ -158,18 +190,41 @@ Each format has its own conventions where the intermediate model needs one:
 
 Turning a multi-valued model into a Boolean one is a feature of the intermediate model, so it works
 for every format at once. Variable `x` with maximum level `m` becomes Boolean variables `x_b1`
-through `x_bm`, and the value of a state is its highest active bit. Hence `x >= k` becomes
-`x_bk | ... | x_bm`. With `t_k` the condition under which the function selects a level of at least
-`k`, bit `k` updates to `(t_k & x_b(k-1)) | x_b(k+1)`, leaving out the bits that do not exist.
-This moves the level one step at a time, which the documentation states. A conversion to a Boolean
-format does this only when an option asks for it.
+through `x_bm`, and the value of a state is the number of active bits before the first one that is
+not active. Hence `x >= k` becomes `x_b1 & ... & x_bk`. With `t_k` the condition under which the
+function selects a level of at least `k`, bit `k` updates to
+`x_b1 & ... & x_b(k-1) & (t_k | (x_bk & x_b(k+1)))`, leaving out the bits that do not exist. This
+moves the level one step at a time, which the documentation states.
+
+This is the encoding of Van Ham, which other tools also use. It does not define the update of states
+that do not represent a level, such as `x_b1 = 0, x_b2 = 1`. The functions above are the ones of
+bioLQM, so converted models have the same dynamics in both tools. All attractors consist of states
+that represent a level, for synchronous and asynchronous updates. A simpler function that only uses
+the neighboring bits, `(t_k & x_b(k-1)) | x_b(k+1)`, can have additional synchronous cycles.
+The price is that a bit depends on all lower bits of the same variable.
+
+Uninterpreted functions are encoded in the same way as variables: one Boolean function for each level
+of the result, and one Boolean argument for each level of an argument. The arguments are conditions
+such as `x >= 2`, not the variables themselves, so a function only gets arguments that represent a
+level. Missing functions are turned into uninterpreted ones first. Without this, nothing would say
+that the bits of the variable belong together. This is also done for Boolean variables, so every
+variable of the result has an update function.
+
+The regulations are encoded as well. Signs are kept, because the level increases with each bit, and
+each `t_k` increases with the level that the function selects. A multi-valued function that depends
+on a regulator does not have to do so in each of its bits, so most essential regulations become
+unrestricted. An inessential one stays inessential.
+
+The size of the result can grow with the cube of `m`, which is one reason for the limit of 100
+levels in section 8. A conversion to a Boolean format does this only when an option asks for it.
 
 ## 11. Technical choices
 
 - Edition 2024 and `rust-version = "1.95"` in every crate. The verification script builds with
   1.95, so the floor is checked, not just declared.
 - Parsers are hand-written.
-- The only third-party crates are `thiserror` (errors), `csv` (CSV), `calamine` (read) and
+- The only third-party crates are `thiserror` (errors), `cancel-this` (cancelling a long analysis,
+  as in the other Biodivine libraries), `csv` (CSV), `calamine` (read) and
   `rust_xlsxwriter` (write) for XLSX, `zip` for archives, and `biodivine-lib-xml-dom` for XML. A
   new dependency needs a reason in the commit message.
 - Nothing contacts the network at run time.
