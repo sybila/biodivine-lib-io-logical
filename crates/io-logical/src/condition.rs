@@ -172,6 +172,21 @@ impl Condition {
         }
     }
 
+    /// The number of conditions in this one, including itself.
+    pub(crate) fn size(&self) -> usize {
+        1 + self.children().iter().map(Condition::size).sum::<usize>()
+    }
+
+    /// Finds the variables that are compared, in the order of the condition. They can repeat.
+    pub(crate) fn find_variables<'a>(&'a self, variables: &mut Vec<&'a VariableName>) {
+        if let Condition::Comparison { variable, .. } = self {
+            variables.push(variable);
+        }
+        for child in self.children() {
+            child.find_variables(variables);
+        }
+    }
+
     /// Replaces every comparison with the result of `replace`.
     pub(crate) fn map_comparisons(
         &self,

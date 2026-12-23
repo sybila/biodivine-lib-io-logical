@@ -1,5 +1,5 @@
 use crate::search::{Satisfiability, Search, State};
-use crate::{Condition, Level, LogicalModel, Variable, VariableName};
+use crate::{Level, LogicalModel, Variable, VariableName};
 use biodivine_lib_io_core::Severity;
 use cancel_this::{Cancellable, is_cancelled};
 use std::collections::{HashMap, HashSet};
@@ -180,8 +180,7 @@ impl LogicalModel {
     /// list. A model with problems can still be used, but the ones with
     /// [`Severity::Error`] should be fixed.
     ///
-    /// The problems of the update functions are first, in the order of the variables. The problems
-    /// of the regulations follow.
+    /// The errors are before the warnings.
     ///
     /// # Example
     ///
@@ -207,7 +206,25 @@ impl LogicalModel {
     /// The check of update functions with many terms can take long. The result is an error only when
     /// a trigger of the [`cancel_this`] crate stops it.
     pub fn validate(&self) -> Cancellable<Vec<ValidationIssue>> {
+        let mut issues = self.validate_structure();
+        // When a variable is unknown, the result of the analysis would only be confusing.
+        let mut skipped = HashSet::new();
+        for issue in &issues {
+            if let ValidationIssue::UnknownVariableInFunction { variable, .. } = issue {
+                skipped.insert(variable.clone());
+            }
+        }
         let search = Search::new(self);
+        for variable in self.variables() {
+            if !skipped.contains(variable.name()) {
+                validate_terms(&search, variable, &mut issues)?;
+            }
+        }
+        Ok(issues)
+    }
+
+    /// Finds all problems with [`Severity::Error`]. This is fast for every model.
+    pub(crate) fn validate_structure(&self) -> Vec<ValidationIssue> {
         let mut max_levels = HashMap::new();
         for variable in self.variables() {
             max_levels.insert(variable.name(), variable.max_level());
@@ -219,25 +236,22 @@ impl LogicalModel {
                 let variable = variable.name().clone();
                 issues.push(ValidationIssue::DuplicateVariable { variable });
             }
-            let mut unknown = Vec::new();
+            let mut used = Vec::new();
             for term in variable
                 .update_function()
                 .into_iter()
                 .flat_map(|it| it.terms())
             {
-                collect_unknown(term.condition(), &max_levels, &mut unknown);
+                term.condition().find_variables(&mut used);
             }
-            let mut reported = HashSet::new();
-            unknown.retain(|name| reported.insert(*name));
-            issues.extend(unknown.into_iter().map(|unknown| {
-                ValidationIssue::UnknownVariableInFunction {
-                    variable: variable.name().clone(),
-                    unknown: unknown.clone(),
+            let mut unknown = HashSet::new();
+            for name in used {
+                if !max_levels.contains_key(name) && unknown.insert(name) {
+                    issues.push(ValidationIssue::UnknownVariableInFunction {
+                        variable: variable.name().clone(),
+                        unknown: name.clone(),
+                    });
                 }
-            }));
-            // When a variable is unknown, the result of the analysis would only be confusing.
-            if reported.is_empty() {
-                validate_terms(&search, variable, &mut issues)?;
             }
         }
         for regulation in self.regulations() {
@@ -260,23 +274,7 @@ impl LogicalModel {
                 }),
             }
         }
-        Ok(issues)
-    }
-}
-
-/// Finds the names in the condition that are not in the model.
-fn collect_unknown<'a>(
-    condition: &'a Condition,
-    known: &HashMap<&VariableName, Level>,
-    unknown: &mut Vec<&'a VariableName>,
-) {
-    if let Condition::Comparison { variable, .. } = condition
-        && !known.contains_key(variable)
-    {
-        unknown.push(variable);
-    }
-    for child in condition.children() {
-        collect_unknown(child, known, unknown);
+        issues
     }
 }
 

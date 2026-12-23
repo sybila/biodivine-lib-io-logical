@@ -1,10 +1,31 @@
-//! A common model of Boolean and multi-valued networks, independent of file formats.
+//! A common model of Boolean and multi-valued networks, with conversions to and from file formats.
 //!
 //! Many tools for biological networks use their own file format, but the content is similar: there
 //! are variables with a few levels, and each has an update function that gives its next level. A
-//! [`LogicalModel`] describes such a network without the details of a particular format.
+//! [`LogicalModel`] describes such a network without the details of a particular format. This crate
+//! converts it to the models of the formats and back, so every pair of formats can be converted.
 //!
-//! # Example
+//! # Example: converting a file
+//!
+//! This example converts a `.bnet` file to the BooleanNet format.
+//!
+//! ```
+//! use biodivine_lib_io_bnet::BnetModel;
+//! use biodivine_lib_io_logical::{ConversionOptions, bnet, booleannet};
+//!
+//! let file = "targets, factors\n# A toggle.\na, !b\nb, !a\n";
+//! let file: BnetModel = file.parse().expect("valid");
+//!
+//! let model = bnet::to_logical(&file).expect("the model is not probabilistic");
+//! // The report says what is different. Here, it is only the comment.
+//! assert_eq!(model.report()[0].code(), "comments-dropped");
+//!
+//! let options = ConversionOptions::default();
+//! let result = booleannet::from_logical(model.value(), &options).expect("the model is Boolean");
+//! assert_eq!(result.value().to_string(), "a* = not b\nb* = not a\n");
+//! ```
+//!
+//! # Example: creating a model
 //!
 //! This example creates a model of two genes that inhibit each other. The gene `a` has the levels
 //! 0, 1 and 2, and it needs its highest level to inhibit `b`.
@@ -39,6 +60,14 @@
 //!
 //! # What to read next
 //!
+//! Conversions:
+//!
+//! - The modules [`aeon`], [`bnet`] and [`booleannet`] convert models of one format. Each has the
+//!   functions `to_logical` and `from_logical`, and describes how the format is translated.
+//! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
+//! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
+//!   [`ConversionError`] contains the reasons why a model cannot be converted.
+//!
 //! The parts of a model:
 //!
 //! - [`LogicalModel`] is the whole network. It has methods to add, find, change, rename and remove
@@ -72,8 +101,12 @@
 //! *partially specified* otherwise. Conditions can also use *uninterpreted functions*
 //! ([`Condition::Call`]), of which only the name and the arguments are known.
 
+pub mod aeon;
 mod annotations;
+pub mod bnet;
+pub mod booleannet;
 mod condition;
+mod conversion;
 mod disjoint;
 mod encoding;
 mod error;
@@ -90,6 +123,9 @@ mod variable;
 
 pub use crate::annotations::{Annotation, Annotations, Person};
 pub use crate::condition::{ComparisonOperator, Condition};
+pub use crate::conversion::{
+    Conversion, ConversionError, ConversionOptions, Dynamics, Renaming, ReportEntry,
+};
 pub use crate::error::{LevelKind, ModelError};
 pub use crate::level::Level;
 pub use crate::logical_model::LogicalModel;

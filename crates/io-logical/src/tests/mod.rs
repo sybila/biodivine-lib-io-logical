@@ -2,6 +2,7 @@
 //! models; the tests are in the other modules.
 
 mod boolean_encoding;
+mod conversion;
 mod disjoint_terms;
 mod model;
 mod random;

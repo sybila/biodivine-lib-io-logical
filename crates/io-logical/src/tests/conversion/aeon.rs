@@ -1,0 +1,204 @@
+use super::super::random::Random;
+use super::super::{at_least, call, model, name};
+use super::{
+    add_descriptions, add_regulation, assert_same_behavior, check_common_errors, deepest_function,
+    permissive, reasons, report,
+};
+use crate::aeon::{from_logical, to_logical};
+use crate::{
+    Condition, ConversionOptions, Essentiality, LogicalModel, Regulation, Sign, UpdateFunction,
+};
+use biodivine_lib_io_aeon::AeonModel;
+
+fn parse(file: &str) -> AeonModel {
+    file.parse().unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn write(model: &LogicalModel) -> String {
+    let written = from_logical(model, &ConversionOptions::default());
+    written.expect("it can be converted").value().to_string()
+}
+
+#[test]
+fn a_model_is_the_same_after_writing_and_reading() {
+    for seed in 0..500 {
+        let original = Random::new(seed).model();
+        // The random models use functions with two and three arguments.
+        let Ok(written) = from_logical(&original, &permissive()) else {
+            continue;
+        };
+        let expected = original.boolean_encoding().unwrap();
+        let converted = to_logical(&parse(&written.value().to_string())).unwrap();
+        assert_same_behavior(&expected, converted.value());
+    }
+}
+
+#[test]
+fn regulations_and_functions_are_kept() {
+    let file = "a -> b\nc -|? b\nb -?? c\nb -? b\n$b: a & (f(c, g) | !b)\n$c: true\n";
+    let model = to_logical(&parse(file)).unwrap().into_value();
+    let describe = |it: &Regulation| (it.sign(), it.essentiality());
+    let regulations: Vec<_> = model.regulations().iter().map(describe).collect();
+    assert_eq!(
+        regulations,
+        [
+            (Sign::Positive, Essentiality::Essential),
+            (Sign::Negative, Essentiality::NotEssential),
+            (Sign::Unknown, Essentiality::NotEssential),
+            (Sign::Unknown, Essentiality::Essential),
+        ]
+    );
+    let f = call("f", &[at_least("c", 1), call("g", &[])]);
+    let expected = Condition::and([at_least("a", 1), Condition::or([f, !at_least("b", 1)])]);
+    let function = model.find_variable(&name("b")).unwrap().update_function();
+    assert_eq!(function, Some(&UpdateFunction::boolean(expected)));
+    assert_eq!(write(&model), file);
+}
+
+#[test]
+fn operators_are_replaced() {
+    let read = |function: &str| {
+        let file = parse(&format!("$x: {function}\n$a: a\n$b: b\n"));
+        to_logical(&file).unwrap().into_value()
+    };
+    assert_eq!(read("a ^ b"), read("(a & !b) | (!a & b)"));
+    assert_eq!(read("a => b"), read("!a | b"));
+    assert_eq!(read("a <=> b"), read("(a & b) | (!a & !b)"));
+    assert_eq!(read("True & 1"), read("true"));
+    assert_eq!(read("False | 0"), read("false"));
+    let xor = vec!["a"; 40].join(" ^ ");
+    let error = to_logical(&parse(&format!("$a: {xor}\n"))).unwrap_err();
+    assert_eq!(error.reasons()[0].code(), "function-too-large");
+}
+
+#[test]
+fn missing_regulations_are_added() {
+    let c = UpdateFunction::boolean(Condition::and([at_least("a", 1), at_least("b", 1)]));
+    let mut model = model(&[
+        ("a", 1, None),
+        ("b", 1, None),
+        ("c", 1, Some(c)),
+        ("d", 1, None),
+    ]);
+    add_regulation(&mut model, "b", "c");
+    let expected = "b -?? c\na -?? c\n$c: a & b\nd -?? d\n$d: d\n";
+    assert_eq!(write(&model), expected);
+    assert_eq!(
+        report(from_logical(&model, &ConversionOptions::default())),
+        [
+            "`c`: the update function uses `a` without a regulation [regulations-added]",
+            "`d`: the input has no regulations, so its update function keeps its level \
+             [input-as-identity]",
+        ]
+    );
+}
+
+#[test]
+fn regulations_with_the_same_variables_are_merged() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("c", 1, None)]);
+    let mut add = |source: &str, sign, essentiality| {
+        let regulation = Regulation::new(name(source), name("c"))
+            .with_sign(sign)
+            .with_essentiality(essentiality);
+        model.add_regulation(regulation).unwrap();
+    };
+    add("a", Sign::Positive, Essentiality::Unknown);
+    add("b", Sign::Positive, Essentiality::Essential);
+    add("a", Sign::Positive, Essentiality::Essential);
+    add("b", Sign::Negative, Essentiality::Essential);
+    add("b", Sign::Negative, Essentiality::Essential);
+    add("c", Sign::Dual, Essentiality::Essential);
+    assert_eq!(write(&model), "a -> c\nb -? c\nc -? c\n");
+    assert_eq!(
+        report(from_logical(&model, &ConversionOptions::default())),
+        [
+            "`c`: several regulations by `a` are written as one [regulations-merged]",
+            "`c`: several regulations by `b` are written as one [regulations-merged]",
+            "`c`: the sign of the regulation by `c` is written as unknown [sign-changed]",
+        ]
+    );
+}
+
+#[test]
+fn names_of_functions_are_changed() {
+    let functions = [
+        call("a", &[]),
+        call("f", &[]),
+        call("f g", &[]),
+        call("f_g", &[]),
+    ];
+    let c = UpdateFunction::boolean(Condition::and(functions));
+    let model = model(&[("a", 1, None), ("a_2", 1, None), ("c", 1, Some(c))]);
+    let written = from_logical(&model, &permissive()).unwrap();
+    assert!(
+        written
+            .value()
+            .to_string()
+            .contains("$c: a_3 & f & f_g_2 & f_g\n")
+    );
+    let report = report(Ok(written));
+    assert_eq!(
+        report[..2],
+        [
+            "the new name of the uninterpreted function `a` is `a_3` [function-renamed]",
+            "the new name of the uninterpreted function `f g` is `f_g_2` [function-renamed]",
+        ]
+    );
+    let error = from_logical(&model, &ConversionOptions::default()).unwrap_err();
+    let codes: Vec<_> = error.reasons().iter().map(|it| it.code()).collect();
+    assert_eq!(codes, ["invalid-name", "invalid-name"]);
+}
+
+#[test]
+fn reports_describe_what_is_different() {
+    let file = parse("# One.\n#!a: 1\n#!b: 2\n$a: a ^ b\n");
+    assert_eq!(
+        report(to_logical(&file)),
+        [
+            "`a`: `and`, `or` and `not` replace the other operators [operators-replaced]",
+            "1 comment is not included [comments-dropped]",
+            "2 annotations are not included [annotations-dropped]",
+        ]
+    );
+    let mut model = model(&[("a-b", 1, None), ("zero", 0, None)]);
+    add_descriptions(&mut model);
+    add_regulation(&mut model, "a-b", "a-b");
+    let written = from_logical(&model, &permissive()).unwrap();
+    assert_eq!(written.value().to_string(), "a_b -?? a_b\n$zero: false\n");
+    assert_eq!(
+        report(Ok(written)),
+        [
+            "`a-b`: the new name is `a_b` [renamed]",
+            "1 initial level is not included [initial-levels-dropped]",
+            "1 display name is not included [display-names-dropped]",
+            "4 annotations are not included [annotations-dropped]",
+        ]
+    );
+}
+
+#[test]
+fn the_deepest_functions_are_converted() {
+    for open in ["a => (", "f("] {
+        let function = deepest_function(open, ")");
+        let model = to_logical(&parse(&format!("$a: {function}\n")))
+            .unwrap()
+            .into_value();
+        let written = from_logical(&model, &ConversionOptions::default()).unwrap();
+        assert_same_behavior(&model, to_logical(written.value()).unwrap().value());
+    }
+}
+
+#[test]
+fn errors_describe_what_is_not_possible() {
+    check_common_errors(from_logical);
+    let one = at_least("a", 1);
+    let calls = [call("f", &[]), call("f", &[one])];
+    let a = UpdateFunction::boolean(Condition::or(calls));
+    let model = model(&[("a", 1, Some(a))]);
+    let expected = "`a`: the number of arguments of the function `f` is 1 here, but 0 elsewhere \
+                    [function-not-expressible]";
+    assert_eq!(
+        reasons(from_logical(&model, &ConversionOptions::default())),
+        [expected]
+    );
+}

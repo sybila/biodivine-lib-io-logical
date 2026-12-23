@@ -1,8 +1,21 @@
 # biodivine-lib-io-logical
 
-A common model of Boolean and multi-valued networks, independent of file formats.
+A common model of Boolean and multi-valued networks, with conversions to and from file formats.
 
-## Example
+## Examples
+
+This example converts a `.bnet` file to the BooleanNet format.
+
+```rust
+use biodivine_lib_io_bnet::BnetModel;
+use biodivine_lib_io_logical::{ConversionOptions, bnet, booleannet};
+
+let file: BnetModel = "targets, factors\na, !b\nb, !a\n".parse().expect("valid");
+let model = bnet::to_logical(&file).expect("the model is not probabilistic");
+let options = ConversionOptions::default();
+let result = booleannet::from_logical(model.value(), &options).expect("the model is Boolean");
+assert_eq!(result.value().to_string(), "a* = not b\nb* = not a\n");
+```
 
 This example creates a model in which `b` is active when the input `a` is not, and checks it.
 
@@ -26,14 +39,16 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 ## What the crate supports
 
+- Conversions to and from `.aeon`, `.bnet` and BooleanNet. Every conversion has a report of what is
+  different. By default, it fails when it would change the names or the behavior of the model.
 - Variables with any number of levels, update functions, regulations and annotations.
 - Models that are not complete: inputs, variables without an update function, and uninterpreted
   functions.
 - Validation of models, including update functions with terms that are in conflict or never used.
 - The conversion of multi-valued models to Boolean ones.
 
-Conversions between this model and the file formats will be added to this crate. The formats
-themselves are supported by separate crates, such as `biodivine-lib-io-bnet`.
+The formats themselves are supported by separate crates, such as `biodivine-lib-io-bnet`.
+Conversions of the other formats of this repository, SBML-qual and BMA will be added.
 
 ## License
 

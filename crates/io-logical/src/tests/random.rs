@@ -5,18 +5,25 @@ use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqua
 use crate::{Condition, Level, LogicalModel, UpdateFunction};
 
 /// A simple generator of random numbers, so that the tests always do the same.
-pub(crate) struct Random(u64);
+pub(crate) struct Random {
+    state: u64,
+    /// Whether the models have uninterpreted functions.
+    has_calls: bool,
+}
 
 impl Random {
     pub(crate) fn new(seed: u64) -> Self {
-        Self(seed * 2 + 1)
+        Self {
+            state: seed * 2 + 1,
+            has_calls: true,
+        }
     }
 
     fn below(&mut self, limit: u32) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        u32::try_from((self.0 >> 20) % u64::from(limit)).expect("lower than the limit")
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        u32::try_from((self.state >> 20) % u64::from(limit)).expect("lower than the limit")
     }
 
     fn condition(&mut self, names: &[&str], depth: u32) -> Condition {
@@ -26,7 +33,11 @@ impl Random {
                 .map(|_| random.condition(names, depth - 1))
                 .collect::<Vec<_>>()
         };
-        match if depth == 0 { 0 } else { self.below(9) } {
+        match if depth == 0 {
+            0
+        } else {
+            self.below(if self.has_calls { 9 } else { 8 })
+        } {
             0..=3 => {
                 let name = names[usize::try_from(self.below(3)).expect("small")];
                 let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
@@ -47,6 +58,12 @@ impl Random {
             .collect();
         let default = self.below(max_level + 1);
         (self.below(8) > 0).then(|| super::function(&terms, default))
+    }
+
+    /// The same as [`Random::model`], but without uninterpreted functions.
+    pub(crate) fn model_without_calls(&mut self) -> LogicalModel {
+        self.has_calls = false;
+        self.model()
     }
 
     /// A model with three variables that have at most four levels.

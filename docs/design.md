@@ -76,8 +76,10 @@ means writing two converters, and every existing pair of formats starts working 
 
 ## 5. Conversions never lose information silently
 
-A conversion returns a `Conversion<T>`: the converted value together with a `ConversionReport`.
-Each report entry has a stable kebab-case code, the affected variable, and a message. If the
+A conversion returns a `Conversion<T>`: the converted value together with a report. Each report
+entry has a stable kebab-case code, the affected variable if there is a single one, and a message.
+Content that a format cannot express at all, such as comments, has one entry with the number of
+items, so that the report stays readable. If the
 *dynamics* of the model would change, the conversion is an error unless an option explicitly asks
 for it. Everything else that is dropped or rewritten — a comment, a layout position, a renamed
 variable — is a report entry, never a silent loss.

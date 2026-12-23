@@ -1,8 +1,9 @@
+use crate::conversion::names::UniqueNames;
 use crate::{
     ComparisonOperator, Condition, Level, LevelKind, LogicalModel, ModelError, UpdateFunction,
     Variable, VariableName,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// The Boolean variables that replace one multi-valued variable. The first one is for level 1.
 type Bits = Vec<VariableName>;
@@ -82,11 +83,7 @@ impl LogicalModel {
 
     /// Chooses the names of the Boolean variables for each variable that has to be replaced.
     fn choose_bits(&self) -> Result<HashMap<&VariableName, Bits>, ModelError> {
-        let mut used: HashSet<VariableName> = self
-            .variables()
-            .iter()
-            .map(|it| it.name().clone())
-            .collect();
+        let mut unique = UniqueNames::new(self.variables().iter().map(|it| it.name().as_str()));
         let mut bits = HashMap::new();
         for variable in self.variables() {
             if variable.max_level() <= Level::ONE {
@@ -94,24 +91,13 @@ impl LogicalModel {
             }
             LevelKind::Maximum.check(variable.max_level(), Self::HIGHEST_ENCODED_LEVEL)?;
             let names = variable.max_level().up_from_one().map(|level| {
-                let name = unused_name(&format!("{}_b{level}", variable.name()), &used);
-                used.insert(name.clone());
-                name
+                let name = unique.create(&format!("{}_b{level}", variable.name()));
+                VariableName::new(name).expect("the name is not empty")
             });
             bits.insert(variable.name(), names.collect());
         }
         Ok(bits)
     }
-}
-
-/// Adds a number to `name` if it is already used.
-fn unused_name(name: &str, used: &HashSet<VariableName>) -> VariableName {
-    let numbered = (2u64..).map(|number| format!("{name}_{number}"));
-    std::iter::once(name.to_owned())
-        .chain(numbered)
-        .map(|name| VariableName::new(name).expect("the name is not empty"))
-        .find(|name| !used.contains(name))
-        .expect("only a finite number of names is used")
 }
 
 /// The condition that the Boolean variable for the given level is active, or `None` when there is

@@ -1,6 +1,6 @@
 [package]
 name = "biodivine-lib-io-logical"
-description = "A common model of Boolean and multi-valued networks, independent of file formats."
+description = "A common model of Boolean and multi-valued networks, with conversions to and from file formats."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,9 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+biodivine-lib-io-aeon = { path = "../io-aeon", version = "0.1.0" }
+biodivine-lib-io-bnet = { path = "../io-bnet", version = "0.1.0" }
+biodivine-lib-io-booleannet = { path = "../io-booleannet", version = "0.1.0" }
 biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
 cancel-this = { version = "0.6", default-features = false }
 thiserror = "2"
