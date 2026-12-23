@@ -138,9 +138,8 @@ class! {
     }
 
     /// Creates a Boolean model that behaves similarly to this one.
-    fn boolean_encoding(&self, py: Python<'_>) -> PyResult<Self> {
-        let encoded = py.detach(|| self.inner.boolean_encoding());
-        encoded.map(Into::into).map_err(model_error)
+    fn boolean_encoding(&self, py: Python<'_>) -> Self {
+        py.detach(|| self.inner.boolean_encoding()).into()
     }
 
     /// Changes the conditions of all update functions so that at most one term of a function holds

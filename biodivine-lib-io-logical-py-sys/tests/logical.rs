@@ -160,7 +160,7 @@ fails(io.ModelError, io.Variable("a").set_max_level, highest)
 operators = [Op.Less, Op.LessOrEqual, Op.Equal, Op.GreaterOrEqual, Op.Greater]
 for operator in operators:
     for level in [0, 1, 2, highest]:
-        for max_level in [0, 1, 2, 1000]:
+        for max_level in [0, 1, 2, 100]:
             model = io.LogicalModel()
             variable = io.Variable("a")
             variable.set_max_level(max_level)
@@ -172,8 +172,7 @@ for operator in operators:
             model.validate()
             model.make_terms_disjoint()
             options = io.ConversionOptions().with_dynamics(io.Dynamics.Change)
-            if max_level <= 100:
-                model.boolean_encoding()
+            model.boolean_encoding()
             for convert in [io.aeon_from_logical, io.bnet_from_logical, io.booleannet_from_logical,
                     io.maboss_from_logical, io.bma_from_logical]:
                 try:
