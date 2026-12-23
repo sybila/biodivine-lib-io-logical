@@ -221,7 +221,9 @@ impl GinsimModel {
                 self.initial_states.push(node);
                 continue;
             };
-            if let Some(value) = state.attribute("value") {
+            if is_state(state.name())
+                && let Some(value) = state.attribute("value")
+            {
                 let kept: Vec<_> = value.split_whitespace().filter(is_other).collect();
                 let kept = kept.join(" ");
                 state.set_attribute("value", Some(kept));
@@ -401,6 +403,11 @@ impl GinsimModel {
 }
 
 const XML_DECLARATION: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+
+/// Whether this is the name of an element with an initial state.
+pub(crate) fn is_state(name: &str) -> bool {
+    matches!(name, "initialState" | "input")
+}
 
 /// Declares the prefix of links, so that annotations can be added anywhere.
 pub(crate) fn declare_xlink(root: &mut XmlElement) {
