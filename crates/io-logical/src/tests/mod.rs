@@ -5,6 +5,7 @@ mod boolean_encoding;
 mod conversion;
 mod disjoint_terms;
 mod model;
+mod model_format;
 mod random;
 mod validation;
 
