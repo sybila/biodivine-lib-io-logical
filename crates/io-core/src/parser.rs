@@ -213,8 +213,9 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
             };
             let (text, span) = (self.text(token), token.span());
             match token.kind() {
-                TokenKind::Identifier if text.starts_with('"') => {
-                    // Only a quoted identifier can start with a quote.
+                TokenKind::Identifier
+                    if self.dialect.has_quoted_identifiers() && text.starts_with('"') =>
+                {
                     let identifier = Expression::identifier(text.trim_matches('"'), span);
                     self.values.push(Value::leaf(identifier));
                     return Ok(());

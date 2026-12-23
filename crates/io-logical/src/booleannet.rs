@@ -44,10 +44,12 @@
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
+//! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `ranks-dropped` | report | the common model has no ranks of update rules |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
+//! | `repeated-initial-values-dropped` | report | a later line gives another initial value |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-number` | error | a rule has a number other than `0` and `1` |
@@ -91,25 +93,31 @@ pub fn to_logical(model: &BooleannetModel) -> Result<Conversion<LogicalModel>, C
     for rule in model.rules() {
         let target = rule.target().as_str();
         let variable = name(target);
-        match read(rule.function()) {
-            Ok(condition) => {
-                if functions.insert(target, condition).is_some() {
-                    let message = "the variable has several rules";
-                    log.error("repeated-target", Some(&variable), message);
-                }
-            }
-            Err(InvalidConstant { code, message }) => log.error(code, Some(&variable), message),
+        let function = read(rule.function()).unwrap_or_else(|InvalidConstant { code, message }| {
+            log.error(code, Some(&variable), message);
+            Condition::False
+        });
+        if functions.insert(target, function).is_some() {
+            let message = "the variable has several rules";
+            log.error("repeated-target", Some(&variable), message);
         }
         find_inputs(rule.function(), &mut seen, &mut names);
     }
+    let mut repeated = 0;
     for (variable, value) in model.initial_values() {
         let level = match value {
             InitialValue::True => Some(Level::ONE),
             InitialValue::False => Some(Level::ZERO),
             InitialValue::Random => None,
         };
-        initial_levels.insert(variable.as_str(), level);
+        let previous = initial_levels.insert(variable.as_str(), level);
+        repeated += usize::from(previous.is_some_and(|it| it != level));
     }
+    log.dropped(
+        "repeated-initial-values-dropped",
+        repeated,
+        "repeated initial value",
+    );
 
     let mut result = LogicalModel::new();
     let mut random = 0;

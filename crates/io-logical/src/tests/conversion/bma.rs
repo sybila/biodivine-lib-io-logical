@@ -337,7 +337,7 @@ fn missing_signs_follow_from_the_function() {
     let report = report(Ok(result));
     assert_eq!(
         report[0],
-        "`a`: the update function of the input keeps its level [input-as-identity]"
+        "`a`: the format has no inputs, so its update function keeps its level [input-as-identity]"
     );
     assert_eq!(
         report[3..],

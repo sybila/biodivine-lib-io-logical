@@ -3,8 +3,10 @@ use crate::archive::{ArchiveEntry, ReadOptions, read_archive};
 use crate::edge::{Edge, Sign, parse_effect};
 use crate::expression::is_valid_id;
 use crate::initial_state::parse_levels;
-use crate::model::{GinsimModel, INITIAL_STATE_ENTRY, MODEL_ENTRY, declare_xlink, problem, quote};
-use crate::variable::Variable;
+use crate::model::{
+    GinsimModel, INITIAL_STATE_ENTRY, MODEL_ENTRY, declare_xlink, is_state, problem, quote,
+};
+use crate::variable::{Variable, expression_text};
 use crate::xml::{XmlElement, XmlNode, find_document_type, parse_document};
 use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Severity};
 use std::collections::HashMap;
@@ -181,8 +183,8 @@ impl Parser {
             }
             self.check_level(child, "val", &place);
             let mut expressions = child.child_elements().filter(|exp| exp.name() == "exp");
-            if expressions.any(|exp| exp.attribute("str").is_none()) {
-                let message = format!("{place} has an element `exp` without the attribute `str`");
+            if expressions.any(|exp| expression_text(exp).is_none()) {
+                let message = format!("{place} has an element `exp` without an expression");
                 self.warning("invalid-expression", message);
             }
         }
@@ -246,7 +248,8 @@ impl Parser {
     }
 
     fn check_initial_states(&mut self, model: &GinsimModel) {
-        for state in model.initial_states.child_elements() {
+        let states = model.initial_states.child_elements();
+        for state in states.filter(|state| is_state(state.name())) {
             let name = quote(state.attribute("name").unwrap_or_default());
             let value = state.attribute("value").unwrap_or_default();
             for item in value.split_whitespace() {
@@ -277,7 +280,7 @@ impl Parser {
 
     fn check_links(&mut self, element: &XmlElement, place: &str) {
         for _ in 0..count_invalid_links(element) {
-            let message = format!("a link of {place} has no attribute `xlink:href`");
+            let message = format!("a link of {place} has no target (`xlink:href`)");
             self.warning("invalid-link", message);
         }
     }

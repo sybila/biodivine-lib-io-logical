@@ -384,8 +384,6 @@ pub fn from_logical(
     log.check()?;
 
     for name in inputs {
-        let message = "the update function of the input keeps its level";
-        log.report("input-as-identity", Some(&name), message);
         regulations.push(Regulation::new(name.clone(), name).with_sign(Sign::Positive));
     }
     report_dropped(&model, &mut log);

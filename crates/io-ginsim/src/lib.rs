@@ -201,5 +201,5 @@ pub use crate::update_function::{UpdateFunction, UpdateTerm};
 pub use crate::variable::{ExpressionTerm, Parameter, Variable};
 pub use crate::xml::{XmlElement, XmlNode};
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Diagnostic, Dialect, Expression, ParseError, Parsed, Position, Severity, Span,
 };

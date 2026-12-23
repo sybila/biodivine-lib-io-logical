@@ -100,6 +100,10 @@ fn reports_describe_what_is_different() {
         [
             "`a b`: the new name is `a_b_2` [renamed]",
             "`0`: the new name is `_0` [renamed]",
+            "`a_b_2`: the format has no inputs, so its update function keeps its level \
+             [input-as-identity]",
+            "`_0`: the format has no inputs, so its update function keeps its level \
+             [input-as-identity]",
             "1 regulation is not included [regulations-dropped]",
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
@@ -125,6 +129,10 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "1 annotation is not included [annotations-dropped]",
+            "`x_b1`: the format has no inputs, so its update function keeps its level \
+             [input-as-identity]",
+            "`x_b2`: the format has no inputs, so its update function keeps its level \
+             [input-as-identity]",
             "2 initial levels are not included [initial-levels-dropped]",
             "3 annotations are not included [annotations-dropped]",
         ]

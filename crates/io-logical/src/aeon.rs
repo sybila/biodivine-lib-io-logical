@@ -28,7 +28,8 @@
 //! # To `.aeon`
 //!
 //! - A regulation is observable if it is essential. The format has no sign for [`Sign::Dual`], so
-//!   it is written as an unknown one.
+//!   it is written as an unknown one. The format has only one form for the regulations that are not
+//!   essential, so [`Essentiality::Unknown`] is read again as [`Essentiality::NotEssential`].
 //! - The format allows one regulation for each source and target. When there are several, they are
 //!   merged. The result has an unknown sign unless all of them have the same one.
 //! - AEON needs a regulation for every variable that an update function uses. The missing ones are

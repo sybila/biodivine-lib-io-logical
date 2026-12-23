@@ -94,7 +94,7 @@ fn problems_in_cells_and_columns_are_reported() {
         assert_eq!(problems(&parts), expected, "{species}");
     }
 
-    let interactions = "Target,Source\nA,\nC,A\n,B\n";
+    let interactions = "Target,Source\nA,\nC,A\n,B\nA,\"\"\"\"\"\"\n";
     let parts = [
         ("Species.csv", SPECIES),
         ("Transitions.csv", "Target\nA\n"),
@@ -105,6 +105,7 @@ fn problems_in_cells_and_columns_are_reported() {
         "missing-species 2:1",
         "unknown-species 3:1",
         "missing-species 4:1",
+        "missing-species 5:3",
     ];
     assert_eq!(problems(&parts), expected);
     let parts = [
