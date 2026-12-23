@@ -249,7 +249,12 @@ fn annotated() -> LogicalModel {
 #[test]
 fn annotations_are_kept() {
     let mut original = annotated();
-    for sign in [Sign::Positive, Sign::Negative, Sign::Dual, Sign::Unknown] {
+    for sign in [
+        Sign::Positive,
+        Sign::Negative,
+        Sign::Dual,
+        Sign::Unrestricted,
+    ] {
         let regulation = Regulation::new(name("a"), name("b")).with_sign(sign);
         original.regulations.push(regulation);
     }
@@ -328,7 +333,7 @@ fn losses_of_reading_are_reported() {
     let annotations = model.variables()[0].annotations();
     assert_eq!(annotations.links, [Annotation::new("is", "x")]);
     assert_eq!(annotations.notes, ["note", "note"]);
-    assert_eq!(model.regulations()[0].sign(), Sign::Unknown);
+    assert_eq!(model.regulations()[0].sign(), Sign::Unrestricted);
 }
 
 #[test]

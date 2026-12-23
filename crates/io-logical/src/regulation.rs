@@ -1,35 +1,46 @@
 use crate::{Level, VariableName};
 
-/// The effect of a regulation: how the target changes when the level of the source increases.
+/// The effect of a regulation: how the target may change when the level of the source increases.
+///
+/// The sign describes the influence that the source has. When the source has no influence, every
+/// sign is correct, also [`Sign::Dual`]. [`Essentiality`] says if there has to be an influence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub enum Sign {
-    /// The target increases (activation).
+    /// The target never decreases (activation).
     Positive,
-    /// The target decreases (inhibition).
+    /// The target never increases (inhibition).
     Negative,
     /// The target increases in some states and decreases in others.
     Dual,
-    /// The model does not say.
+    /// The model has no requirement for the effect.
     #[default]
-    Unknown,
+    Unrestricted,
 }
 
-/// Whether the target of a regulation really depends on the source.
+/// Whether the update function of the target depends on the source of a regulation.
+///
+/// A function depends on a variable when the level of the variable changes the result in at least
+/// one state. It is not enough that the variable occurs in the function: `a & (b | !b)` does not
+/// depend on `b`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub enum Essentiality {
-    /// The update function of the target depends on the source.
+    /// The function depends on the source.
     Essential,
-    /// The update function of the target does not have to depend on the source.
-    NotEssential,
-    /// The model does not say.
+    /// The function does not depend on the source. For example, the regulation is described in the
+    /// literature, but it has no influence in this model.
+    Inessential,
+    /// The model has no requirement: the function can depend on the source, but it does not have to.
     #[default]
-    Unknown,
+    Unrestricted,
 }
 
 /// A regulation: the statement that one variable influences another one.
 ///
 /// Regulations describe the structure of a model. They do not change its behavior, which is given
-/// by the update functions.
+/// by the update functions. The [`Sign`] and the [`Essentiality`] are requirements for the update
+/// function of the target. When the function is known, it either meets them or not. When the
+/// function is missing or has uninterpreted functions, they restrict which functions are possible.
+/// This crate does not check them.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, VariableName};
@@ -40,7 +51,7 @@ pub enum Essentiality {
 ///     .with_sign(Sign::Negative)
 ///     .with_threshold(Level::new(2));
 /// assert_eq!(regulation.threshold(), Some(Level::new(2)));
-/// assert_eq!(regulation.essentiality(), Essentiality::Unknown);
+/// assert_eq!(regulation.essentiality(), Essentiality::Unrestricted);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Regulation {
@@ -52,14 +63,14 @@ pub struct Regulation {
 }
 
 impl Regulation {
-    /// Creates a regulation without a threshold, and with an unknown sign and essentiality.
+    /// Creates a regulation without a threshold, and with an unrestricted sign and essentiality.
     pub fn new(source: VariableName, target: VariableName) -> Self {
         Self {
             source,
             target,
             threshold: None,
-            sign: Sign::Unknown,
-            essentiality: Essentiality::Unknown,
+            sign: Sign::Unrestricted,
+            essentiality: Essentiality::Unrestricted,
         }
     }
 
@@ -101,7 +112,7 @@ impl Regulation {
         self.sign
     }
 
-    /// Whether the target really depends on the source.
+    /// Whether the target depends on the source.
     pub fn essentiality(&self) -> Essentiality {
         self.essentiality
     }

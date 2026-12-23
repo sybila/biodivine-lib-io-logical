@@ -68,7 +68,7 @@
 //!   also reverses the scaling of the levels, as in `min(2 * var(3), 1)`.
 //! - The update function of an input keeps its level, and the input is its own activator.
 //! - The format has only activators and inhibitors. A regulation with [`Sign::Dual`] is written as
-//!   both. An unknown sign is replaced by the one that follows from the form of the update function.
+//!   both. An unrestricted sign is replaced by the one that follows from the form of the update function.
 //!   When the function does not use the variable, it is written as an activator.
 //! - BMA needs a relationship for every variable that an update function uses, so the missing ones
 //!   are added in the same way.
@@ -302,10 +302,10 @@ fn read_regulations(
             RelationshipType::Inhibitor => Sign::Negative,
             RelationshipType::Unknown(name) => {
                 let message = format!(
-                    "the relationship with `{source}` has the type `{name}`, so its sign is unknown"
+                    "the relationship with `{source}` has the type `{name}`, so its sign is unrestricted"
                 );
                 log.report("sign-changed", Some(target), message);
-                Sign::Unknown
+                Sign::Unrestricted
             }
         };
         result.push(Regulation::new(source.clone(), target.clone()).with_sign(sign));
@@ -388,10 +388,10 @@ pub fn from_logical(
     }
     report_dropped(&model, &mut log);
     for regulation in &regulations {
-        if regulation.sign() == Sign::Unknown {
+        if regulation.sign() == Sign::Unrestricted {
             let source = regulation.source();
             let message = format!(
-                "the sign of the regulation by `{source}` is unknown, so it follows from the \
+                "the sign of the regulation by `{source}` is unrestricted, so it follows from the \
                  update function"
             );
             log.report("sign-changed", Some(regulation.target()), message);
@@ -409,7 +409,7 @@ pub fn from_logical(
     for regulation in &regulations {
         let [source, target] = [regulation.source(), regulation.target()].map(|it| ids[it]);
         let sign = match regulation.sign() {
-            Sign::Unknown => {
+            Sign::Unrestricted => {
                 let (_, signs) = &written[regulation.target()];
                 let sign = signs.get(regulation.source());
                 sign.copied().unwrap_or(Sign::Positive)
