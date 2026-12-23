@@ -206,7 +206,7 @@ mod tests {
             .expect("valid");
         let cases = [
             (r#""a" & a"#, "a & a"),
-            (r#"not "a (b), c" & "β""#, r#"not"a (b), c" & "β""#),
+            (r#"not "a (b), c" & "β""#, r#"not "a (b), c" & "β""#),
             (r#""not" & "notch""#, r#""not" & notch"#),
             (r#"true & "true""#, r#"true & "true""#),
             ("\" a\n\" & \"1\"", "\" a\n\" & \"1\""),

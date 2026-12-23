@@ -21,13 +21,13 @@ The crates are added one at a time. Available now:
 | [`biodivine-lib-io-aeon`](crates/io-aeon) | the `.aeon` format |
 | [`biodivine-lib-io-booleannet`](crates/io-booleannet) | the BooleanNet format |
 | [`biodivine-lib-io-maboss`](crates/io-maboss) | the MaBoSS format (`.bnd` and `.cfg`) |
+| [`biodivine-lib-io-tabular-qual`](crates/io-tabular-qual) | the TabularQual format (CSV and XLSX) |
 | [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of `.aeon`, `.bnet` and BooleanNet; the others will follow |
 
 Planned:
 
 | crate | content |
 | --- | --- |
-| `biodivine-lib-io-tabular-qual` | the TabularQual format (CSV and XLSX) |
 | `biodivine-lib-io-ginsim` | GINsim archives |
 
 SBML-qual and BMA have their own libraries,
