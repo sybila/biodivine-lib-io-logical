@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "biodivine-lib-io-aeon"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-core",
+ "thiserror",
+]
+
+[[package]]
 name = "biodivine-lib-io-bnet"
 version = "0.1.0"
 dependencies = [

@@ -18,13 +18,13 @@ The crates are added one at a time. Available now:
 | --- | --- |
 | [`biodivine-lib-io-core`](crates/io-core) | shared building blocks: diagnostics, spans, expression parsing |
 | [`biodivine-lib-io-bnet`](crates/io-bnet) | the `.bnet` format |
+| [`biodivine-lib-io-aeon`](crates/io-aeon) | the `.aeon` format |
 | [`biodivine-lib-io-logical`](crates/io-logical) | the common model; the conversions will follow |
 
 Planned:
 
 | crate | content |
 | --- | --- |
-| `biodivine-lib-io-aeon` | the `.aeon` format |
 | `biodivine-lib-io-booleannet` | the BooleanNet format |
 | `biodivine-lib-io-tabular-qual` | the TabularQual format (CSV and XLSX) |
 | `biodivine-lib-io-ginsim` | GINsim archives |
