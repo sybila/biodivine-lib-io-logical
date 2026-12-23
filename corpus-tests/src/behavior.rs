@@ -1,6 +1,8 @@
 //! Compares the update functions of two models.
 
-use biodivine_lib_io_logical::{Condition, Level, LogicalModel, UpdateFunction, Variable};
+use biodivine_lib_io_logical::{
+    Condition, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The number of states in which two functions are compared.
@@ -76,11 +78,19 @@ fn compare_functions(
 }
 
 fn find_names<'a>(condition: &'a Condition, names: &mut BTreeSet<&'a str>) {
-    if let Condition::Comparison { variable, .. } = condition {
-        names.insert(variable.as_str());
+    if let Condition::Comparison { expression, .. } = condition {
+        names.insert(variable(expression));
     }
     for child in condition.children() {
         find_names(child, names);
+    }
+}
+
+/// The variable that is compared. Conversions from files do not create comparisons of conditions.
+fn variable(expression: &LevelExpression) -> &str {
+    match expression {
+        LevelExpression::Variable(name) => name.as_str(),
+        other => panic!("the models must not use uninterpreted functions, such as {other:?}"),
     }
 }
 
@@ -99,16 +109,13 @@ fn holds(condition: &Condition, state: &State) -> bool {
         Condition::True => true,
         Condition::False => false,
         Condition::Comparison {
-            variable,
+            expression,
             operator,
             level,
-        } => operator.holds(Level::new(state[variable.as_str()]), *level),
+        } => operator.holds(Level::new(state[variable(expression)]), *level),
         Condition::And(parts) => parts.iter().all(|part| holds(part, state)),
         Condition::Or(parts) => parts.iter().any(|part| holds(part, state)),
         Condition::Not(inner) => !holds(inner, state),
-        Condition::Call { function, .. } => {
-            panic!("the models must not use uninterpreted functions, such as `{function}`")
-        }
     }
 }
 
