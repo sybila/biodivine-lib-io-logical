@@ -113,6 +113,7 @@ model = io.LogicalModel()
 variable = io.Variable("a")
 variable.set_update_function(io.UpdateFunction.boolean(deep))
 model.add_variable(variable)
+model.add_function(io.FunctionSymbol("f", 1))
 model.boolean_encoding().validate()
 repr(deep), hash(deep), deep == deep
 fails(io.ConversionError, io.bnet_from_logical, model)
@@ -150,6 +151,25 @@ model.set_update_function("a", io.UpdateFunction.boolean(unknown))
 assert issue.severity == io.Severity.Error and issue.variable == "a"
 assert issue.code.startswith("unknown-variable") and "`b`" in issue.message
 assert str(issue) == issue.message
+"##);
+}
+
+#[test]
+fn uninterpreted_functions() {
+    run(r##"
+model = io.aeon_to_logical(io.AeonModel.parse("b -> a\n$a: f(b, g)\n").value).value
+f, g = io.FunctionSymbol("f", 2), io.FunctionSymbol("g", 0)
+assert model.functions == [f, g] and model.validate() == []
+assert (f.name, f.arity) == ("f", 2) and repr(f) == 'FunctionSymbol("f", 2)'
+assert model.is_partially_specified("a") and not model.is_partially_specified("b")
+assert model.find_function("g") == g and model.find_function("h") is None
+assert model.remove_function("f") == f
+fails(io.ModelError, model.remove_function, "f")
+fails(io.ModelError, model.add_function, g)
+fails(io.ModelError, io.FunctionSymbol, "", 0)
+assert [issue.code for issue in model.validate()] == ["unknown-function"]
+model.add_function(io.FunctionSymbol("f", 1))
+assert [issue.code for issue in model.validate()] == ["wrong-argument-count"]
 "##);
 }
 

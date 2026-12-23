@@ -39,8 +39,9 @@
 //! The names in Python are the names of the classes below without the prefix `Py`.
 //!
 //! - The common model: [`PyLogicalModel`] has [`PyVariable`]s with a [`PyUpdateFunction`], and
-//!   [`PyRegulation`]s. The parts of an update function are [`PyTerm`] and [`PyCondition`], and
-//!   [`PyAnnotations`] has links, notes and authors.
+//!   [`PyRegulation`]s. The parts of an update function are [`PyTerm`] and [`PyCondition`]. A
+//!   [`PyFunctionSymbol`] declares an uninterpreted function, and [`PyAnnotations`] has links, notes
+//!   and authors.
 //! - One model for each format: [`PyAeonModel`], [`PyBnetModel`], [`PyBooleannetModel`],
 //!   [`PyMaBoSSModel`] (with [`PyBndModel`] and [`PyRunConfigModel`]), [`PyTabularQualModel`] and
 //!   [`PyGinsimModel`]. The classes for BMA models and SBML documents are in the crates
@@ -105,8 +106,9 @@ pub use ginsim::{
     PyGinsimUpdateTerm, PyGinsimVariable, PyGinsimXmlElement,
 };
 pub use logical::{
-    PyAnnotation, PyAnnotations, PyComparisonOperator, PyCondition, PyEssentiality, PyLogicalModel,
-    PyPerson, PyRegulation, PySign, PyTerm, PyUpdateFunction, PyValidationIssue, PyVariable,
+    PyAnnotation, PyAnnotations, PyComparisonOperator, PyCondition, PyEssentiality,
+    PyFunctionSymbol, PyLogicalModel, PyPerson, PyRegulation, PySign, PyTerm, PyUpdateFunction,
+    PyValidationIssue, PyVariable,
 };
 pub use maboss::{
     PyBndAttribute, PyBndModel, PyBndNode, PyDerivedNode, PyDynamicsSource, PyIStateGroup,

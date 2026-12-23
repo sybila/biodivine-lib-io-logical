@@ -1,6 +1,6 @@
 //! The model and its validation: [`PyLogicalModel`] and [`PyValidationIssue`].
 
-use super::{PyAnnotations, PyRegulation, PyUpdateFunction, PyVariable};
+use super::{PyAnnotations, PyFunctionSymbol, PyRegulation, PyUpdateFunction, PyVariable};
 use crate::convert::{name, repr, wrap_all};
 use crate::diagnostics::PySeverity;
 use crate::errors::{at_index, model_error};
@@ -43,6 +43,8 @@ class! {
         variables: Vec<PyVariable> = |it| wrap_all(it.variables());
         /// The regulations, in the order in which they were added.
         regulations: Vec<PyRegulation> = |it| wrap_all(it.regulations());
+        /// The uninterpreted functions, in the order in which they were added.
+        functions: Vec<PyFunctionSymbol> = |it| wrap_all(it.functions());
     }
 
     /// Creates an empty model.
@@ -117,12 +119,32 @@ class! {
         at_index(self.inner.remove_regulation(index), index)
     }
 
+    /// The uninterpreted function with the given name, or `None`.
+    fn find_function(&self, name: &str) -> Option<PyFunctionSymbol> {
+        self.inner.find_function(name).cloned().map(Into::into)
+    }
+
+    /// Declares an uninterpreted function, which conditions can then use.
+    fn add_function(&mut self, function: PyFunctionSymbol) -> PyResult<()> {
+        let result = self.inner.add_function(function.into());
+        result.map_err(model_error)
+    }
+
+    /// Removes the declaration of an uninterpreted function, and returns it. The update
+    /// functions are not changed.
+    fn remove_function(&mut self, name: &str) -> PyResult<PyFunctionSymbol> {
+        let function = self.inner.remove_function(name).map(Into::into);
+        let message = || format!("the model has no function `{name}`");
+        function.ok_or_else(|| crate::errors::ModelError::new_err(message()))
+    }
+
     /// Whether the variable has no update function and no regulations.
     fn is_input(&self, name: &str) -> PyResult<bool> {
         Ok(self.inner.is_input(&self::name(name)?))
     }
 
-    /// Whether the variable has no update function, but it has regulations.
+    /// Whether the variable has regulations but no update function, or an update function that uses
+    /// an uninterpreted function.
     fn is_partially_specified(&self, name: &str) -> PyResult<bool> {
         Ok(self.inner.is_partially_specified(&self::name(name)?))
     }

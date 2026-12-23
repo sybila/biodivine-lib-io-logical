@@ -2,6 +2,7 @@
 
 mod annotations;
 mod condition;
+mod function_symbol;
 mod model;
 mod regulation;
 mod update_function;
@@ -9,6 +10,7 @@ mod variable;
 
 pub use annotations::{PyAnnotation, PyAnnotations, PyPerson};
 pub use condition::{PyComparisonOperator, PyCondition};
+pub use function_symbol::PyFunctionSymbol;
 pub use model::{PyLogicalModel, PyValidationIssue};
 pub use regulation::{PyEssentiality, PyRegulation, PySign};
 pub use update_function::{PyTerm, PyUpdateFunction};
@@ -24,6 +26,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyTerm>()?;
     module.add_class::<PyCondition>()?;
     module.add_class::<PyComparisonOperator>()?;
+    module.add_class::<PyFunctionSymbol>()?;
     module.add_class::<PyRegulation>()?;
     module.add_class::<PySign>()?;
     module.add_class::<PyEssentiality>()?;
