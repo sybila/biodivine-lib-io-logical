@@ -5,18 +5,16 @@ use crate::conversion::log::Log;
 use crate::conversion::names::rename_variables;
 use crate::{
     ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, FunctionSymbol,
-    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, VariableName,
+    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction,
 };
 use biodivine_lib_io_core::{Expression, Span};
-use std::collections::HashSet;
 
-/// What to do with regulated variables that have no update function when multi-valued variables are
-/// replaced.
+/// What to do with variables that have no update function.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnknownFunctions {
-    /// The format cannot express them.
+    /// The format cannot express them. Only unknown constants are allowed, which become inputs.
     Forbid,
-    /// New uninterpreted functions replace them.
+    /// New uninterpreted functions replace them if the model has to be changed to a Boolean one.
     TurnIntoSymbols,
 }
 
@@ -46,12 +44,7 @@ pub(crate) fn prepare(
         if options.dynamics() == Dynamics::Preserve {
             log.error("multi-valued-variable", Some(variable.name()), message);
         } else {
-            let input = match model.is_input(variable.name()) {
-                true => ", with update functions that keep the level of the input",
-                false => "",
-            };
-            let message =
-                format!("{message}; one Boolean variable for each level replaces it{input}");
+            let message = format!("{message}; one Boolean variable for each level replaces it");
             log.report("boolean-encoding", Some(variable.name()), message);
         }
     }
@@ -66,23 +59,14 @@ pub(crate) fn prepare(
         log.report("boolean-encoding", None, message);
     }
     let mut model = model.clone();
-    if !is_boolean {
-        let is_missing = |model: &LogicalModel, it: &VariableName| {
-            let variable = model.find_variable(it);
-            variable.is_some_and(|it| it.update_function().is_none()) && !model.is_input(it)
-        };
-        let names = model.variables().iter().map(|it| it.name().clone());
-        let missing: Vec<_> = names.filter(|it| is_missing(&model, it)).collect();
-        if unknown_functions == UnknownFunctions::TurnIntoSymbols {
-            model.turn_into_symbols(true);
-            for name in missing.iter().filter(|it| !is_missing(&model, it)) {
+    if !is_boolean && unknown_functions == UnknownFunctions::Forbid {
+        // The encoding would replace them.
+        require_functions(&mut model, log);
+    } else if !is_boolean {
+        for variable in &model.variables {
+            if variable.update_function().is_none() {
                 let message = "a new uninterpreted function replaces the missing update function";
-                log.report("function-added", Some(name), message);
-            }
-        } else {
-            for name in &missing {
-                let message = "the variable is regulated, but it has no update function";
-                log.error("missing-update-function", Some(name), message);
+                log.report("function-added", Some(variable.name()), message);
             }
         }
     }
@@ -101,29 +85,35 @@ pub(crate) fn prepare(
     };
     rename_variables(&mut result, options.renaming(), is_valid_name, log);
     log.check()?;
+    if unknown_functions == UnknownFunctions::Forbid {
+        require_functions(&mut result, log);
+    }
     Ok(result)
 }
 
-/// Turns inputs into identities, and reports an error for every other variable without an update
-/// function.
+/// Turns unknown constants into inputs, and reports an error for every other variable without an
+/// update function.
 pub(crate) fn require_functions(model: &mut LogicalModel, log: &mut Log) {
-    let missing = |it: &&crate::Variable| it.update_function().is_none();
-    let before: Vec<_> = model.variables().iter().filter(missing).cloned().collect();
-    model.turn_inputs_into_identities();
-    let after: HashSet<_> = model
-        .variables()
-        .iter()
-        .filter(missing)
-        .map(|it| it.name())
-        .collect();
-    for input in before.iter().filter(|it| !after.contains(it.name())) {
-        let message = "the format has no inputs, so its update function keeps its level";
-        log.report("input-as-identity", Some(input.name()), message);
-    }
-    for variable in model.variables() {
+    turn_constants_into_inputs(model, log);
+    for variable in &model.variables {
         if variable.update_function().is_none() {
             let message = "the variable is regulated, but it has no update function";
             log.error("missing-update-function", Some(variable.name()), message);
+        }
+    }
+}
+
+/// Turns unknown constants into inputs, for formats that have no unknown functions.
+pub(crate) fn turn_constants_into_inputs(model: &mut LogicalModel, log: &mut Log) {
+    let is_missing = |it: &crate::Variable| it.update_function().is_none();
+    let before: Vec<bool> = model.variables.iter().map(is_missing).collect();
+    model.turn_unknown_constants_into_inputs();
+    for (variable, was_missing) in model.variables.iter().zip(before) {
+        // Nothing is unknown about a variable with a single level.
+        if was_missing && !is_missing(variable) && variable.max_level() > Level::ZERO {
+            let message = "the variable is an unknown constant, which the format cannot express, so \
+                           it is written as an input";
+            log.report("unknown-constant-as-input", Some(variable.name()), message);
         }
     }
 }
