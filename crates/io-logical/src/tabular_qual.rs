@@ -189,7 +189,7 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
             Some(format::Sign::Positive) => Sign::Positive,
             Some(format::Sign::Negative) => Sign::Negative,
             Some(format::Sign::Dual) => Sign::Dual,
-            Some(format::Sign::Unknown) | None => Sign::Unknown,
+            Some(format::Sign::Unknown) | None => Sign::Unrestricted,
         };
         result.regulations.push(regulation.with_sign(sign));
         let annotations = read_annotations(interaction.annotations(), interaction.notes());
@@ -391,7 +391,7 @@ pub fn from_logical(
             Sign::Positive => format::Sign::Positive,
             Sign::Negative => format::Sign::Negative,
             Sign::Dual => format::Sign::Dual,
-            Sign::Unknown => format::Sign::Unknown,
+            Sign::Unrestricted => format::Sign::Unknown,
         }));
         let added = result.add_interaction(interaction);
         added.expect("the model has all variables of the regulations");

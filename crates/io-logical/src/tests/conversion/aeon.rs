@@ -43,9 +43,9 @@ fn regulations_and_functions_are_kept() {
         regulations,
         [
             (Sign::Positive, Essentiality::Essential),
-            (Sign::Negative, Essentiality::NotEssential),
-            (Sign::Unknown, Essentiality::NotEssential),
-            (Sign::Unknown, Essentiality::Essential),
+            (Sign::Negative, Essentiality::Unrestricted),
+            (Sign::Unrestricted, Essentiality::Unrestricted),
+            (Sign::Unrestricted, Essentiality::Essential),
         ]
     );
     let f = call("f", &[at_least("c", 1), call("g", &[])]);
@@ -102,7 +102,7 @@ fn regulations_with_the_same_variables_are_merged() {
             .with_essentiality(essentiality);
         model.add_regulation(regulation).unwrap();
     };
-    add("a", Sign::Positive, Essentiality::Unknown);
+    add("a", Sign::Positive, Essentiality::Unrestricted);
     add("b", Sign::Positive, Essentiality::Essential);
     add("a", Sign::Positive, Essentiality::Essential);
     add("b", Sign::Negative, Essentiality::Essential);
@@ -114,7 +114,34 @@ fn regulations_with_the_same_variables_are_merged() {
         [
             "`c`: several regulations by `a` are written as one [regulations-merged]",
             "`c`: several regulations by `b` are written as one [regulations-merged]",
-            "`c`: the sign of the regulation by `c` is written as unknown [sign-changed]",
+            "`c`: the sign of the regulation by `c` is written as unrestricted [sign-changed]",
+        ]
+    );
+}
+
+#[test]
+fn inessential_regulations_are_written_as_unrestricted() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("c", 1, None)]);
+    let mut add = |source: &str, essentiality| {
+        let regulation = Regulation::new(name(source), name("c"))
+            .with_sign(Sign::Positive)
+            .with_essentiality(essentiality);
+        model.add_regulation(regulation).unwrap();
+    };
+    add("a", Essentiality::Inessential);
+    add("a", Essentiality::Inessential);
+    add("b", Essentiality::Inessential);
+    add("b", Essentiality::Unrestricted);
+    add("c", Essentiality::Inessential);
+    add("c", Essentiality::Essential);
+    assert_eq!(write(&model), "a ->? c\nb ->? c\nc -> c\n");
+    let report = report(from_logical(&model, &ConversionOptions::default()));
+    let changes: Vec<_> = report.iter().filter(|it| it.contains("changed")).collect();
+    assert_eq!(
+        changes,
+        [
+            "`c`: the inessential regulation by `a` is written as unrestricted \
+             [essentiality-changed]"
         ]
     );
 }

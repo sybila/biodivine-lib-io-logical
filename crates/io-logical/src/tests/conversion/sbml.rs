@@ -151,7 +151,7 @@ fn everything_is_kept() {
     add("a", "b", Sign::Dual, 1);
     add("a", "c", Sign::Positive, 1);
     add("a", "c", Sign::Negative, 2);
-    add("b", "c", Sign::Unknown, 1);
+    add("b", "c", Sign::Unrestricted, 1);
     assert_eq!(convert(&model), model);
     let expected = "`b`: the variable has no update function, so its transition has no terms, \
                     which the format requires; some tools cannot read this [transition-without-terms]";
@@ -299,8 +299,7 @@ fn transitions_are_translated() {
         .with_sign(Sign::Negative)
         .with_threshold(Level::new(2))
         .with_essentiality(Essentiality::Essential);
-    let second =
-        Regulation::new(name("b"), name("b")).with_essentiality(Essentiality::NotEssential);
+    let second = Regulation::new(name("b"), name("b"));
     assert_eq!(model.regulations()[..2], [first, second]);
     assert_eq!(model.regulations().len(), 4);
     let expected = "`b`: the transition has no default term, so the default level is 0 \

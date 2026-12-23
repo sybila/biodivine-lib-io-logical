@@ -19,9 +19,8 @@ pub(crate) fn merge_regulations(regulations: &[Regulation], log: &mut Log) -> Ve
         *first = first
             .clone()
             .with_sign(merge_signs(first.sign(), regulation.sign()));
-        if regulation.essentiality() == Essentiality::Essential {
-            *first = first.clone().with_essentiality(Essentiality::Essential);
-        }
+        let essentiality = merge_essentiality(first.essentiality(), regulation.essentiality());
+        *first = first.clone().with_essentiality(essentiality);
         if merged.insert(pair) {
             let source = regulation.source();
             let message = format!("several regulations by `{source}` are written as one");
@@ -34,9 +33,18 @@ pub(crate) fn merge_regulations(regulations: &[Regulation], log: &mut Log) -> Ve
 /// The sign of two regulations together.
 pub(crate) fn merge_signs(first: Sign, second: Sign) -> Sign {
     match (first, second) {
-        (Sign::Unknown, _) | (_, Sign::Unknown) => Sign::Unknown,
+        (Sign::Unrestricted, _) | (_, Sign::Unrestricted) => Sign::Unrestricted,
         _ if first == second => first,
         _ => Sign::Dual,
+    }
+}
+
+/// The essentiality of two regulations together.
+fn merge_essentiality(first: Essentiality, second: Essentiality) -> Essentiality {
+    match (first, second) {
+        _ if first == second => first,
+        (Essentiality::Essential, _) | (_, Essentiality::Essential) => Essentiality::Essential,
+        _ => Essentiality::Unrestricted,
     }
 }
 

@@ -38,7 +38,9 @@
 //!   number. In place of the number, it can have the `id` of an input or an output, which stands
 //!   for the `thresholdLevel` or `outputLevel`.
 //! - The attribute `essential` of an input, which AEON adds to the format, gives the
-//!   [`Essentiality`](crate::Essentiality).
+//!   [`Essentiality`](crate::Essentiality). The value `false` is read as
+//!   [`Essentiality::Unrestricted`](crate::Essentiality::Unrestricted), because AEON uses it for
+//!   regulations that do not have to be essential.
 //! - The common model has the links, notes, people and dates from the annotations of the model and
 //!   the species. The ones of a transition and its parts are added to the variables that the
 //!   transition changes.
