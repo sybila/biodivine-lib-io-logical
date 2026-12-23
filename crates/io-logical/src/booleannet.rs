@@ -25,13 +25,14 @@
 //! # From BooleanNet
 //!
 //! Each variable is Boolean, and its rule gives the update function. Variables without a rule are
-//! inputs. When there are several initial values of a variable, the last one is used.
+//! inputs, which have an update function that keeps their level. When there are several initial values of a variable, the last one is used.
 //!
 //! # To BooleanNet
 //!
 //! The initial values are before the rules. Every variable has a rule. The rule of an input keeps
-//! its level (`c* = c`). When it is read again, it is an update function, which
-//! [`LogicalModel::turn_identities_into_inputs`] can remove.
+//! its level (`c* = c`). A variable without regulators and without an update function is written in
+//! the same way, because the format cannot express that its function is not known. See
+//! [`LogicalModel::turn_unknown_constants_into_inputs`].
 //!
 //! BooleanNet itself does not allow two names that only differ in the letter case. This is not
 //! checked.
@@ -45,12 +46,12 @@
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
-//! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `ranks-dropped` | report | the common model has no ranks of update rules |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
 //! | `repeated-initial-values-dropped` | report | a later line gives another initial value |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-number` | error | a rule has a number other than `0` and `1` |
@@ -124,12 +125,13 @@ pub fn to_logical(model: &BooleannetModel) -> Result<Conversion<LogicalModel>, C
     for name in names {
         let mut variable = Variable::new(self::name(name));
         let function = functions.remove(name).map(UpdateFunction::boolean);
+        let function = function.unwrap_or_else(|| variable.identity());
         let initial = initial_levels.get(name).copied();
         if initial == Some(None) {
             random += 1;
         }
         variable
-            .set_update_function(function)
+            .set_update_function(Some(function))
             .and_then(|()| variable.set_initial_level(initial.flatten()))
             .expect("the variable is Boolean");
         result.variables.push(variable);
@@ -223,8 +225,7 @@ pub fn from_logical(
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
     let regulations = model.regulations();
     let unknown = UnknownFunctions::Forbid;
-    let mut model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
-    boolean::require_functions(&mut model, &mut log);
+    let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
     log.dropped_descriptions(&model);
 

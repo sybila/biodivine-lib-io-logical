@@ -18,7 +18,7 @@ fn a_model_is_the_same_after_writing_and_reading() {
         let original = Random::new(seed).model_without_calls();
         let written = from_logical(&original, &permissive()).unwrap().into_value();
         let mut expected = original.boolean_encoding();
-        expected.turn_inputs_into_identities();
+        expected.turn_unknown_constants_into_inputs();
         let converted = to_logical(&parse(&written.to_string())).unwrap();
         assert_same_behavior(&expected, converted.value());
     }
@@ -74,8 +74,8 @@ fn reports_describe_what_is_different() {
         report(Ok(written)),
         [
             "`not`: the new name is `_not` [renamed]",
-            "`_not`: the format has no inputs, so its update function keeps its level \
-             [input-as-identity]",
+            "`_not`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "4 annotations are not included [annotations-dropped]",
