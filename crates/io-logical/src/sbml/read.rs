@@ -150,6 +150,13 @@ impl Reader {
             self.log
                 .report("maximum-level-assumed", Some(variable.name()), message);
         }
+        for (position, variable) in self.model.variables.iter_mut().enumerate() {
+            if !self.targets.contains(&position) {
+                variable
+                    .set_update_function(Some(variable.identity()))
+                    .expect("the function selects only levels of the variable");
+            }
+        }
         self.log.check_structure(&self.model)?;
         self.report_conflicts()?;
 

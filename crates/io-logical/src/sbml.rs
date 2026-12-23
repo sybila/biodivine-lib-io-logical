@@ -26,7 +26,8 @@
 //! # From SBML
 //!
 //! - A qualitative species is a variable. Its `id` is the name of the variable, and its `name` is
-//!   the display name. When it is not the output of a transition, it has no update function.
+//!   the display name. When it is not the output of a transition, it never changes, so it is an
+//!   input: its update function keeps its level.
 //! - A transition gives the update function of its output, and each of its inputs is a regulation.
 //!   When it has several outputs, all of them have the same function and regulations. A species
 //!   can be the output of only one transition. A transition without a list of terms gives only
@@ -49,6 +50,9 @@
 //!
 //! - The document has Level 3 Version 1, and one compartment for all species.
 //! - An input is a `constant` species without a transition. Every other variable has a transition.
+//! - A variable without regulators and without an update function is written as an input, because the
+//!   format cannot express that its function is not known. See
+//!   [`LogicalModel::turn_unknown_constants_into_inputs`].
 //! - The conditions of terms are changed if several of them can hold at the same time. See
 //!   [`LogicalModel::make_terms_disjoint`].
 //! - Each regulation is an input of a transition, so their order can change. Every variable that an
@@ -82,6 +86,7 @@
 //! | `transition-dropped` | report | a transition has no output |
 //! | `transition-without-terms` | report | a variable is regulated, but has no update function. The format requires one, so some tools cannot read this |
 //! | `vocabulary-dropped` | report | a link has a qualifier of models instead of biology, or the other way around |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `cancelled` | error | the conversion was stopped by the [`cancel_this`] crate |
 //! | `effect-not-supported` | error | a transition consumes or produces its species, as in a Petri net |
 //! | `formula-not-supported` | error | the common model cannot express a formula |
@@ -100,6 +105,7 @@ mod formula;
 mod read;
 mod write;
 
+use crate::conversion::levels::remove_input_functions;
 use crate::conversion::log::Log;
 use crate::conversion::names::{keep_as_display_names, rename_variables};
 use crate::{Conversion, ConversionError, ConversionOptions, LogicalModel};
@@ -139,6 +145,7 @@ pub fn from_logical(
     let is_valid = |name: &str| SId::try_from(name).is_ok();
     keep_as_display_names(&mut model, is_valid);
     rename_variables(&mut model, options.renaming(), is_valid, &mut log);
+    remove_input_functions(&mut model, &mut log);
     log.check()?;
     write::make_terms_disjoint(&mut model, &mut log)?;
     write::Writer::new(log).write(&model)
