@@ -26,4 +26,4 @@ verify:
 	scripts/verify.sh
 
 corpus:
-	cargo run --release -p corpus-tests -- $(CORPUS)
+	cargo run --release -p corpus-tests -- "$(CORPUS)"
