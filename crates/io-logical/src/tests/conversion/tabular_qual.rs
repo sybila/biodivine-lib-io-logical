@@ -165,7 +165,7 @@ fn levels_above_the_maximum_raise_it() {
         read(&file).variables()[1].initial_level(),
         Some(Level::new(3))
     );
-    let file = parse("a,,1\n", "a,1001,a\n");
+    let file = parse("a,,1\n", "a,101,a\n");
     assert_eq!(
         to_logical(&file).unwrap_err().reasons()[0].code(),
         "too-many-levels"
