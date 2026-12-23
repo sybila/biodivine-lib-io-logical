@@ -75,7 +75,7 @@ fn only_unknown_functions_are_replaced() {
     ];
     assert_eq!(model.functions(), symbols);
     let call = LevelExpression::call("f_x_2", [name("a").into()]);
-    let expected = UpdateFunction::from_expression(call, two);
+    let expected = UpdateFunction::from_expression(call, two).unwrap();
     assert_eq!(model.variables()[2].update_function(), Some(&expected));
     assert_eq!(model.variables()[..2], original.variables()[..2]);
     assert_eq!(model.regulations(), original.regulations());
