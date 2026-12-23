@@ -294,7 +294,7 @@ fn read_regulations(
                 "the relationship from the id {source_id} to the id {target_id} uses a variable \
                  that does not exist"
             );
-            log.error("unknown-variable", target, message);
+            log.error("unknown-variable", target.or(source), message);
             continue;
         };
         let sign = match relationship.relationship_type() {

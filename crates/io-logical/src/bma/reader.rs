@@ -153,7 +153,12 @@ impl Reader<'_> {
         } else {
             match self.read_nodes(&nodes, target) {
                 // The levels for which the evaluation fails may be impossible.
-                Err(Problem::Evaluation(_)) if has_repetition => return Err(Problem::TooLarge),
+                Err(Problem::Evaluation(error))
+                    if has_repetition
+                        && !matches!(error, EvaluationError::EmptyAggregation { .. }) =>
+                {
+                    return Err(Problem::TooLarge);
+                }
                 other => other?,
             }
         };
@@ -376,7 +381,9 @@ impl Reader<'_> {
                 Condition::False
             });
         }
-        let (first, rest) = arguments
+        // Constant arguments are skipped here, so the depth of the recursion is small.
+        let constants = arguments.iter().take_while(|it| it.len() == 1).count();
+        let (first, rest) = arguments[constants..]
             .split_first()
             .expect("without arguments, the table has one value");
         // Neighboring values of the first argument are merged when they give the same result.
