@@ -1,0 +1,184 @@
+//! The common model and its parts.
+
+mod common;
+
+use common::run;
+
+#[test]
+fn building_and_editing() {
+    run(r##"
+C, Op = io.Condition, io.ComparisonOperator
+
+a = io.Variable("a")
+a.set_display_name("Gene A")
+a.set_max_level(2)
+a.set_initial_level(1)
+no_b = C.comparison("b", Op.Equal, 0)
+a.set_update_function(io.UpdateFunction([io.Term(2, no_b)], 0))
+assert (a.name, a.display_name, a.max_level, a.initial_level) == ("a", "Gene A", 2, 1)
+assert (a.update_function.default_level, a.update_function.terms[0].level) == (0, 2)
+assert a.update_function.selects_at_least(1) == no_b == a.update_function.terms[0].condition
+b = io.Variable("b")
+assert b.update_function is None and b.initial_level is None and b.annotations.is_empty
+
+model = io.LogicalModel()
+model.add_variable(a)
+model.add_variable(b)
+function = io.UpdateFunction.boolean(C.comparison("a", Op.Less, 2))
+model.set_update_function("b", function)
+assert model.find_variable("b").update_function == function
+assert model.find_variable("c") is None
+
+regulation = io.Regulation("a", "b").with_threshold(2).with_sign(io.Sign.Negative)
+regulation = regulation.with_essentiality(io.Essentiality.Essential)
+assert (regulation.source, regulation.target, regulation.threshold) == ("a", "b", 2)
+assert (regulation.sign, regulation.essentiality) == (io.Sign.Negative, io.Essentiality.Essential)
+model.add_regulation(regulation)
+assert model.regulations == model.regulations_of("b") == [regulation]
+assert model.regulations_of("a") == []
+
+# A variable is a copy, so the model changes only with `set_variable`.
+a.set_initial_level(None)
+assert model.find_variable("a").initial_level == 1
+model.set_variable(a)
+assert model.variables[0] == a
+
+assert model.validate() == []
+encoded = model.boolean_encoding()
+assert [it.name for it in encoded.variables] == ["a_b1", "a_b2", "b"]
+before = str(model.variables)
+model.make_terms_disjoint()
+assert str(model.variables) == before
+
+model.rename_variables({"a": "x"})
+assert model.regulations[0].source == "x"
+assert model.remove_regulation(0).source == "x"
+fails(IndexError, model.remove_regulation, 0)
+assert model.remove_variable("x").name == "x"
+fails(io.ModelError, model.remove_variable, "x")
+fails(io.ModelError, model.set_variable, a)
+"##);
+}
+
+#[test]
+fn inputs() {
+    run(r##"
+model = io.LogicalModel()
+model.add_variable(io.Variable("a"))
+model.add_variable(io.Variable("b"))
+model.add_regulation(io.Regulation("a", "b"))
+assert model.is_input("a") and not model.is_input("b")
+assert model.is_partially_specified("b") and not model.is_partially_specified("a")
+model.turn_inputs_into_identities()
+assert model.find_variable("a").update_function is not None
+model.turn_identities_into_inputs()
+assert model.is_input("a")
+"##);
+}
+
+#[test]
+fn conditions() {
+    run(r##"
+C, Op = io.Condition, io.ComparisonOperator
+a, b = C.comparison("a", Op.GreaterOrEqual, 1), C.comparison("b", Op.Less, 2)
+assert (a.kind, a.variable, a.operator, a.level) == ("comparison", "a", Op.GreaterOrEqual, 1)
+assert a.function is None and a.children == []
+for condition, kind, children in [
+    (C.true_condition(), "true", []),
+    (C.false_condition(), "false", []),
+    (C.and_condition([a, b]), "and", [a, b]),
+    (C.or_condition([a, b]), "or", [a, b]),
+    (C.not_condition(a), "not", [a]),
+    (C.call("f", [a]), "call", [a]),
+]:
+    assert (condition.kind, condition.children) == (kind, children)
+    assert condition.variable is condition.operator is condition.level is None
+assert C.call("f", []).function == "f"
+assert C.and_condition([]) == C.true_condition()
+assert C.not_condition(C.not_condition(a)) == a
+assert len({a, b, C.comparison("a", Op.GreaterOrEqual, 1)}) == 2
+
+# The depth has a limit, so no operation can exceed the stack.
+deep = a
+for level in range(499):
+    deep = C.call("f", [deep])
+for create in [lambda: C.call("f", [deep]), lambda: C.not_condition(deep)]:
+    fails(io.ModelError, create)
+model = io.LogicalModel()
+variable = io.Variable("a")
+variable.set_update_function(io.UpdateFunction.boolean(deep))
+model.add_variable(variable)
+model.boolean_encoding().validate()
+repr(deep), hash(deep), deep == deep
+fails(io.ConversionError, io.bnet_from_logical, model)
+"##);
+}
+
+#[test]
+fn annotations() {
+    run(r##"
+link = io.Annotation("is", "https://identifiers.org/uniprot:P1")
+person = io.Person(family="Doe", given="Jane", organization="Org", email="jane@example.org")
+assert (link.qualifier, link.resource) == ("is", "https://identifiers.org/uniprot:P1")
+assert (person.family, person.given) == ("Doe", "Jane")
+assert (person.organization, person.email) == ("Org", "jane@example.org")
+everything = io.Annotations(links=[link], notes=["N"], creators=[person],
+    contributors=[io.Person()], created="2020", modified="2021")
+assert (everything.links, everything.notes, everything.creators) == ([link], ["N"], [person])
+assert everything.contributors[0].family is None
+assert (everything.created, everything.modified) == ("2020", "2021")
+assert io.Annotations().is_empty and not everything.is_empty
+for target in [io.LogicalModel(), io.Variable("a")]:
+    target.set_annotations(everything)
+    assert target.annotations == everything
+"##);
+}
+
+#[test]
+fn validation() {
+    run(r##"
+model = io.LogicalModel()
+model.add_variable(io.Variable("a"))
+unknown = io.Condition.comparison("b", io.ComparisonOperator.Equal, 1)
+model.set_update_function("a", io.UpdateFunction.boolean(unknown))
+[issue] = model.validate()
+assert issue.severity == io.Severity.Error and issue.variable == "a"
+assert issue.code.startswith("unknown-variable") and "`b`" in issue.message
+assert str(issue) == issue.message
+"##);
+}
+
+/// Extreme levels are either accepted or rejected, but they never cause a panic.
+#[test]
+fn extreme_levels() {
+    run(r##"
+C, Op = io.Condition, io.ComparisonOperator
+highest = 2**32 - 1
+fails(OverflowError, io.Term, highest + 1, C.true_condition())
+fails(OverflowError, io.Term, -1, C.true_condition())
+fails(io.ModelError, io.Variable("a").set_max_level, highest)
+operators = [Op.Less, Op.LessOrEqual, Op.Equal, Op.GreaterOrEqual, Op.Greater]
+for operator in operators:
+    for level in [0, 1, 2, highest]:
+        for max_level in [0, 1, 2, 1000]:
+            model = io.LogicalModel()
+            variable = io.Variable("a")
+            variable.set_max_level(max_level)
+            condition = C.comparison("a", operator, level)
+            variable.set_update_function(io.UpdateFunction([io.Term(0, condition)], max_level))
+            model.add_variable(variable)
+            regulation = io.Regulation("a", "a").with_threshold(highest)
+            fails(io.ModelError, model.add_regulation, regulation)
+            model.validate()
+            model.make_terms_disjoint()
+            options = io.ConversionOptions().with_dynamics(io.Dynamics.Change)
+            if max_level <= 100:
+                model.boolean_encoding()
+            for convert in [io.aeon_from_logical, io.bnet_from_logical, io.booleannet_from_logical,
+                    io.maboss_from_logical, io.bma_from_logical]:
+                try:
+                    convert(model, options)
+                except io.ConversionError:
+                    pass
+"##);
+}

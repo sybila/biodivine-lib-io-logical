@@ -14,8 +14,10 @@ enumeration! {
     /// The initial value of a variable in a BooleanNet file.
     "InitialValue", PyInitialValue(InitialValue) {
         /// The variable starts as true.
+        #[pyo3(name = "True_")]
         True,
         /// The variable starts as false.
+        #[pyo3(name = "False_")]
         False,
         /// The variable starts with a random value.
         Random,
