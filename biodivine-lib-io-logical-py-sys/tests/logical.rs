@@ -87,36 +87,90 @@ fn conditions() {
 C, Op = io.Condition, io.ComparisonOperator
 a, b = C.comparison("a", Op.GreaterOrEqual, 1), C.comparison("b", Op.Less, 2)
 assert (a.kind, a.variable, a.operator, a.level) == ("comparison", "a", Op.GreaterOrEqual, 1)
-assert a.function is None and a.children == []
+assert a.expression == io.LevelExpression.variable_level("a") and a.children == []
 for condition, kind, children in [
     (C.true_condition(), "true", []),
     (C.false_condition(), "false", []),
     (C.and_condition([a, b]), "and", [a, b]),
     (C.or_condition([a, b]), "or", [a, b]),
     (C.not_condition(a), "not", [a]),
-    (C.call("f", [a]), "call", [a]),
 ]:
     assert (condition.kind, condition.children) == (kind, children)
     assert condition.variable is condition.operator is condition.level is None
-assert C.call("f", []).function == "f"
+    assert condition.expression is None
 assert C.and_condition([]) == C.true_condition()
 assert C.not_condition(C.not_condition(a)) == a
 assert len({a, b, C.comparison("a", Op.GreaterOrEqual, 1)}) == 2
 
 # The depth has a limit, so no operation can exceed the stack.
-deep = a
+E = io.LevelExpression
+deep = E.variable_level("a")
 for level in range(499):
-    deep = C.call("f", [deep])
-for create in [lambda: C.call("f", [deep]), lambda: C.not_condition(deep)]:
+    deep = E.call("f", [deep])
+fails(io.ModelError, E.call, "f", [deep])
+deep = C.comparison(deep, Op.Equal, 1)
+for create in [lambda: E.call("f", [deep]), lambda: C.not_condition(deep)]:
     fails(io.ModelError, create)
 model = io.LogicalModel()
 variable = io.Variable("a")
 variable.set_update_function(io.UpdateFunction.boolean(deep))
 model.add_variable(variable)
-model.add_function(io.FunctionSymbol("f", 1))
+model.add_function(io.FunctionSymbol.boolean("f", 1))
 model.boolean_encoding().validate()
 repr(deep), hash(deep), deep == deep
 fails(io.ConversionError, io.bnet_from_logical, model)
+"##);
+}
+
+#[test]
+fn level_expressions() {
+    run(r##"
+C, E, Op = io.Condition, io.LevelExpression, io.ComparisonOperator
+x, b = E.variable_level("x"), C.comparison("b", Op.Greater, 0)
+assert (x.kind, x.variable, x.function, x.arguments, x.condition) == ("variable", "x", None, [], None)
+value = E.condition_value(b)
+assert (value.kind, value.variable, value.condition) == ("condition", None, b)
+call = E.call("f", ["x", b, E.call("g", [])])
+assert (call.kind, call.function, call.condition) == ("call", "f", None)
+assert call.arguments == [x, value, E.call("g", [])]
+condition = C.comparison(call, Op.Equal, 2)
+assert (condition.kind, condition.expression, condition.variable) == ("comparison", call, None)
+assert condition.level == 2 and condition.children == []
+# The comparison of a condition is a simpler condition.
+assert C.comparison(b, Op.Equal, 1) == b
+assert C.comparison(b, Op.Equal, 0) == C.not_condition(b)
+fails(io.ModelError, E.variable_level, "")
+fails(io.ModelError, C.comparison, "", Op.Equal, 1)
+fails(TypeError, C.comparison, 1, Op.Equal, 1)
+
+function = io.UpdateFunction.from_expression("x", 2)
+assert [term.level for term in function.terms] == [2, 1]
+assert function.selects_at_least(2) == C.comparison("x", Op.GreaterOrEqual, 2)
+fails(io.ModelError, io.UpdateFunction.from_expression, "x", 101)
+"##);
+}
+
+#[test]
+fn unknown_functions_become_symbols() {
+    run(r##"
+model = io.LogicalModel()
+x = io.Variable("x")
+x.set_max_level(2)
+model.add_variable(x)
+model.add_variable(io.Variable("a"))
+model.add_regulation(io.Regulation("a", "x").with_sign(io.Sign.Positive))
+encoded = model.boolean_encoding()
+model.turn_unknown_functions_into_symbols()
+f = io.FunctionSymbol("f_x", [1], 2)
+assert model.functions == [f]
+assert (f.argument_levels, f.max_level, f.arity) == ([1], 2, 1)
+assert repr(f) == 'FunctionSymbol("f_x", [1], 2)'
+call = io.LevelExpression.call("f_x", ["a"])
+assert model.find_variable("x").update_function == io.UpdateFunction.from_expression(call, 2)
+assert encoded == model.boolean_encoding()
+assert [function.name for function in encoded.functions] == ["f_x_b1", "f_x_b2"]
+from_a = [it for it in encoded.regulations if it.source == "a"]
+assert [(it.target, it.sign) for it in from_a] == [("x_b1", io.Sign.Positive), ("x_b2", io.Sign.Positive)]
 "##);
 }
 
@@ -158,17 +212,18 @@ assert str(issue) == issue.message
 fn uninterpreted_functions() {
     run(r##"
 model = io.aeon_to_logical(io.AeonModel.parse("b -> a\n$a: f(b, g)\n").value).value
-f, g = io.FunctionSymbol("f", 2), io.FunctionSymbol("g", 0)
+f, g = io.FunctionSymbol.boolean("f", 2), io.FunctionSymbol.boolean("g", 0)
 assert model.functions == [f, g] and model.validate() == []
-assert (f.name, f.arity) == ("f", 2) and repr(f) == 'FunctionSymbol("f", 2)'
+assert (f.name, f.arity) == ("f", 2) and repr(f) == 'FunctionSymbol("f", [1, 1], 1)'
 assert model.is_partially_specified("a") and not model.is_partially_specified("b")
 assert model.find_function("g") == g and model.find_function("h") is None
 assert model.remove_function("f") == f
 fails(io.ModelError, model.remove_function, "f")
 fails(io.ModelError, model.add_function, g)
-fails(io.ModelError, io.FunctionSymbol, "", 0)
+fails(io.ModelError, io.FunctionSymbol.boolean, "", 0)
+fails(io.ModelError, io.FunctionSymbol, "f", [101], 1)
 assert [issue.code for issue in model.validate()] == ["unknown-function"]
-model.add_function(io.FunctionSymbol("f", 1))
+model.add_function(io.FunctionSymbol.boolean("f", 1))
 assert [issue.code for issue in model.validate()] == ["wrong-argument-count"]
 "##);
 }

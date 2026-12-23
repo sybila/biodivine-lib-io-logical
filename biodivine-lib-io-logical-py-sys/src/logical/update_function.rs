@@ -1,8 +1,9 @@
 //! The update functions of the common model: [`PyUpdateFunction`] and [`PyTerm`].
 
 use super::PyCondition;
-use super::condition::limit_depth;
+use super::condition::{LevelArgument, limit_depth};
 use crate::convert::{unwrap_all, wrap_all};
+use crate::errors::model_error;
 use crate::macros::class;
 use biodivine_lib_io_logical::{Level, Term, UpdateFunction};
 use pyo3::PyResult;
@@ -42,6 +43,15 @@ class! {
     #[staticmethod]
     fn boolean(condition: PyCondition) -> Self {
         UpdateFunction::boolean(condition.into()).into()
+    }
+
+    /// Creates the function that always selects the value of an expression, such as the level of a
+    /// variable. `max_level` is the highest level that the expression can have.
+    #[staticmethod]
+    fn from_expression(expression: LevelArgument, max_level: u32) -> PyResult<Self> {
+        let expression = expression.into_expression()?;
+        let function = UpdateFunction::from_expression(expression, Level::new(max_level));
+        function.map(Into::into).map_err(model_error)
     }
 
     /// The condition under which the function selects the given level or a higher one.

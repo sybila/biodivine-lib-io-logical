@@ -159,6 +159,12 @@ class! {
         self.inner.turn_identities_into_inputs();
     }
 
+    /// Gives every variable that has regulations but no update function a function that uses a new
+    /// uninterpreted function of its regulators.
+    fn turn_unknown_functions_into_symbols(&mut self) {
+        self.inner.turn_unknown_functions_into_symbols();
+    }
+
     /// Creates a Boolean model that behaves similarly to this one.
     fn boolean_encoding(&self, py: Python<'_>) -> Self {
         py.detach(|| self.inner.boolean_encoding()).into()
