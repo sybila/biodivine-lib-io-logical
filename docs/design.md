@@ -161,6 +161,14 @@ Each format has its own conventions where the intermediate model needs one:
   not decidable from zero tests, the conversion gives an error that names it. On export,
   `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1
   in the `.cfg`.
+- *BMA:* update functions are arithmetic over scaled levels. They are read as the conditions under
+  which the rounded result reaches each level, and written as `max`, `min` and `1 - x` over
+  conditions that are 0 or 1. Ranges are shifted to start at zero. A variable without a function has
+  the default one, `avg(activators) - avg(inhibitors)`, so it is not an input. BMA moves a variable
+  by at most one level per step; the intermediate model does not describe steps, so this is only
+  documented. An unknown sign of a regulation is written as the one that follows from the form of
+  the update function, and a grid is written as the layout, because BMA does not show models without
+  one.
 
 ## 10. Multi-valued to Boolean conversion
 

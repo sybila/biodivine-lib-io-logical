@@ -62,7 +62,7 @@
 //!
 //! Conversions:
 //!
-//! - The modules [`aeon`], [`bnet`] and [`booleannet`] convert models of one format. Each has the
+//! - The modules [`aeon`], [`bma`], [`bnet`] and [`booleannet`] convert models of one format. Each has the
 //!   functions `to_logical` and `from_logical`, and describes how the format is translated.
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
 //! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
@@ -103,6 +103,7 @@
 
 pub mod aeon;
 mod annotations;
+pub mod bma;
 pub mod bnet;
 pub mod booleannet;
 mod condition;

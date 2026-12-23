@@ -2,6 +2,7 @@
 //! are in the other modules.
 
 mod aeon;
+mod bma;
 mod bnet;
 mod booleannet;
 
