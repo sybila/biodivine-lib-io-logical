@@ -121,9 +121,14 @@ format crate and conversion.
   initial level, and annotations (qualifier and resource pairs, and notes). The maximum level is
   limited to 100, because functions such as the identity have one term per level, and their Boolean
   encoding grows with the cube of the level. Published models use much lower levels.
-- Its update function is missing (the variable is an input if it has no regulators, and partially
-  specified otherwise), or it is an ordered list of `(level, condition)` terms and a default level.
-  The first term that holds wins.
+- Its update function is missing, or it is an ordered list of `(level, condition)` terms and a default
+  level. The first term that holds wins.
+- A missing update function is always an unknown function of the regulators, and an unknown constant
+  when there are none. An input is a variable whose update function is the identity. Many formats
+  have variables without a function that keep their level. A missing function could also have this
+  meaning when nothing regulates the variable, but then its meaning would change with the first
+  regulation. With one rule for all variables, an operation does not need a special case for inputs.
+  The cost is that reading such a format adds an update function that is not in the file.
 - There are two kinds of expressions. A *level expression* has a level: it is a variable, a call of an
   uninterpreted function, or a condition (with the level 1 or 0). A *condition* is true or false: it
   is a comparison of a level expression with a constant, or a combination of conditions by "and",
@@ -134,8 +139,7 @@ format crate and conversion.
   everything is Boolean. More levels are necessary to describe the unknown function of a
   multi-valued variable. The `.aeon` format has no declarations, but with them, a wrong name or a
   missing argument is an error instead of a second unknown function.
-- A regulated variable without an update function has an unknown function of its regulators.
-  `turn_unknown_functions_into_symbols` says this explicitly with a new uninterpreted function. This
+- `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
   is a separate operation, because a missing function and a named one are different things in the
   files, and most conversions should report the first one as it is.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
@@ -159,9 +163,12 @@ Each format has its own conventions where the intermediate model needs one:
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
   negation of the earlier ones; terms that are already disjoint are written unchanged.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
-- *Inputs* are written to `.bnet`, BooleanNet and MaBoSS as identity functions. An option omits
-  them where the format allows it, but an input that nothing references is always written, so it
-  cannot disappear. Reading `x, x` gives an identity function.
+- *Inputs* have identity functions in the intermediate model. They are written in this form to
+  `.bnet` and BooleanNet, and in the form that the format has for them to the others. A variable
+  without a rule keeps its level in most formats, so it is read as an input. In `.aeon` files, it has
+  an unknown function, as in the intermediate model.
+- *Unknown constants* are written as inputs to the formats without unknown functions, and the report
+  says so. The long-term behavior for all possible constants is the same.
 - *Names* that a target format cannot express are an error by default. A `rename` option rewrites
   them injectively, and the report contains the mapping.
 - *GINsim:* a level written after a colon in an expression refers to an **edge**, not to a
@@ -191,15 +198,14 @@ that do not represent a level, such as `x_b1 = 0, x_b2 = 1`. The functions above
 bioLQM, so converted models have the same dynamics in both tools. All attractors consist of states
 that represent a level, for synchronous and asynchronous updates. A simpler function that only uses
 the neighboring bits, `(t_k & x_b(k-1)) | x_b(k+1)`, can have additional synchronous cycles.
-The price is that a bit depends on all lower bits of the same variable. An input with more than two
-levels gets functions that keep its level, because its bits could otherwise stay in a state that does
-not represent one.
+The price is that a bit depends on all lower bits of the same variable.
 
 Uninterpreted functions are encoded in the same way as variables: one Boolean function for each level
 of the result, and one Boolean argument for each level of an argument. The arguments are conditions
 such as `x >= 2`, not the variables themselves, so a function only gets arguments that represent a
-level. A missing function of a regulated variable is turned into an uninterpreted one first. Without
-this, nothing would say that the bits of the variable belong together.
+level. Missing functions are turned into uninterpreted ones first. Without this, nothing would say
+that the bits of the variable belong together. This is also done for Boolean variables, so every
+variable of the result has an update function.
 
 The regulations are encoded as well. Signs are kept, because the level increases with each bit, and
 each `t_k` increases with the level that the function selects. A multi-valued function that depends

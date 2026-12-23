@@ -6,8 +6,7 @@ use crate::{
 use std::collections::{BTreeSet, HashMap};
 
 impl LogicalModel {
-    /// Gives every variable that has regulations but no update function a function that uses a new
-    /// [`FunctionSymbol`].
+    /// Gives every variable without an update function a function that uses a new [`FunctionSymbol`].
     ///
     /// Such a variable depends on its regulators in an unknown way. The new function says the same
     /// explicitly, so other operations can work with its arguments and its result. For a variable `x`,
@@ -19,10 +18,10 @@ impl LogicalModel {
     ///   threshold `t`: the condition that the level is at least `t`. If there is a threshold for every
     ///   level, this is the same as the level itself, which is then the only argument.
     /// - A regulator is left out when all of its regulations are
-    ///   [inessential](Essentiality::Inessential).
+    ///   [inessential](Essentiality::Inessential). Without other regulators, the function has no
+    ///   arguments, so it is an unknown constant.
     ///
-    /// The regulations are not changed. Their other requirements still apply to the function. Inputs
-    /// are not changed either, because their level is not given by a function.
+    /// The regulations are not changed. Their other requirements still apply to the function.
     ///
     /// # Example
     ///
@@ -39,18 +38,13 @@ impl LogicalModel {
     /// model.add_regulation(Regulation::new(a, x)).expect("both variables exist");
     ///
     /// model.turn_unknown_functions_into_symbols();
-    /// let [function] = model.functions() else { panic!("there is one unknown function") };
+    /// let [constant, function] = model.functions() else { panic!("there are two functions") };
+    /// assert_eq!((constant.name(), constant.arity()), ("f_a", 0));
     /// assert_eq!(function.name(), "f_x");
     /// assert_eq!(function.argument_levels(), [Level::new(2)]);
     /// assert_eq!(function.max_level(), Level::new(2));
     /// ```
     pub fn turn_unknown_functions_into_symbols(&mut self) {
-        self.turn_into_symbols(false);
-    }
-
-    /// The same as [`LogicalModel::turn_unknown_functions_into_symbols`]. When `keep_boolean` is set,
-    /// the variables that are Boolean and have only Boolean regulators are not changed.
-    pub(crate) fn turn_into_symbols(&mut self, keep_boolean: bool) {
         let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
         for regulation in &self.regulations {
             let of_target = regulations.entry(regulation.target()).or_default();
@@ -64,17 +58,11 @@ impl LogicalModel {
 
         let mut changes = Vec::new();
         for (index, variable) in self.variables.iter().enumerate() {
-            let Some(regulations) = regulations.get(variable.name()) else {
-                continue;
-            };
             if variable.update_function().is_some() {
                 continue;
             }
-            let is_boolean = |name| max_levels.get(name).is_none_or(|it| *it <= Level::ONE);
-            let mut related = regulations.iter().map(|it| it.source());
-            if keep_boolean && is_boolean(variable.name()) && related.all(is_boolean) {
-                continue;
-            }
+            let regulations = regulations.get(variable.name());
+            let regulations = regulations.map_or(&[][..], Vec::as_slice);
             let arguments = create_arguments(regulations, &max_levels);
             let (arguments, levels): (Vec<_>, Vec<_>) = arguments.into_iter().unzip();
             let name = names.create(&format!("f_{}", variable.name()));

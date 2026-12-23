@@ -118,8 +118,8 @@ impl Variable {
         &mut self.annotations
     }
 
-    /// The update function, if the model gives one. See
-    /// [`LogicalModel::is_input`](crate::LogicalModel::is_input) for the meaning of a missing one.
+    /// The update function, or `None` when it is not known. The variable then depends on its
+    /// regulators in an unknown way. When there are none, it is an unknown constant.
     pub fn update_function(&self) -> Option<&UpdateFunction> {
         self.update_function.as_ref()
     }
