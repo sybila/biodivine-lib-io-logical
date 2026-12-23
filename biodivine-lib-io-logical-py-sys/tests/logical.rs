@@ -72,12 +72,12 @@ model = io.LogicalModel()
 model.add_variable(io.Variable("a"))
 model.add_variable(io.Variable("b"))
 model.add_regulation(io.Regulation("a", "b"))
+assert not model.is_input("a") and model.is_partially_specified("a")
+model.turn_unknown_constants_into_inputs()
 assert model.is_input("a") and not model.is_input("b")
 assert model.is_partially_specified("b") and not model.is_partially_specified("a")
-model.turn_inputs_into_identities()
-assert model.find_variable("a").update_function is not None
-model.turn_identities_into_inputs()
-assert model.is_input("a")
+model.turn_inputs_into_unknown_constants()
+assert model.find_variable("a").update_function is None
 "##);
 }
 
@@ -162,13 +162,13 @@ model.add_regulation(io.Regulation("a", "x").with_sign(io.Sign.Positive))
 encoded = model.boolean_encoding()
 model.turn_unknown_functions_into_symbols()
 f = io.FunctionSymbol("f_x", [1], 2)
-assert model.functions == [f]
+assert model.functions == [f, io.FunctionSymbol.boolean("f_a", 0)]
 assert (f.argument_levels, f.max_level, f.arity) == ([1], 2, 1)
 assert repr(f) == 'FunctionSymbol("f_x", [1], 2)'
 call = io.LevelExpression.call("f_x", ["a"])
 assert model.find_variable("x").update_function == io.UpdateFunction.from_expression(call, 2)
 assert encoded == model.boolean_encoding()
-assert [function.name for function in encoded.functions] == ["f_x_b1", "f_x_b2"]
+assert [function.name for function in encoded.functions] == ["f_x_b1", "f_x_b2", "f_a"]
 from_a = [it for it in encoded.regulations if it.source == "a"]
 assert [(it.target, it.sign) for it in from_a] == [("x_b1", io.Sign.Positive), ("x_b2", io.Sign.Positive)]
 "##);
@@ -215,7 +215,7 @@ model = io.aeon_to_logical(io.AeonModel.parse("b -> a\n$a: f(b, g)\n").value).va
 f, g = io.FunctionSymbol.boolean("f", 2), io.FunctionSymbol.boolean("g", 0)
 assert model.functions == [f, g] and model.validate() == []
 assert (f.name, f.arity) == ("f", 2) and repr(f) == 'FunctionSymbol("f", [1, 1], 1)'
-assert model.is_partially_specified("a") and not model.is_partially_specified("b")
+assert model.is_partially_specified("a") and model.is_partially_specified("b")
 assert model.find_function("g") == g and model.find_function("h") is None
 assert model.remove_function("f") == f
 fails(io.ModelError, model.remove_function, "f")

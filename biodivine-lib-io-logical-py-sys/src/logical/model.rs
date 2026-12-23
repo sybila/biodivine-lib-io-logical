@@ -138,29 +138,31 @@ class! {
         function.ok_or_else(|| crate::errors::ModelError::new_err(message()))
     }
 
-    /// Whether the variable has no update function and no regulations.
+    /// Whether the variable has an update function that keeps its level.
     fn is_input(&self, name: &str) -> PyResult<bool> {
         Ok(self.inner.is_input(&self::name(name)?))
     }
 
-    /// Whether the variable has regulations but no update function, or an update function that uses
-    /// an uninterpreted function.
+    /// Whether the variable has no update function, or an update function that uses an uninterpreted
+    /// function.
     fn is_partially_specified(&self, name: &str) -> PyResult<bool> {
         Ok(self.inner.is_partially_specified(&self::name(name)?))
     }
 
-    /// Gives every input an update function that keeps its level.
-    fn turn_inputs_into_identities(&mut self) {
-        self.inner.turn_inputs_into_identities();
+    /// Gives every variable without an update function and without regulators a function that keeps its
+    /// level.
+    fn turn_unknown_constants_into_inputs(&mut self) {
+        self.inner.turn_unknown_constants_into_inputs();
     }
 
-    /// Removes the update functions that only keep the level of their variable.
-    fn turn_identities_into_inputs(&mut self) {
-        self.inner.turn_identities_into_inputs();
+    /// Removes the update functions that only keep the level of their variable, and the regulations of
+    /// these variables that are not inessential.
+    fn turn_inputs_into_unknown_constants(&mut self) {
+        self.inner.turn_inputs_into_unknown_constants();
     }
 
-    /// Gives every variable that has regulations but no update function a function that uses a new
-    /// uninterpreted function of its regulators.
+    /// Gives every variable without an update function a function that uses a new uninterpreted function
+    /// of its regulators.
     fn turn_unknown_functions_into_symbols(&mut self) {
         self.inner.turn_unknown_functions_into_symbols();
     }
