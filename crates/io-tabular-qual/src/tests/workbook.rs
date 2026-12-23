@@ -142,7 +142,10 @@ fn the_spans_of_a_rule_refer_to_the_cell() {
 
 #[test]
 fn a_comment_of_the_archive_can_have_any_content() {
-    let mut bytes = workbook(&[("Species", &[(0, 0, "Species_ID"), (1, 0, "A")])]);
+    let mut bytes = workbook(&[
+        ("Species", &[(0, 0, "Species_ID"), (1, 0, "A")]),
+        ("Transitions", &[(0, 0, "Target"), (0, 1, "Rule")]),
+    ]);
     let comment = b"a PK\x05\x06 b";
     let start = bytes.len() - 2;
     bytes[start] = u8::try_from(comment.len()).expect("the comment is short");
