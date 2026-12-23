@@ -141,11 +141,9 @@ fn interpret(function: &str, arguments: &[u32]) -> u32 {
     }
 }
 
-/// The level that the function selects. A missing function keeps the level.
+/// The level that the update function selects.
 pub(crate) fn selected(variable: &Variable, state: &State) -> Level {
-    let Some(function) = variable.update_function() else {
-        return state[variable.name()];
-    };
+    let function = variable.update_function().expect("it is known");
     let mut terms = function.terms().iter();
     let selected = terms.find(|term| evaluate(term.condition(), state));
     selected.map_or(function.default_level(), Term::level)

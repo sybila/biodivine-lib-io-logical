@@ -1,6 +1,6 @@
 use crate::{
-    Annotations, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction, Variable,
-    VariableName,
+    Annotations, Essentiality, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction,
+    Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// # Example
 ///
-/// In this example, `b` is active when the input `a` is not.
+/// In this example, `b` is active when `a` is not. The function of `a` is not known.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, HashSet};
 /// let function = UpdateFunction::boolean(inactive);
 /// model.set_update_function(&b, Some(function)).expect("the variable exists");
 ///
-/// assert!(model.is_input(&a));
+/// assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
 /// assert_eq!(model.validate(), Ok(vec![]));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -189,14 +189,15 @@ impl LogicalModel {
         (index < self.regulations.len()).then(|| self.regulations.remove(index))
     }
 
-    /// Whether the variable is an *input*: it has no update function and no regulations. The level
-    /// of an input is given from the outside and does not change.
+    /// Whether the variable is an *input*: its update function always selects its current level, so
+    /// the level never changes.
     ///
-    /// The result is `false` when there is no such variable.
+    /// This only recognizes the form of the function that
+    /// [`LogicalModel::turn_unknown_constants_into_inputs`] creates. The result is `false` when there
+    /// is no such variable.
     pub fn is_input(&self, name: &VariableName) -> bool {
-        let has_no_function = |it: &Variable| it.update_function().is_none();
-        self.find_variable(name).is_some_and(has_no_function)
-            && self.regulations_of(name).next().is_none()
+        self.find_variable(name)
+            .is_some_and(|it| it.update_function() == Some(&it.identity()))
     }
 
     /// The uninterpreted functions, in the order in which they were added.
@@ -259,46 +260,80 @@ impl LogicalModel {
     }
 
     /// Whether the variable is *partially specified*: the model does not fully describe how the
-    /// variable changes. Either it has regulations but no update function, or its update function
-    /// uses an uninterpreted function. [`LogicalModel::turn_unknown_functions_into_symbols`] turns the
-    /// first case into the second one.
+    /// variable changes. Either it has no update function, or its update function uses an
+    /// uninterpreted function. [`LogicalModel::turn_unknown_functions_into_symbols`] turns the first
+    /// case into the second one.
     ///
     /// The result is `false` when there is no such variable.
     pub fn is_partially_specified(&self, name: &VariableName) -> bool {
-        let Some(variable) = self.find_variable(name) else {
-            return false;
-        };
-        match variable.update_function() {
-            None => self.regulations_of(name).next().is_some(),
-            Some(function) => function.terms().iter().any(|it| it.condition().has_calls()),
-        }
+        self.find_variable(name)
+            .is_some_and(|variable| match variable.update_function() {
+                None => true,
+                Some(function) => function.terms().iter().any(|it| it.condition().has_calls()),
+            })
     }
 
-    /// Gives every input an update function that keeps its level.
+    /// Turns every *unknown constant* into an [input](LogicalModel::is_input).
     ///
-    /// Some file formats need an update function for each variable, so they describe inputs in this
-    /// way. See also [`LogicalModel::turn_identities_into_inputs`].
-    pub fn turn_inputs_into_identities(&mut self) {
-        let regulated: HashSet<&VariableName> =
-            self.regulations.iter().map(Regulation::target).collect();
+    /// An unknown constant is a variable that has no update function, and that nothing regulates
+    /// (except for [inessential](Essentiality::Inessential) regulations). Such a variable tends to a
+    /// level that is not known. As an input, it keeps the level that it has in the initial state.
+    ///
+    /// This changes the meaning of the model, but the long-term behavior for all possible constants is
+    /// the same as the one for all initial levels of the input. It is useful for file formats and
+    /// tools that support inputs, but not unknown functions. The opposite operation is
+    /// [`LogicalModel::turn_inputs_into_unknown_constants`].
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{LogicalModel, Variable, VariableName};
+    ///
+    /// let a = VariableName::new("a").expect("not empty");
+    /// let mut model = LogicalModel::new();
+    /// model.add_variable(Variable::new(a.clone())).expect("a new name");
+    /// assert!(model.is_partially_specified(&a) && !model.is_input(&a));
+    ///
+    /// model.turn_unknown_constants_into_inputs();
+    /// assert!(model.is_input(&a) && !model.is_partially_specified(&a));
+    /// ```
+    pub fn turn_unknown_constants_into_inputs(&mut self) {
+        let is_inessential = |it: &&Regulation| it.essentiality() == Essentiality::Inessential;
+        let relevant = self.regulations.iter().filter(|it| !is_inessential(it));
+        let regulated: HashSet<&VariableName> = relevant.map(Regulation::target).collect();
+        let mut changed = HashSet::new();
         for variable in &mut self.variables {
             if variable.update_function().is_none() && !regulated.contains(variable.name()) {
                 variable
                     .set_update_function(Some(variable.identity()))
                     .expect("the function selects only levels of the variable");
+                changed.insert(variable.name());
             }
         }
+        // An input depends on itself, so such a regulation cannot be inessential.
+        self.regulations
+            .retain(|it| it.source() != it.target() || !changed.contains(it.target()));
     }
 
-    /// Removes the update functions that only keep the level of their variable. These are the
-    /// functions that [`LogicalModel::turn_inputs_into_identities`] creates.
-    pub fn turn_identities_into_inputs(&mut self) {
+    /// Turns every [input](LogicalModel::is_input) into an *unknown constant*, which is a variable
+    /// without an update function and without regulators.
+    ///
+    /// This is the opposite of [`LogicalModel::turn_unknown_constants_into_inputs`]. It is useful for
+    /// tools that work with all possible update functions at once, because inputs are then not a part
+    /// of the state. The regulations of the inputs are removed, unless they are
+    /// [inessential](Essentiality::Inessential).
+    pub fn turn_inputs_into_unknown_constants(&mut self) {
+        let mut changed = HashSet::new();
         for variable in &mut self.variables {
             if variable.update_function() == Some(&variable.identity()) {
                 variable
                     .set_update_function(None)
                     .expect("a missing function is always valid");
+                changed.insert(variable.name());
             }
         }
+        self.regulations.retain(|it| {
+            it.essentiality() == Essentiality::Inessential || !changed.contains(it.target())
+        });
     }
 }
