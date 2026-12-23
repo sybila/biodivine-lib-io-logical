@@ -94,7 +94,7 @@ for value in [io.BnetModel(), io.LogicalModel(), io.Variable("a"), io.BndNode("a
     assert value == type(value)(*(["a"] if type(value) in (io.Variable, io.BndNode) else []))
     assert value != 1
 assert hash(io.Regulation("a", "b")) == hash(io.Regulation("a", "b"))
-assert hash(io.Sign.Dual) == hash(io.Sign.Dual) and io.Sign.Dual != io.Sign.Unknown
+assert hash(io.Sign.Dual) == hash(io.Sign.Dual) and io.Sign.Dual != io.Sign.Unrestricted
 assert io.__version__
 "##);
 }

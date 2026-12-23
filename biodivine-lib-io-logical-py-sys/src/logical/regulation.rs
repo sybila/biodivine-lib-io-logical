@@ -6,28 +6,31 @@ use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign};
 use pyo3::prelude::*;
 
 enumeration! {
-    /// The effect of a regulation.
+    /// The effect of a regulation: how the target may change when the level of the source increases.
+    ///
+    /// When the source has no influence, every sign is correct, also `Dual`.
     "Sign", PySign(Sign) {
-        /// A higher level of the source can only increase the level of the target.
+        /// The target never decreases (activation).
         Positive,
-        /// A higher level of the source can only decrease the level of the target.
+        /// The target never increases (inhibition).
         Negative,
-        /// The source has both effects, depending on the state.
+        /// The target increases in some states and decreases in others.
         Dual,
-        /// The effect is not known.
-        Unknown,
+        /// The model has no requirement for the effect.
+        Unrestricted,
     }
 }
 
 enumeration! {
-    /// Whether the target of a regulation really depends on the source.
+    /// Whether the update function of the target depends on the source of a regulation.
     "Essentiality", PyEssentiality(Essentiality) {
-        /// The target depends on the source.
+        /// The function depends on the source.
         Essential,
-        /// The target does not have to depend on the source.
-        NotEssential,
-        /// The model does not say it.
-        Unknown,
+        /// The function does not depend on the source.
+        Inessential,
+        /// The model has no requirement: the function can depend on the source, but it does not
+        /// have to.
+        Unrestricted,
     }
 }
 
@@ -46,7 +49,7 @@ class! {
         essentiality: PyEssentiality;
     }
 
-    /// Creates a regulation without a threshold, and with an unknown sign and essentiality.
+    /// Creates a regulation without a threshold, and with an unrestricted sign and essentiality.
     #[new]
     fn new(source: &str, target: &str) -> PyResult<Self> {
         Ok(Regulation::new(name(source)?, name(target)?).into())

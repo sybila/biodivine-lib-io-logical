@@ -33,6 +33,11 @@ regulation = io.Regulation("a", "b").with_threshold(2).with_sign(io.Sign.Negativ
 regulation = regulation.with_essentiality(io.Essentiality.Essential)
 assert (regulation.source, regulation.target, regulation.threshold) == ("a", "b", 2)
 assert (regulation.sign, regulation.essentiality) == (io.Sign.Negative, io.Essentiality.Essential)
+default = io.Regulation("a", "b")
+assert default.sign == io.Sign.Unrestricted
+assert default.essentiality == io.Essentiality.Unrestricted
+unused = default.with_essentiality(io.Essentiality.Inessential)
+assert unused.essentiality == io.Essentiality.Inessential
 model.add_regulation(regulation)
 assert model.regulations == model.regulations_of("b") == [regulation]
 assert model.regulations_of("a") == []
