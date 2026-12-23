@@ -58,8 +58,8 @@ pub struct Person {
 
 /// The annotations of a model or a variable. All lists keep the order of the source.
 ///
-/// Only models have creators, contributors and dates. The annotations of a variable can hold them,
-/// but no file format can write them.
+/// Usually, only models have creators, contributors and dates. The annotations of a variable can hold
+/// them, but most file formats cannot write them.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Annotation, Annotations};

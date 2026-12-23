@@ -1,4 +1,7 @@
-use crate::{Annotations, Conversion, ConversionError, LogicalModel, ReportEntry, VariableName};
+use crate::{
+    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, Regulation, ReportEntry,
+    VariableName,
+};
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -59,6 +62,20 @@ impl Log {
         self.dropped("initial-levels-dropped", count, "initial level");
     }
 
+    /// Reports what a model says about the essentiality of regulations, for formats that cannot
+    /// express it.
+    pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
+        let is_known = |it: &&Regulation| it.essentiality() != Essentiality::Unknown;
+        let count = model.regulations().iter().filter(is_known).count();
+        let item = "statement about the essentiality of regulation";
+        self.dropped("essentiality-dropped", count, item);
+    }
+
+    /// Adds the error for a conversion that was stopped by the [`cancel_this`] crate.
+    pub(crate) fn cancelled(&mut self) {
+        self.error("cancelled", None, "the conversion was cancelled");
+    }
+
     /// Fails if a part of the model uses something that is not in the model.
     pub(crate) fn check_structure(&mut self, model: &LogicalModel) -> Result<(), ConversionError> {
         for issue in model.validate_structure() {
@@ -79,7 +96,8 @@ impl Log {
     }
 }
 
-fn count_items(annotations: &Annotations) -> usize {
+/// The number of links, notes, people and dates.
+pub(crate) fn count_items(annotations: &Annotations) -> usize {
     let dates = [&annotations.created, &annotations.modified];
     annotations.links.len()
         + annotations.notes.len()
