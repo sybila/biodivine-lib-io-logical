@@ -343,7 +343,7 @@ fn missing_signs_follow_from_the_function() {
         report[3..],
         [
             "1 threshold is not included [thresholds-dropped]",
-            "1 essentiality value is not included [essentiality-dropped]",
+            "1 essentiality statement is not included [essentiality-dropped]",
             "`c`: the sign of the regulation by `b` is unknown, so it follows from the update \
              function [sign-changed]",
             "`c`: the update function uses `m` without a regulation [regulations-added]",

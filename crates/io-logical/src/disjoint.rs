@@ -1,5 +1,5 @@
 use crate::search::{Satisfiability, Search};
-use crate::{Condition, LogicalModel, Term, UpdateFunction};
+use crate::{Condition, LogicalModel, Term, UpdateFunction, VariableName};
 use cancel_this::Cancellable;
 
 impl LogicalModel {
@@ -16,25 +16,45 @@ impl LogicalModel {
     /// The search for overlaps can take long for large functions. The result is an error only when
     /// a trigger of the [`cancel_this`] crate stops it.
     pub fn make_terms_disjoint(&mut self) -> Cancellable<()> {
+        let result = self.make_terms_disjoint_within(usize::MAX)?;
+        result.expect("the limit is not reached");
+        Ok(())
+    }
+
+    /// The same as [`LogicalModel::make_terms_disjoint`], but adds at most `limit` parts of
+    /// conditions. When this is not enough, it returns the variable where it stopped, and the model
+    /// stays the same.
+    pub(crate) fn make_terms_disjoint_within(
+        &mut self,
+        mut limit: usize,
+    ) -> Cancellable<Result<(), VariableName>> {
         let search = Search::new(self);
-        let make_disjoint = |function: &UpdateFunction| disjoint_function(&search, function);
-        let functions = self.variables.iter().map(|it| it.update_function());
-        let functions: Vec<Option<UpdateFunction>> = functions
-            .map(|it| it.map(make_disjoint).transpose())
-            .collect::<Cancellable<_>>()?;
+        let mut functions = Vec::new();
+        for variable in self.variables() {
+            let Some(function) = variable.update_function() else {
+                functions.push(None);
+                continue;
+            };
+            let Some(function) = disjoint_function(&search, function, &mut limit)? else {
+                return Ok(Err(variable.name().clone()));
+            };
+            functions.push(Some(function));
+        }
         for (variable, function) in self.variables.iter_mut().zip(functions) {
             variable
                 .set_update_function(function)
                 .expect("the levels of the function are the same");
         }
-        Ok(())
+        Ok(Ok(()))
     }
 }
 
-fn disjoint_function(
+/// Returns `None` when more than `limit` parts of conditions have to be added.
+pub(crate) fn disjoint_function(
     search: &Search<'_>,
     function: &UpdateFunction,
-) -> Cancellable<UpdateFunction> {
+    limit: &mut usize,
+) -> Cancellable<Option<UpdateFunction>> {
     let mut terms: Vec<Term> = Vec::new();
     for (index, term) in function.terms().iter().enumerate() {
         let mut parts = vec![term.condition().clone()];
@@ -42,10 +62,14 @@ fn disjoint_function(
             let both = [(term.condition(), true), (earlier.condition(), true)];
             // When the search cannot decide, the negation is necessary to be sure.
             if search.satisfy(&both)? != Satisfiability::Unsatisfiable {
+                match limit.checked_sub(earlier.condition().size()) {
+                    Some(remaining) => *limit = remaining,
+                    None => return Ok(None),
+                }
                 parts.push(!earlier.condition().clone());
             }
         }
         terms.push(Term::new(term.level(), Condition::and(parts)));
     }
-    Ok(UpdateFunction::new(terms, function.default_level()))
+    Ok(Some(UpdateFunction::new(terms, function.default_level())))
 }
