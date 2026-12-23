@@ -258,20 +258,21 @@ impl LogicalModel {
             let source_name = regulation.source().clone();
             let target = regulation.target().clone();
             let maximum = max_levels.get(&source_name).copied();
-            match (maximum, regulation.threshold()) {
-                (Some(maximum), Some(threshold)) if threshold > maximum => {
-                    issues.push(ValidationIssue::ThresholdTooHigh {
-                        source_name,
-                        target,
-                        threshold,
-                        maximum,
-                    });
-                }
-                (Some(_), _) if max_levels.contains_key(&target) => {}
-                _ => issues.push(ValidationIssue::UnknownVariableInRegulation {
+            if maximum.is_none() || !max_levels.contains_key(&target) {
+                issues.push(ValidationIssue::UnknownVariableInRegulation {
+                    source_name: source_name.clone(),
+                    target: target.clone(),
+                });
+            }
+            if let (Some(maximum), Some(threshold)) = (maximum, regulation.threshold())
+                && threshold > maximum
+            {
+                issues.push(ValidationIssue::ThresholdTooHigh {
                     source_name,
                     target,
-                }),
+                    threshold,
+                    maximum,
+                });
             }
         }
         issues
@@ -336,7 +337,7 @@ fn validate_terms(
                 term: index,
             });
         }
-        if too_large && terms.len() > 1 {
+        if too_large {
             issues.push(ValidationIssue::AnalysisTooLarge {
                 variable: name(),
                 term: index,

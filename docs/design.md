@@ -170,7 +170,7 @@ through `x_bm`, and the value of a state is its highest active bit. Hence `x >= 
 `x_bk | ... | x_bm`. With `t_k` the condition under which the function selects a level of at least
 `k`, bit `k` updates to `(t_k & x_b(k-1)) | x_b(k+1)`, leaving out the bits that do not exist.
 This moves the level one step at a time, which the documentation states. The size of the result
-grows with the square of `m`, so the highest accepted level is 100. A conversion to a Boolean
+can grow with the cube of `m`, so the highest accepted level is 100. A conversion to a Boolean
 format does this only when an option asks for it.
 
 ## 11. Technical choices
