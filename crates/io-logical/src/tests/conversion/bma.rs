@@ -505,19 +505,18 @@ fn large_functions_are_limited() {
     // These functions have many repeated variables, and the first one can divide by zero.
     let long = vec!["var(1)"; 10_000].join(" + ");
     for function in [format!("1 / ({long})"), format!("{long} * var(1)")] {
-        too_large(&network(&[("a", (0, 1000), &function)], &[]));
+        too_large(&network(&[("a", (0, 100), &function)], &[]));
     }
 
-    let terms: Vec<_> = (1..=1000).map(|it| (it, equal("a", 1000 - it))).collect();
-    let mut model = model(&[("a", 1000, None), ("b", 1000, Some(function(&terms, 0)))]);
+    let terms: Vec<_> = (0..10_000)
+        .map(|it| (it % 100 + 1, equal("a", it % 101)))
+        .collect();
+    let mut model = model(&[("a", 100, None), ("b", 100, Some(function(&terms, 0)))]);
     let error = from_logical(&model, &ConversionOptions::default()).unwrap_err();
     assert_eq!(error.reasons()[0].code(), "function-too-large");
     // An input with the highest number of levels is possible.
     model.remove_variable(&name("b"));
-    assert_eq!(
-        read(&write(&model)).variables()[0].max_level().value(),
-        1000
-    );
+    assert_eq!(read(&write(&model)).variables()[0].max_level().value(), 100);
 }
 
 #[test]
