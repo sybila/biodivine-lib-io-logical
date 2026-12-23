@@ -141,7 +141,8 @@ fn regulations_between_boolean_variables_are_not_changed() {
 
 #[test]
 fn the_levels_of_an_input_regulate_each_other() {
-    let model = model(&[("a", 1, None), ("x", 2, None)]);
+    let mut model = model(&[("a", 1, None), ("x", 2, None)]);
+    model.turn_unknown_constants_into_inputs();
     let encoded = model.boolean_encoding();
     let positive = |source: &str, target: &str| {
         Regulation::new(name(source), name(target))
