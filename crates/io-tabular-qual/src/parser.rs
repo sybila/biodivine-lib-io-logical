@@ -556,7 +556,7 @@ impl<'a> Parser<'a> {
             self.error("missing-rule", row[0].place, message);
             return None;
         };
-        let (rule, problems) = match parse_rule(cell.text.trim()) {
+        let (rule, problems) = match parse_rule(&cell.text) {
             Ok(rule) => {
                 let mut used = Vec::new();
                 references(&rule, &mut used);
@@ -585,9 +585,8 @@ impl<'a> Parser<'a> {
             (Place::Text(span), Some(input)) => source_positions(input, span),
             _ => Vec::new(),
         };
-        let removed = cell.text.len() - cell.text.trim_start().len();
         for problem in problems {
-            let find = |offset: usize| positions.get(removed + offset).copied();
+            let find = |offset: usize| positions.get(offset).copied();
             let place = match (find(problem.span.start()), find(problem.span.end())) {
                 (Some(start), Some(end)) => Place::Text(Span::new(start, end)),
                 _ => cell.place,
