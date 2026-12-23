@@ -68,6 +68,7 @@
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
 //! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
 //!   [`ConversionError`] contains the reasons why a model cannot be converted.
+//! - [`ModelFormat`] recognizes the format of a file.
 //!
 //! The parts of a model:
 //!
@@ -83,7 +84,7 @@
 //! Operations on models:
 //!
 //! - [`LogicalModel::validate`] finds problems, such as an update function that uses a missing
-//!   variable. Each one is a [`ValidationIssue`].
+//!   variable. Each one is a [`ValidationIssue`], which has the list of their codes.
 //! - [`LogicalModel::boolean_encoding`] replaces multi-valued variables by Boolean ones.
 //! - [`LogicalModel::make_terms_disjoint`] changes update functions so that at most one term holds
 //!   in each state.
@@ -114,6 +115,7 @@ mod error;
 mod level;
 mod logical_model;
 pub mod maboss;
+mod model_format;
 mod name;
 mod regulation;
 mod search;
@@ -131,6 +133,7 @@ pub use crate::conversion::{
 pub use crate::error::{LevelKind, ModelError};
 pub use crate::level::Level;
 pub use crate::logical_model::LogicalModel;
+pub use crate::model_format::ModelFormat;
 pub use crate::name::VariableName;
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::update_function::{Term, UpdateFunction};

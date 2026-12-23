@@ -393,7 +393,8 @@ pub fn from_logical(
     });
     let without_function: HashSet<VariableName> =
         without_function.map(|it| it.name().clone()).collect();
-    boolean::require_functions(&mut model, &mut log);
+    model.turn_inputs_into_identities();
+    boolean::check_functions(&model, &mut log);
     boolean::drop_regulations(model.regulations(), &mut log);
     log.dropped_descriptions(&model);
 
