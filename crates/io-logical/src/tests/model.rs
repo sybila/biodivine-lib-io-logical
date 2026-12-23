@@ -266,6 +266,7 @@ fn unknown_constants_can_be_inputs() {
     assert!(!model.is_partially_specified(&name("x")));
     // It has a regulator, so it is not a constant.
     assert!(model.is_partially_specified(&name("y")) && !model.is_input(&name("y")));
+    assert_eq!(model.validate(), Ok(vec![]));
     // An input depends on itself.
     assert_eq!(model.regulations(), original.regulations());
     for state in states(&model) {
