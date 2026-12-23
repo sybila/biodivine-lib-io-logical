@@ -125,7 +125,9 @@ format crate and conversion.
   specified otherwise), or it is an ordered list of `(level, condition)` terms and a default level.
   The first term that holds wins.
 - Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
-  uninterpreted functions, which only the `.aeon` format has.
+  uninterpreted functions, which only the `.aeon` format has. The model declares each of these
+  functions with its number of arguments. The format has no declarations, but with them, a wrong
+  name or a missing argument is an error instead of a second unknown function.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
   unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
   the update function. "Unrestricted" is the default and means that there is no requirement, so they

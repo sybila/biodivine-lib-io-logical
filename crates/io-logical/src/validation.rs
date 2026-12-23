@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 /// | --- | --- | --- |
 /// | `duplicate-variable` | error | two variables have the same name |
 /// | `unknown-variable` | error | an update function or a regulation uses a variable that does not exist |
+/// | `unknown-function` | error | an update function uses an uninterpreted function that is not declared |
+/// | `wrong-argument-count` | error | an uninterpreted function has another number of arguments than its declaration |
 /// | `threshold-too-high` | error | the source of a regulation does not have the level of the threshold |
 /// | `conflicting-terms` | warning | two terms with different levels hold in the same state |
 /// | `unreachable-term` | warning | a term is never used |
@@ -39,6 +41,31 @@ pub enum ValidationIssue {
         variable: VariableName,
         /// The name that is not in the model.
         unknown: VariableName,
+    },
+    /// An update function uses an uninterpreted function that is not declared.
+    #[error(
+        "the update function of `{variable}` uses the function `{function}`, which is not declared"
+    )]
+    UnknownFunction {
+        /// The variable with the update function.
+        variable: VariableName,
+        /// The name of the uninterpreted function.
+        function: String,
+    },
+    /// An uninterpreted function is used with another number of arguments than its declaration has.
+    #[error(
+        "the update function of `{variable}` uses the function `{function}` with the wrong number \
+         of arguments ({found} instead of {expected})"
+    )]
+    WrongArgumentCount {
+        /// The variable with the update function.
+        variable: VariableName,
+        /// The name of the uninterpreted function.
+        function: String,
+        /// The number of arguments in the declaration.
+        expected: usize,
+        /// The number of arguments in the update function.
+        found: usize,
     },
     /// The source or the target of a regulation does not exist.
     #[error(
@@ -122,6 +149,8 @@ impl ValidationIssue {
             ValidationIssue::DuplicateVariable { .. } => "duplicate-variable",
             ValidationIssue::UnknownVariableInFunction { .. }
             | ValidationIssue::UnknownVariableInRegulation { .. } => "unknown-variable",
+            ValidationIssue::UnknownFunction { .. } => "unknown-function",
+            ValidationIssue::WrongArgumentCount { .. } => "wrong-argument-count",
             ValidationIssue::ThresholdTooHigh { .. } => "threshold-too-high",
             ValidationIssue::ConflictingTerms { .. } => "conflicting-terms",
             ValidationIssue::UnreachableTerm { .. } => "unreachable-term",
@@ -137,6 +166,8 @@ impl ValidationIssue {
             ValidationIssue::DuplicateVariable { .. }
             | ValidationIssue::UnknownVariableInFunction { .. }
             | ValidationIssue::UnknownVariableInRegulation { .. }
+            | ValidationIssue::UnknownFunction { .. }
+            | ValidationIssue::WrongArgumentCount { .. }
             | ValidationIssue::ThresholdTooHigh { .. } => Severity::Error,
             ValidationIssue::ConflictingTerms { .. }
             | ValidationIssue::UnreachableTerm { .. }
@@ -150,6 +181,8 @@ impl ValidationIssue {
         match self {
             ValidationIssue::DuplicateVariable { variable }
             | ValidationIssue::UnknownVariableInFunction { variable, .. }
+            | ValidationIssue::UnknownFunction { variable, .. }
+            | ValidationIssue::WrongArgumentCount { variable, .. }
             | ValidationIssue::ConflictingTerms { variable, .. }
             | ValidationIssue::UnreachableTerm { variable, .. }
             | ValidationIssue::NotDecidable { variable, .. }
@@ -212,6 +245,8 @@ impl LogicalModel {
         for variable in self.variables() {
             max_levels.insert(variable.name(), variable.max_level());
         }
+        let functions = self.functions().iter();
+        let arities: HashMap<&str, usize> = functions.map(|it| (it.name(), it.arity())).collect();
         let mut issues = Vec::new();
         let mut seen = HashSet::new();
         for variable in self.variables() {
@@ -235,6 +270,7 @@ impl LogicalModel {
                     unknown: unknown.clone(),
                 }
             }));
+            validate_calls(variable, &arities, &mut issues);
             // When a variable is unknown, the result of the analysis would only be confusing.
             if reported.is_empty() {
                 validate_terms(&search, variable, &mut issues)?;
@@ -278,6 +314,41 @@ fn collect_unknown<'a>(
     }
     for child in condition.children() {
         collect_unknown(child, known, unknown);
+    }
+}
+
+/// Finds calls of uninterpreted functions that do not agree with the declarations. `arities` has the
+/// number of arguments of each declared function.
+fn validate_calls(
+    variable: &Variable,
+    arities: &HashMap<&str, usize>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let mut calls = Vec::new();
+    for term in variable
+        .update_function()
+        .into_iter()
+        .flat_map(|it| it.terms())
+    {
+        term.condition().find_calls(&mut calls);
+    }
+    let mut reported = HashSet::new();
+    for (name, found) in calls {
+        let (variable, function) = (variable.name().clone(), name.to_owned());
+        match arities.get(name) {
+            None if reported.insert((name, None)) => {
+                issues.push(ValidationIssue::UnknownFunction { variable, function });
+            }
+            Some(&expected) if expected != found && reported.insert((name, Some(found))) => {
+                issues.push(ValidationIssue::WrongArgumentCount {
+                    variable,
+                    function,
+                    expected,
+                    found,
+                });
+            }
+            _ => {}
+        }
     }
 }
 
