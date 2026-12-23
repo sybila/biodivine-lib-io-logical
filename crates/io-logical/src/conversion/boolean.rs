@@ -120,6 +120,11 @@ pub(crate) fn require_functions(model: &mut LogicalModel, log: &mut Log) {
         let message = "the format has no inputs, so its update function keeps its level";
         log.report("input-as-identity", Some(input.name()), message);
     }
+    check_functions(model, log);
+}
+
+/// Reports an error for every variable without an update function.
+pub(crate) fn check_functions(model: &LogicalModel, log: &mut Log) {
     for variable in model.variables() {
         if variable.update_function().is_none() {
             let message = "the variable is regulated, but it has no update function";
@@ -305,6 +310,18 @@ impl Expansion {
     ) -> Result<Condition, TooLarge> {
         let both = Condition::and([self.repeat(&left)?, self.repeat(&right)?]);
         Ok(Condition::or([both, Condition::and([!left, !right])]))
+    }
+
+    /// The condition that `on_true` holds if `condition` does, and `on_false` otherwise.
+    pub(crate) fn conditional(
+        &mut self,
+        condition: Condition,
+        on_true: Condition,
+        on_false: Condition,
+    ) -> Result<Condition, TooLarge> {
+        let when_true = Condition::and([self.repeat(&condition)?, on_true]);
+        let when_false = Condition::and([!condition, on_false]);
+        Ok(Condition::or([when_true, when_false]))
     }
 
     /// The condition that at least `count` of the operands hold.
