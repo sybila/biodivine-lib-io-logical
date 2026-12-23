@@ -1,0 +1,122 @@
+//! Tests of the conversions. This module has the functions that they share; the tests of each format
+//! are in the other modules.
+
+mod aeon;
+mod bnet;
+mod booleannet;
+
+use super::{name, selected, states};
+use crate::{
+    Annotation, Condition, Conversion, ConversionError, ConversionOptions, Dynamics, Level,
+    LogicalModel, Person, Regulation, Renaming, ReportEntry,
+};
+
+/// The options that allow every change.
+fn permissive() -> ConversionOptions {
+    ConversionOptions::default()
+        .with_dynamics(Dynamics::Change)
+        .with_renaming(Renaming::Allow)
+}
+
+fn describe(entries: &[ReportEntry]) -> Vec<String> {
+    entries.iter().map(ToString::to_string).collect()
+}
+
+/// The report of a successful conversion.
+fn report<T>(result: Result<Conversion<T>, ConversionError>) -> Vec<String> {
+    let conversion = result.unwrap_or_else(|error| panic!("{error}"));
+    describe(conversion.report())
+}
+
+/// The reasons why a conversion failed.
+fn reasons<T>(result: Result<Conversion<T>, ConversionError>) -> Vec<String> {
+    describe(result.err().expect("the conversion fails").reasons())
+}
+
+/// Checks that the variables of `original` are updated in the same way in both models.
+fn assert_same_behavior(original: &LogicalModel, converted: &LogicalModel) {
+    assert_eq!(original.variables().len(), converted.variables().len());
+    for state in states(original) {
+        for variable in original.variables() {
+            let same = converted.find_variable(variable.name()).expect("it exists");
+            let [expected, actual] = [variable, same].map(|it| selected(it, &state));
+            assert_eq!(actual, expected, "{original:#?}\n{converted:#?}");
+        }
+    }
+}
+
+/// Adds everything that Boolean text formats cannot express.
+fn add_descriptions(model: &mut LogicalModel) {
+    let variable = &mut model.variables[0];
+    variable.set_display_name(Some("Gene A".to_owned()));
+    variable.set_initial_level(Some(Level::ONE)).unwrap();
+    let note = "note".to_owned();
+    variable.annotations_mut().notes.push(note.clone());
+    let annotations = model.annotations_mut();
+    annotations.links.push(Annotation::new("is", "x"));
+    annotations.creators.push(Person::default());
+    annotations.modified = Some(note);
+}
+
+/// Checks the errors that all Boolean formats have in common.
+fn check_common_errors<T>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    let strict = ConversionOptions::default();
+    let high = super::model(&[("x", 2, None), ("a b", 1, None), ("y", 100, None)]);
+    assert_eq!(
+        reasons(convert(&high, &strict)),
+        [
+            "`x`: the variable has levels up to 2, but the format is Boolean \
+             [multi-valued-variable]",
+            "`y`: the variable has levels up to 100, but the format is Boolean \
+             [multi-valued-variable]",
+        ]
+    );
+    assert!(convert(&high, &permissive()).is_ok());
+
+    let names = super::model(&[("a b", 1, None)]);
+    let expected = "`a b`: the format does not allow this name [invalid-name]";
+    assert_eq!(reasons(convert(&names, &strict)), [expected]);
+
+    let function = super::function(&[(1, super::at_least("u", 1))], 0);
+    let unknown = super::model(&[("a", 1, Some(function))]);
+    let expected = "`a`: the update function of `a` uses `u`, which is not in the model \
+                    [unknown-variable]";
+    assert_eq!(reasons(convert(&unknown, &strict)), [expected]);
+
+    // The depth of the function is too large.
+    let [a, b] = ["a", "b"].map(|name| super::at_least(name, 1));
+    let nest = |inner: Condition, _| Condition::and([a.clone(), Condition::or([b.clone(), inner])]);
+    let function = super::function(&[(1, (0..260).fold(!a.clone(), nest))], 0);
+    let deep = super::model(&[("a", 1, None), ("b", 1, None), ("c", 1, Some(function))]);
+    let error = convert(&deep, &strict).err().expect("it is too deep");
+    assert_eq!(error.reasons()[0].code(), "function-not-expressible");
+    assert_eq!(error.reasons()[0].variable(), Some(&name("c")));
+}
+
+/// Checks that a format without uninterpreted functions reports each missing update function. The new
+/// functions of the Boolean encoding are not mentioned.
+fn check_missing_functions<T>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    for max_level in [1, 2] {
+        let mut model = super::model(&[("x", max_level, None), ("a", 1, None)]);
+        add_regulation(&mut model, "x", "a");
+        let expected = "`a`: the variable is regulated, but it has no update function \
+                        [missing-update-function]";
+        assert_eq!(reasons(convert(&model, &permissive())), [expected]);
+    }
+}
+
+/// A function with the highest depth that the formats allow.
+fn deepest_function(open: &str, close: &str) -> String {
+    let depth = biodivine_lib_io_core::Expression::MAX_DEPTH - 1;
+    format!("{}a{}", open.repeat(depth), close.repeat(depth))
+}
+
+/// Adds a regulation that does not have any details.
+fn add_regulation(model: &mut LogicalModel, source: &str, target: &str) {
+    let regulation = Regulation::new(name(source), name(target));
+    model.add_regulation(regulation).unwrap();
+}

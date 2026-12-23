@@ -20,7 +20,7 @@ The crates are added one at a time. Available now:
 | [`biodivine-lib-io-bnet`](crates/io-bnet) | the `.bnet` format |
 | [`biodivine-lib-io-aeon`](crates/io-aeon) | the `.aeon` format |
 | [`biodivine-lib-io-booleannet`](crates/io-booleannet) | the BooleanNet format |
-| [`biodivine-lib-io-logical`](crates/io-logical) | the common model; the conversions will follow |
+| [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of `.aeon`, `.bnet` and BooleanNet; the others will follow |
 
 Planned:
 

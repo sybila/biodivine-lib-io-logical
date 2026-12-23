@@ -1,0 +1,11 @@
+//! What the conversions of all formats have in common: the options and results, which are public,
+//! and the internal helpers.
+
+pub(crate) mod boolean;
+pub(crate) mod log;
+pub(crate) mod names;
+mod options;
+mod result;
+
+pub use options::{ConversionOptions, Dynamics, Renaming};
+pub use result::{Conversion, ConversionError, ReportEntry};

@@ -237,8 +237,7 @@ impl LogicalModel {
     /// list. A model with problems can still be used, but the ones with
     /// [`Severity::Error`] should be fixed.
     ///
-    /// The problems of the update functions are first, in the order of the variables. The problems
-    /// of the regulations follow.
+    /// The errors are before the warnings.
     ///
     /// # Example
     ///
@@ -264,7 +263,25 @@ impl LogicalModel {
     /// The check of update functions with many terms can take long. The result is an error only when
     /// a trigger of the [`cancel_this`] crate stops it.
     pub fn validate(&self) -> Cancellable<Vec<ValidationIssue>> {
+        let mut issues = self.validate_structure();
+        // When a variable is unknown, the result of the analysis would only be confusing.
+        let mut skipped = HashSet::new();
+        for issue in &issues {
+            if let ValidationIssue::UnknownVariableInFunction { variable, .. } = issue {
+                skipped.insert(variable.clone());
+            }
+        }
         let search = Search::new(self);
+        for variable in self.variables() {
+            if !skipped.contains(variable.name()) {
+                validate_terms(&search, variable, &mut issues)?;
+            }
+        }
+        Ok(issues)
+    }
+
+    /// Finds all problems with [`Severity::Error`]. This is fast for every model.
+    pub(crate) fn validate_structure(&self) -> Vec<ValidationIssue> {
         let mut max_levels = HashMap::new();
         for variable in self.variables() {
             max_levels.insert(variable.name(), variable.max_level());
@@ -279,27 +296,19 @@ impl LogicalModel {
                 let variable = variable.name().clone();
                 issues.push(ValidationIssue::DuplicateVariable { variable });
             }
-            let mut unknown = Vec::new();
+            let mut unknown = HashSet::new();
             visit_expressions(variable, &mut |expression| {
                 if let LevelExpression::Variable(name) = expression
                     && !max_levels.contains_key(name)
+                    && unknown.insert(name)
                 {
-                    unknown.push(name);
+                    issues.push(ValidationIssue::UnknownVariableInFunction {
+                        variable: variable.name().clone(),
+                        unknown: name.clone(),
+                    });
                 }
             });
-            let mut reported = HashSet::new();
-            unknown.retain(|name| reported.insert(*name));
-            issues.extend(unknown.into_iter().map(|unknown| {
-                ValidationIssue::UnknownVariableInFunction {
-                    variable: variable.name().clone(),
-                    unknown: unknown.clone(),
-                }
-            }));
             validate_calls(variable, &max_levels, &functions, &mut issues);
-            // When a variable is unknown, the result of the analysis would only be confusing.
-            if reported.is_empty() {
-                validate_terms(&search, variable, &mut issues)?;
-            }
         }
         for regulation in self.regulations() {
             let source_name = regulation.source().clone();
@@ -322,7 +331,7 @@ impl LogicalModel {
                 });
             }
         }
-        Ok(issues)
+        issues
     }
 }
 

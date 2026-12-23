@@ -1,4 +1,4 @@
-use crate::{Condition, VariableName};
+use crate::{ComparisonOperator, Condition, Level, VariableName};
 
 /// An expression whose value is a level: a variable, or the result of an uninterpreted function.
 ///
@@ -60,6 +60,30 @@ impl LevelExpression {
                 }
             }
             LevelExpression::Condition(condition) => condition.visit(visit),
+        }
+    }
+
+    /// The value of a condition in a model in which all variables and functions are Boolean. This
+    /// is the preferred form: the level of `x` instead of the condition `x >= 1`.
+    pub(crate) fn from_boolean(condition: Condition) -> Self {
+        match condition {
+            Condition::Comparison {
+                expression,
+                operator: ComparisonOperator::GreaterOrEqual,
+                level: Level::ONE,
+            } => expression,
+            other => other.into(),
+        }
+    }
+
+    /// The number of expressions and conditions in this one, including itself.
+    pub(crate) fn size(&self) -> usize {
+        1 + match self {
+            LevelExpression::Variable(_) => 0,
+            LevelExpression::Call { arguments, .. } => {
+                arguments.iter().map(LevelExpression::size).sum()
+            }
+            LevelExpression::Condition(condition) => condition.size(),
         }
     }
 

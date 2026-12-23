@@ -1,6 +1,6 @@
 use crate::{
-    Annotations, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction, Variable,
-    VariableName,
+    Annotations, FunctionSymbol, LevelExpression, LevelKind, ModelError, Regulation,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -256,6 +256,20 @@ impl LogicalModel {
     pub fn remove_function(&mut self, name: &str) -> Option<FunctionSymbol> {
         let index = self.functions.iter().position(|it| it.name() == name)?;
         Some(self.functions.remove(index))
+    }
+
+    /// The names of all uninterpreted functions that are used.
+    pub(crate) fn used_functions(&self) -> HashSet<&str> {
+        let mut result = HashSet::new();
+        let functions = self.variables.iter().filter_map(Variable::update_function);
+        for term in functions.flat_map(UpdateFunction::terms) {
+            term.condition().visit(&mut |expression| {
+                if let LevelExpression::Call { function, .. } = expression {
+                    result.insert(function.as_str());
+                }
+            });
+        }
+        result
     }
 
     /// Whether the variable is *partially specified*: the model does not fully describe how the

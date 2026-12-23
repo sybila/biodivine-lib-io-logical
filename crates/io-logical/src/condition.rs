@@ -202,6 +202,24 @@ impl Condition {
         }
     }
 
+    /// The number of conditions and level expressions in this one, including itself.
+    pub(crate) fn size(&self) -> usize {
+        let own = match self {
+            Condition::Comparison { expression, .. } => expression.size(),
+            _ => 0,
+        };
+        1 + own + self.children().iter().map(Condition::size).sum::<usize>()
+    }
+
+    /// Finds the variables that are used, in the order of the condition. They can repeat.
+    pub(crate) fn find_variables<'a>(&'a self, variables: &mut Vec<&'a VariableName>) {
+        self.visit(&mut |expression| {
+            if let LevelExpression::Variable(name) = expression {
+                variables.push(name);
+            }
+        });
+    }
+
     /// Replaces every comparison with the result of `replace`.
     pub(crate) fn map_comparisons(
         &self,

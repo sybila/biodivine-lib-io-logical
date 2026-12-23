@@ -37,6 +37,9 @@ dependencies = [
 name = "biodivine-lib-io-logical"
 version = "0.1.0"
 dependencies = [
+ "biodivine-lib-io-aeon",
+ "biodivine-lib-io-bnet",
+ "biodivine-lib-io-booleannet",
  "biodivine-lib-io-core",
  "cancel-this",
  "thiserror",
