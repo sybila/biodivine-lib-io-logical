@@ -59,7 +59,6 @@
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
-//! | `too-many-levels` | error | a variable has too many levels for the Boolean encoding |
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!
