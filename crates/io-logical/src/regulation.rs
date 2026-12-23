@@ -107,6 +107,11 @@ impl Regulation {
         self.threshold
     }
 
+    /// The threshold, unless it is zero. This is the lowest level, so it would not say anything.
+    pub(crate) fn effective_threshold(&self) -> Option<Level> {
+        self.threshold.filter(|it| *it > Level::ZERO)
+    }
+
     /// The effect of the regulation.
     pub fn sign(&self) -> Sign {
         self.sign
