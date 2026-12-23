@@ -27,7 +27,7 @@ fn a_model_is_the_same_after_writing_and_reading() {
         let Ok(written) = from_logical(&original, &permissive()) else {
             continue;
         };
-        let expected = original.boolean_encoding().unwrap();
+        let expected = original.boolean_encoding();
         let converted = to_logical(&parse(&written.value().to_string())).unwrap();
         assert_same_behavior(&expected, converted.value());
     }

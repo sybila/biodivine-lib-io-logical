@@ -20,10 +20,13 @@ pub fn compare(expected: &LogicalModel, found: &LogicalModel) -> Result<(), Stri
     let (max_levels, others) = (levels(expected), levels(found));
     if max_levels != others {
         let is_different = |(name, level): &(&String, &u32)| others.get(*name) != Some(*level);
-        let name = max_levels.iter().find(is_different).map(|(name, _)| name);
+        let is_new = |name: &&String| !max_levels.contains_key(*name);
+        let missing = max_levels.iter().find(is_different).map(|(name, _)| name);
+        let name = missing.or_else(|| others.keys().find(is_new));
+        let name = name.map_or("", String::as_str);
         let count = (max_levels.len(), others.len());
         return Err(format!(
-            "the variables are different, such as {name:?} ({} and {} variables)",
+            "the variables are different, such as `{name}` ({} and {} variables)",
             count.0, count.1
         ));
     }

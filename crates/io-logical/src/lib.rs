@@ -53,7 +53,7 @@
 //!
 //! // The model has no problems, and it can be turned into a Boolean one.
 //! assert_eq!(model.validate(), Ok(vec![]));
-//! let encoded = model.boolean_encoding().expect("the levels are low");
+//! let encoded = model.boolean_encoding();
 //! let names: Vec<&str> = encoded.variables().iter().map(|it| it.name().as_str()).collect();
 //! assert_eq!(names, ["a_b1", "a_b2", "b"]);
 //! ```

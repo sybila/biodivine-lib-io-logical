@@ -1,9 +1,6 @@
 use super::random::Random;
 use super::{State, at_least, equal, function, model, name, selected, states};
-use crate::{
-    ComparisonOperator, Condition, Level, LevelKind, LogicalModel, ModelError, UpdateFunction,
-    Variable,
-};
+use crate::{ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable};
 
 /// The state of the encoded model for a state of the original one.
 fn encode(model: &LogicalModel, encoded: &LogicalModel, state: &State) -> State {
@@ -24,7 +21,7 @@ fn encode(model: &LogicalModel, encoded: &LogicalModel, state: &State) -> State 
 /// Checks that every state of the encoded model that represents a state of the original one is
 /// updated to the state in which each variable changed by one level toward the selected one.
 fn check_encoding(model: &LogicalModel) {
-    let encoded = model.boolean_encoding().expect("the levels are low");
+    let encoded = model.boolean_encoding();
     for state in states(model) {
         let next: State = model
             .variables()
@@ -71,7 +68,7 @@ fn a_model_with_boolean_variables_is_not_changed() {
     let variable = model.find_variable_mut(&name("a")).unwrap();
     variable.set_display_name(Some("A".to_owned()));
     model.annotations_mut().notes.push("note".to_owned());
-    assert_eq!(model.boolean_encoding(), Ok(model));
+    assert_eq!(model.boolean_encoding(), model);
 }
 
 #[test]
@@ -79,7 +76,7 @@ fn conditions_use_the_new_variables() {
     let expect = |condition: Condition, expected: Condition| {
         let function = UpdateFunction::boolean(condition);
         let model = model(&[("x", 2, None), ("y", 1, Some(function))]);
-        let encoded = model.boolean_encoding().unwrap();
+        let encoded = model.boolean_encoding();
         let actual = encoded.find_variable(&name("y")).unwrap().update_function();
         assert_eq!(actual, Some(&UpdateFunction::boolean(expected)));
     };
@@ -97,7 +94,7 @@ fn the_initial_level_is_kept() {
     let mut model = model(&[("x", 3, None)]);
     let variable = model.find_variable_mut(&name("x")).unwrap();
     variable.set_initial_level(Some(Level::new(2))).unwrap();
-    let encoded = model.boolean_encoding().unwrap();
+    let encoded = model.boolean_encoding();
     let levels: Vec<_> = encoded
         .variables()
         .iter()
@@ -112,7 +109,7 @@ fn the_initial_level_is_kept() {
 #[test]
 fn names_that_are_already_used_get_a_number() {
     let model = model(&[("x_b1", 1, None), ("x", 2, None), ("x_b1_2", 1, None)]);
-    let encoded = model.boolean_encoding().unwrap();
+    let encoded = model.boolean_encoding();
     let names: Vec<_> = encoded
         .variables()
         .iter()
@@ -122,21 +119,38 @@ fn names_that_are_already_used_get_a_number() {
 }
 
 #[test]
-fn too_many_levels_are_rejected() {
-    let maximum = LogicalModel::HIGHEST_ENCODED_LEVEL;
-    let identity = |max_level: u32| {
-        let mut model = model(&[("x", max_level, None)]);
-        model.turn_inputs_into_identities();
-        model
-    };
-    assert!(identity(maximum.value()).boolean_encoding().is_ok());
-    let level = Level::new(maximum.value() + 1);
-    let expected = ModelError::LevelTooHigh {
-        kind: LevelKind::Maximum,
-        level,
-        maximum,
-    };
-    assert_eq!(identity(level.value()).boolean_encoding(), Err(expected));
+fn the_highest_level_is_encoded() {
+    let maximum = Variable::HIGHEST_MAX_LEVEL.value();
+    let mut model = model(&[("x", maximum, None)]);
+    model.turn_inputs_into_identities();
+    assert_eq!(model.boolean_encoding().variables().len(), 100);
+}
+
+/// The state of the encoded variables after a synchronous update.
+fn next_bits(encoded: &LogicalModel, bits: &[u32]) -> Vec<u32> {
+    let variables = encoded.variables();
+    let names = variables.iter().map(|it| it.name().clone());
+    let state: State = names.zip(bits.iter().copied().map(Level::new)).collect();
+    let levels = variables.iter().map(|it| selected(it, &state).value());
+    levels.collect()
+}
+
+#[test]
+fn states_without_a_level_can_be_left() {
+    // The level 2 selects 3, and the level 3 selects 0.
+    let function = function(&[(3, equal("x", 2)), (0, equal("x", 3))], 1);
+    let encoded = model(&[("x", 3, Some(function))]).boolean_encoding();
+    // With synchronous updates, these two states are a cycle.
+    assert_eq!(next_bits(&encoded, &[1, 0, 1]), [0, 1, 0]);
+    assert_eq!(next_bits(&encoded, &[0, 1, 0]), [1, 0, 1]);
+    // The variable below an active one can always be activated.
+    for state in 0..8u32 {
+        let bits = [state & 1, (state >> 1) & 1, state >> 2];
+        let next = next_bits(&encoded, &bits);
+        for index in 1..3 {
+            assert!(bits[index] == 0 || next[index - 1] == 1);
+        }
+    }
 }
 
 #[test]
@@ -156,6 +170,6 @@ fn comparisons_can_have_the_highest_level() {
         };
         let function = UpdateFunction::boolean(condition);
         let model = model(&[("x", 2, Some(function))]);
-        assert!(model.boolean_encoding().is_ok());
+        assert_eq!(model.boolean_encoding().variables().len(), 2);
     }
 }

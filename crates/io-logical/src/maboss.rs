@@ -286,7 +286,8 @@ fn read_group(
 ) -> Option<Vec<Option<Level>>> {
     let mut possible: Vec<Vec<Level>> = Vec::new();
     for term in group.terms() {
-        let states = term.states().iter().map(|it| value(it).map(level));
+        let state = |it| value(it).filter(|it| *it >= 0.0).map(level);
+        let states = term.states().iter().map(state);
         let states: Vec<Level> = states.collect::<Option<_>>()?;
         if states.len() != group.nodes().len() {
             return None;
@@ -296,9 +297,10 @@ fn read_group(
             possible.push(states);
         }
     }
+    let first = possible.first()?;
     let nodes = 0..group.nodes().len();
     let levels = nodes.map(|index| {
-        let first = possible.first()?[index];
+        let first = first[index];
         let is_same = possible.iter().all(|states| states[index] == first);
         is_same.then_some(first)
     });

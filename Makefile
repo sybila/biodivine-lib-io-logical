@@ -35,4 +35,4 @@ verify-py-sys:
 	env RUSTDOCFLAGS="-D warnings" cargo doc -p biodivine-lib-io-logical-py-sys --no-deps
 
 corpus:
-	cargo run --release -p corpus-tests -- $(CORPUS)
+	cargo run --release -p corpus-tests -- "$(CORPUS)"
