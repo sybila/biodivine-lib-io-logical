@@ -3,7 +3,7 @@ use crate::{
     ComparisonOperator, Condition, Level, LogicalModel, Regulation, UpdateFunction, Variable,
     VariableName,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The Boolean variables that replace one multi-valued variable. The first one is for level 1.
 type Bits = Vec<VariableName>;
