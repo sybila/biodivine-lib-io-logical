@@ -6,8 +6,8 @@ use crate::conversion::log::Log;
 use crate::disjoint::disjoint_function;
 use crate::search::Search;
 use crate::{
-    ComparisonOperator, Condition, Level, LogicalModel, Term, UpdateFunction, Variable,
-    VariableName,
+    ComparisonOperator, Condition, Level, LevelExpression, LogicalModel, Term, UpdateFunction,
+    Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
 use std::collections::HashMap;
@@ -99,14 +99,14 @@ fn join_limits(parts: Vec<Condition>) -> Vec<Condition> {
     let mut result: Vec<Condition> = Vec::with_capacity(parts.len());
     for part in parts {
         if let Condition::Comparison {
-            variable,
+            expression,
             operator: LessOrEqual,
             level,
         } = &part
             && let Some(last) = result.last_mut()
-            && *last == Condition::comparison(variable.clone(), GreaterOrEqual, *level)
+            && *last == Condition::comparison(expression.clone(), GreaterOrEqual, *level)
         {
-            *last = Condition::comparison(variable.clone(), Equal, *level);
+            *last = Condition::comparison(expression.clone(), Equal, *level);
         } else {
             result.push(part);
         }
@@ -258,7 +258,11 @@ fn simplify_terms(
     function: &UpdateFunction,
     max_levels: &HashMap<VariableName, Level>,
 ) -> Vec<Term> {
-    let simplify = |variable: &VariableName, operator, level| {
+    let simplify = |expression: &LevelExpression, operator, level| {
+        let LevelExpression::Variable(variable) = expression else {
+            // The formats do not have functions, so this is an error later.
+            return Condition::comparison(expression.clone(), operator, level);
+        };
         let maximum = max_levels[variable];
         match selected_levels(operator, level, maximum) {
             None => Condition::False,
@@ -270,7 +274,8 @@ fn simplify_terms(
     let default = Term::new(function.default_level(), Condition::True);
     let is_needed = default.level() > Level::ZERO;
     for term in function.terms().iter().chain(is_needed.then_some(&default)) {
-        let condition = term.condition().map_comparisons(&simplify);
+        let condition = term.condition().simplify_levels();
+        let condition = condition.map_comparisons(&simplify);
         let is_last = condition == Condition::True;
         if condition != Condition::False {
             result.push(Term::new(term.level(), condition));

@@ -1,15 +1,22 @@
 use super::super::random::Random;
-use super::super::{at_least, call, model, name};
+use super::super::{at_least, model, name};
 use super::{
     add_descriptions, add_regulation, assert_same_behavior, check_common_errors, deepest_function,
     permissive, reasons, report,
 };
 use crate::aeon::{from_logical, to_logical};
 use crate::{
-    Condition, ConversionOptions, Essentiality, FunctionSymbol, LogicalModel, Regulation, Sign,
-    UpdateFunction,
+    ComparisonOperator, Condition, ConversionOptions, Essentiality, FunctionSymbol, Level,
+    LevelExpression, LogicalModel, Regulation, Sign, UpdateFunction,
 };
 use biodivine_lib_io_aeon::AeonModel;
+
+/// A call in the form that the conversion creates: the arguments are variables where possible.
+fn call(function: &str, arguments: &[Condition]) -> Condition {
+    let arguments = arguments.iter().cloned();
+    let call = LevelExpression::call(function, arguments.map(LevelExpression::from_boolean));
+    Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
+}
 
 fn parse(file: &str) -> AeonModel {
     file.parse().unwrap_or_else(|error| panic!("{error}"))
@@ -148,6 +155,64 @@ fn inessential_regulations_are_written_as_unrestricted() {
 }
 
 #[test]
+fn unknown_functions_and_regulations_of_multi_valued_models_are_written() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
+    for (source, target, sign) in [
+        ("a", "x", Sign::Positive),
+        ("x", "b", Sign::Negative),
+        ("b", "a", Sign::Dual),
+    ] {
+        let regulation = Regulation::new(name(source), name(target))
+            .with_sign(sign)
+            .with_essentiality(Essentiality::Essential);
+        model.add_regulation(regulation).unwrap();
+    }
+    let written = from_logical(&model, &permissive()).unwrap();
+    let expected = [
+        "a ->? x_b1",
+        "a ->? x_b2",
+        "x_b1 -| b",
+        "$b: f_b(x_b1, x_b1 & x_b2)",
+        "x_b2 -|? b",
+        "b -? a",
+        "x_b1 ->? x_b1",
+        "$x_b1: f_x_b1(a) | x_b1 & x_b2",
+        "x_b2 ->? x_b1",
+        "x_b1 ->? x_b2",
+        "$x_b2: x_b1 & f_x_b1(a) & f_x_b2(a)",
+    ];
+    let text = written.value().to_string();
+    let sorted = |lines: Vec<&str>| {
+        let mut lines: Vec<String> = lines.into_iter().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(sorted(text.lines().collect()), sorted(expected.to_vec()));
+    let report = report(Ok(written));
+    let message = "a new uninterpreted function replaces the missing update function";
+    assert_eq!(
+        report[1..3],
+        ["b", "x"].map(|name| format!("`{name}`: {message} [function-added]"))
+    );
+}
+
+#[test]
+fn functions_with_several_levels_become_boolean() {
+    let call = LevelExpression::call("m", [name("a").into(), at_least("a", 1).into()]);
+    let condition = Condition::comparison(call, ComparisonOperator::Equal, Level::ONE);
+    let mut model = model(&[("a", 1, Some(UpdateFunction::boolean(condition)))]);
+    add_regulation(&mut model, "a", "a");
+    // This does not change the dynamics, so no option is necessary.
+    assert_eq!(
+        write(&model),
+        "a -?? a\n$a: m_b1(a, false, a) & !(m_b1(a, false, a) & m_b2(a, false, a))\n"
+    );
+    let report = report(from_logical(&model, &ConversionOptions::default()));
+    assert_eq!(report.len(), 1);
+    assert!(report[0].ends_with("[boolean-encoding]"), "{report:?}");
+}
+
+#[test]
 fn names_of_functions_are_changed() {
     let functions = [
         call("a", &[]),
@@ -227,7 +292,7 @@ fn functions_are_declared_in_the_order_of_their_use() {
     assert_eq!(functions.collect::<Vec<_>>(), expected);
     assert_eq!(model.validate(), Ok(vec![]));
 
-    let unused = FunctionSymbol::new("not valid", 3).unwrap();
+    let unused = FunctionSymbol::boolean("not valid", 3).unwrap();
     model.add_function(unused).unwrap();
     let report = report(from_logical(&model, &ConversionOptions::default()));
     let message = "1 unused uninterpreted function is not included [functions-dropped]";

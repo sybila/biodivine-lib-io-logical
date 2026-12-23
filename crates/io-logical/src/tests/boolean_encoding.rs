@@ -1,7 +1,8 @@
 use super::random::Random;
-use super::{State, at_least, equal, function, model, name, selected, states};
+use super::{State, at_least, call, equal, function, model, name, selected, states};
 use crate::{
-    ComparisonOperator, Condition, Level, LogicalModel, Regulation, UpdateFunction, Variable,
+    ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel,
+    Regulation, UpdateFunction, Variable,
 };
 
 /// The state of the encoded model for a state of the original one.
@@ -148,22 +149,63 @@ fn every_state_represents_a_level_after_one_step() {
 }
 
 #[test]
-fn only_partially_specified_variables_have_no_functions() {
-    let mut model = model(&[("a", 1, None), ("x", 2, None), ("y", 2, None)]);
-    let regulation = Regulation::new(name("a"), name("y"));
-    model.add_regulation(regulation).unwrap();
+fn inputs_keep_their_level() {
+    let model = model(&[("a", 1, None), ("x", 2, None)]);
     let encoded = model.boolean_encoding();
     let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
     let keep = [one.clone(), Condition::and([one, two])];
     let [first, second] = keep.map(|it| Some(UpdateFunction::boolean(it)));
-    let functions = encoded
-        .variables()
-        .iter()
-        .map(|it| it.update_function().cloned());
-    assert_eq!(
-        functions.collect::<Vec<_>>(),
-        [None, first, second, None, None]
-    );
+    let functions = encoded.variables().iter();
+    let functions: Vec<_> = functions.map(|it| it.update_function().cloned()).collect();
+    assert_eq!(functions, [None, first, second]);
+}
+
+#[test]
+fn unknown_functions_become_symbols() {
+    let regulate = |model: &mut LogicalModel, source: &str, target: &str| {
+        let regulation = Regulation::new(name(source), name(target));
+        model.add_regulation(regulation).unwrap();
+    };
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
+    regulate(&mut model, "a", "b");
+    // Unknown functions of Boolean variables are the same in both models.
+    let encoded = model.boolean_encoding();
+    assert!(encoded.functions().is_empty() && encoded.variables()[1].update_function().is_none());
+
+    regulate(&mut model, "x", "b");
+    regulate(&mut model, "x", "x");
+    let encoded = model.boolean_encoding();
+    let symbols = [("f_b", 3), ("f_x_b1", 2), ("f_x_b2", 2)];
+    let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
+    assert_eq!(encoded.functions(), symbols);
+    let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
+    let level = [
+        name("x_b1").into(),
+        LevelExpression::from(Condition::and([one.clone(), two])),
+    ];
+    let call = |function: &str, arguments: Vec<LevelExpression>| {
+        let call = LevelExpression::call(function, arguments);
+        Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
+    };
+    let function = |variable: &str| encoded.find_variable(&name(variable))?.update_function();
+    let arguments = std::iter::once(name("a").into()).chain(level.clone());
+    let expected = UpdateFunction::boolean(call("f_b", arguments.collect()));
+    assert_eq!(function("b"), Some(&expected));
+    let calls = ["f_x_b1", "f_x_b2"].map(|it| call(it, level.to_vec()));
+    let expected = UpdateFunction::boolean(Condition::and([one].into_iter().chain(calls)));
+    assert_eq!(function("x_b2"), Some(&expected));
+    assert!(encoded.validate().unwrap().is_empty());
+}
+
+#[test]
+fn an_unknown_function_of_a_threshold_uses_only_the_threshold() {
+    let mut model = model(&[("b", 1, None), ("x", 3, None)]);
+    let regulation = Regulation::new(name("x"), name("b")).with_threshold(Level::new(2));
+    model.add_regulation(regulation).unwrap();
+    let encoded = model.boolean_encoding();
+    let active = Condition::and(["x_b1", "x_b2"].map(|name| at_least(name, 1)));
+    let expected = UpdateFunction::boolean(call("f_b", &[active]));
+    assert_eq!(encoded.variables()[0].update_function(), Some(&expected));
 }
 
 #[test]
@@ -193,7 +235,7 @@ fn comparisons_can_have_the_highest_level() {
     ];
     for operator in operators {
         let condition = Condition::Comparison {
-            variable: name("x"),
+            expression: name("x").into(),
             operator,
             level: Level::new(u32::MAX),
         };

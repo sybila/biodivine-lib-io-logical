@@ -1,8 +1,8 @@
 use super::super::random::Random;
 use super::super::{at_least, equal, function, model, name};
 use super::{
-    add_regulation, assert_same_behavior, check_multi_valued_errors, codes, deepest_function,
-    deepest_mixed_function, permissive, reasons, report,
+    add_regulation, assert_same_behavior, check_level_expressions, check_multi_valued_errors,
+    codes, deepest_function, deepest_mixed_function, permissive, reasons, report,
 };
 use crate::ginsim::{from_logical, to_logical};
 use crate::{
@@ -459,4 +459,9 @@ fn the_deepest_function_is_converted() {
         )));
         assert_eq!(read(&write(&model)), model);
     }
+}
+
+#[test]
+fn levels_of_functions_and_conditions_are_written_if_possible() {
+    check_level_expressions(from_logical);
 }

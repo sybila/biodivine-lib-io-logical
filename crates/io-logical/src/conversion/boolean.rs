@@ -4,16 +4,27 @@
 use crate::conversion::log::Log;
 use crate::conversion::names::rename_variables;
 use crate::{
-    ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, Level,
-    LogicalModel, Regulation, UpdateFunction, VariableName,
+    ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, FunctionSymbol,
+    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, VariableName,
 };
 use biodivine_lib_io_core::{Expression, Span};
 use std::collections::HashSet;
+
+/// What to do with regulated variables that have no update function when multi-valued variables are
+/// replaced.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnknownFunctions {
+    /// The format cannot express them.
+    Forbid,
+    /// New uninterpreted functions replace them.
+    TurnIntoSymbols,
+}
 
 /// Changes a model so that a Boolean format can express its variables and their names.
 pub(crate) fn prepare(
     model: &LogicalModel,
     options: &ConversionOptions,
+    unknown_functions: UnknownFunctions,
     is_valid_name: fn(&str) -> bool,
     log: &mut Log,
 ) -> Result<LogicalModel, ConversionError> {
@@ -23,7 +34,7 @@ pub(crate) fn prepare(
         .iter()
         .filter(|it| it.max_level() > Level::ONE)
         .peekable();
-    let is_boolean = multi_valued.peek().is_none();
+    let mut is_boolean = multi_valued.peek().is_none();
     for variable in multi_valued {
         let maximum = variable.max_level();
         let message = format!("the variable has levels up to {maximum}, but the format is Boolean");
@@ -39,26 +50,41 @@ pub(crate) fn prepare(
             log.report("boolean-encoding", Some(variable.name()), message);
         }
     }
+    let is_multi_valued = |it: &&FunctionSymbol| !it.is_boolean();
+    for function in model.functions().iter().filter(is_multi_valued) {
+        is_boolean = false;
+        let name = function.name();
+        let message = format!(
+            "the uninterpreted function `{name}` has more than two levels; Boolean functions with \
+             one argument for each level replace it"
+        );
+        log.report("boolean-encoding", None, message);
+    }
+    let mut model = model.clone();
     if !is_boolean {
-        // The encoded model has no regulations, so these variables would become inputs.
-        let regulated: HashSet<_> = model.regulations().iter().map(|it| it.target()).collect();
-        let is_missing =
-            |it: &&crate::Variable| it.update_function().is_none() && regulated.contains(it.name());
-        for variable in model.variables().iter().filter(is_missing) {
-            let message = "the variable is regulated, but it has no update function, which is not \
-                           possible in a model with Boolean variables for each level";
-            log.error("missing-update-function", Some(variable.name()), message);
+        let is_missing = |model: &LogicalModel, it: &VariableName| {
+            let variable = model.find_variable(it);
+            variable.is_some_and(|it| it.update_function().is_none()) && !model.is_input(it)
+        };
+        let names = model.variables().iter().map(|it| it.name().clone());
+        let missing: Vec<_> = names.filter(|it| is_missing(&model, it)).collect();
+        if unknown_functions == UnknownFunctions::TurnIntoSymbols {
+            model.turn_into_symbols(true);
+            for name in missing.iter().filter(|it| !is_missing(&model, it)) {
+                let message = "a new uninterpreted function replaces the missing update function";
+                log.report("function-added", Some(name), message);
+            }
+        } else {
+            for name in &missing {
+                let message = "the variable is regulated, but it has no update function";
+                log.error("missing-update-function", Some(name), message);
+            }
         }
     }
     log.check()?;
     let mut result = if is_boolean {
-        model.clone()
+        model
     } else {
-        log.dropped(
-            "regulations-dropped",
-            model.regulations().len(),
-            "regulation",
-        );
         // These are the descriptions of the variables that are replaced.
         let encoded = model.boolean_encoding();
         let mut replaced = model.clone();
@@ -126,6 +152,10 @@ pub(crate) type WriteComparison<'a> =
 pub(crate) struct UninterpretedFunction(String);
 
 impl UninterpretedFunction {
+    pub(crate) fn new(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+
     pub(crate) fn message(&self) -> String {
         format!(
             "the format has no uninterpreted functions, such as `{}`",
@@ -140,8 +170,14 @@ impl Syntax<'_> {
         &self,
         function: &UpdateFunction,
     ) -> Result<Expression, UninterpretedFunction> {
-        let write_comparison = |variable: &VariableName, operator, level| {
-            self.write_comparison(variable, operator, level)
+        let write_comparison = |variable: &VariableName, operator: ComparisonOperator, level| {
+            let holds = |value| operator.holds(value, level);
+            let variable = Expression::identifier(variable.as_str(), no_span());
+            match (holds(Level::ZERO), holds(Level::ONE)) {
+                (false, true) => variable,
+                (true, false) => Expression::prefix(self.not, variable),
+                (always, _) => (self.constant)(always),
+            }
         };
         self.write_condition(&function.selects_at_least(Level::ONE), &write_comparison)
     }
@@ -158,35 +194,60 @@ impl Syntax<'_> {
             Condition::True => Ok((self.constant)(true)),
             Condition::False => Ok((self.constant)(false)),
             Condition::Comparison {
-                variable,
+                expression,
                 operator,
                 level,
-            } => Ok(write_comparison(variable, *operator, *level)),
+            } => self.compare(expression, *operator, *level, write_comparison),
             Condition::And(parts) => self.write_nary(self.and, parts, true, write_comparison),
             Condition::Or(parts) => self.write_nary(self.or, parts, false, write_comparison),
             Condition::Not(inner) => {
                 let inner = self.write_condition(inner, write_comparison)?;
                 Ok(self.negate(inner))
             }
-            Condition::Call {
-                function,
-                arguments,
-            } => self.write_call(function, arguments, write_comparison),
         }
     }
 
-    fn write_comparison(
+    /// Writes a comparison. Functions and conditions have only the levels 0 and 1.
+    fn compare(
         &self,
-        variable: &VariableName,
+        expression: &LevelExpression,
         operator: ComparisonOperator,
         level: Level,
-    ) -> Expression {
+        write_comparison: WriteComparison<'_>,
+    ) -> Result<Expression, UninterpretedFunction> {
+        if let LevelExpression::Variable(name) = expression {
+            return Ok(write_comparison(name, operator, level));
+        }
         let holds = |value| operator.holds(value, level);
-        let variable = Expression::identifier(variable.as_str(), no_span());
         match (holds(Level::ZERO), holds(Level::ONE)) {
-            (false, true) => variable,
-            (true, false) => Expression::prefix(self.not, variable),
-            (always, _) => (self.constant)(always),
+            (false, true) => self.write_level(expression, write_comparison),
+            (true, false) => {
+                let expression = self.write_level(expression, write_comparison)?;
+                Ok(self.negate(expression))
+            }
+            (always, _) => Ok((self.constant)(always)),
+        }
+    }
+
+    /// Writes an expression that has only the levels 0 and 1.
+    fn write_level(
+        &self,
+        expression: &LevelExpression,
+        write_comparison: WriteComparison<'_>,
+    ) -> Result<Expression, UninterpretedFunction> {
+        match expression {
+            LevelExpression::Variable(name) => Ok(write_comparison(
+                name,
+                ComparisonOperator::GreaterOrEqual,
+                Level::ONE,
+            )),
+            LevelExpression::Call {
+                function,
+                arguments,
+            } => self.write_call(function, arguments, write_comparison),
+            LevelExpression::Condition(condition) => {
+                self.write_condition(condition, write_comparison)
+            }
         }
     }
 
@@ -221,37 +282,30 @@ impl Syntax<'_> {
         empty: bool,
         write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
-        let parts = self.write_all(parts, write_comparison)?;
-        Ok(Expression::nary(operator, parts).unwrap_or_else(|| (self.constant)(empty)))
+        let mut written = Vec::with_capacity(parts.len());
+        for part in parts {
+            written.push(self.write_condition(part, write_comparison)?);
+        }
+        Ok(Expression::nary(operator, written).unwrap_or_else(|| (self.constant)(empty)))
     }
 
     fn write_call(
         &self,
         function: &str,
-        arguments: &[Condition],
+        arguments: &[LevelExpression],
         write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
         let Some(name) = (self.function_name)(function) else {
-            return Err(UninterpretedFunction(function.to_owned()));
+            return Err(UninterpretedFunction::new(function));
         };
-        let arguments = self.write_all(arguments, write_comparison)?;
-        Ok(if arguments.is_empty() {
-            Expression::identifier(name, no_span())
-        } else {
-            Expression::call(name, arguments, no_span())
-        })
-    }
-
-    fn write_all(
-        &self,
-        parts: &[Condition],
-        write_comparison: WriteComparison<'_>,
-    ) -> Result<Vec<Expression>, UninterpretedFunction> {
-        let mut result = Vec::with_capacity(parts.len());
-        for part in parts {
-            result.push(self.write_condition(part, write_comparison)?);
+        if arguments.is_empty() {
+            return Ok(Expression::identifier(name, no_span()));
         }
-        Ok(result)
+        let mut written = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            written.push(self.write_level(argument, write_comparison)?);
+        }
+        Ok(Expression::call(name, written, no_span()))
     }
 }
 

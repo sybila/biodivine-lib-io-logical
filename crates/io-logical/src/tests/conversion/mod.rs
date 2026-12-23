@@ -11,8 +11,8 @@ mod tabular_qual;
 
 use super::{name, selected, states};
 use crate::{
-    Annotation, Condition, Conversion, ConversionError, ConversionOptions, Dynamics, Level,
-    LogicalModel, Person, Regulation, Renaming, ReportEntry,
+    Annotation, ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions,
+    Dynamics, Level, LevelExpression, LogicalModel, Person, Regulation, Renaming, ReportEntry,
 };
 
 /// The options that allow every change.
@@ -78,12 +78,6 @@ fn check_common_errors<T>(
         ]
     );
     assert!(convert(&high, &permissive()).is_ok());
-    let mut regulated = super::model(&[("x", 2, None), ("a", 1, None)]);
-    add_regulation(&mut regulated, "x", "a");
-    let error = convert(&regulated, &permissive())
-        .err()
-        .expect("no function");
-    assert_eq!(error.reasons()[0].code(), "missing-update-function");
 
     let names = super::model(&[("a b", 1, None)]);
     let expected = "`a b`: the format does not allow this name [invalid-name]";
@@ -103,6 +97,20 @@ fn check_common_errors<T>(
     let error = convert(&deep, &strict).err().expect("it is too deep");
     assert_eq!(error.reasons()[0].code(), "function-not-expressible");
     assert_eq!(error.reasons()[0].variable(), Some(&name("c")));
+}
+
+/// Checks that a format without uninterpreted functions reports each missing update function. The new
+/// functions of the Boolean encoding are not mentioned.
+fn check_missing_functions<T>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    for max_level in [1, 2] {
+        let mut model = super::model(&[("x", max_level, None), ("a", 1, None)]);
+        add_regulation(&mut model, "x", "a");
+        let expected = "`a`: the variable is regulated, but it has no update function \
+                        [missing-update-function]";
+        assert_eq!(reasons(convert(&model, &permissive())), [expected]);
+    }
 }
 
 /// A function with the highest depth that the formats allow.
@@ -158,4 +166,30 @@ fn deepest_mixed_function() -> String {
 fn add_regulation(model: &mut LogicalModel, source: &str, target: &str) {
     let regulation = Regulation::new(name(source), name(target));
     model.add_regulation(regulation).unwrap();
+}
+
+/// Checks level expressions that are not variables, for the formats with multi-valued variables.
+fn check_level_expressions<T>(
+    convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
+) {
+    let write = |expression: LevelExpression| {
+        // Unlike the method, this does not simplify the condition.
+        let condition = Condition::Comparison {
+            expression,
+            operator: ComparisonOperator::Equal,
+            level: Level::ONE,
+        };
+        let a = super::function(&[(1, condition)], 0);
+        let model = super::model(&[("a", 1, Some(a)), ("x", 2, None)]);
+        convert(&model, &permissive())
+    };
+    // The variable `x` is used only as an argument.
+    let call = write(LevelExpression::call(
+        "m",
+        [name("x").into(), name("a").into()],
+    ));
+    let expected = "`a`: the format has no uninterpreted functions, such as `m` \
+                    [function-not-expressible]";
+    assert_eq!(reasons(call), [expected]);
+    assert!(write(super::at_least("x", 2).into()).is_ok());
 }

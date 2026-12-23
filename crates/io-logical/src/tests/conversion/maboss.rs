@@ -1,8 +1,8 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, model, name};
 use super::{
-    add_descriptions, add_regulation, assert_same_behavior, check_common_errors, deepest_function,
-    permissive, reasons, report,
+    add_descriptions, add_regulation, assert_same_behavior, check_common_errors,
+    check_missing_functions, deepest_function, permissive, reasons, report,
 };
 use crate::maboss::{from_logical, to_logical};
 use crate::{
@@ -318,6 +318,7 @@ fn errors_describe_what_is_not_possible() {
 
     let write = |model: &LogicalModel, options: &ConversionOptions| from_logical(model, options);
     check_common_errors(write);
+    check_missing_functions(write);
     let f = UpdateFunction::boolean(call("f", &[]));
     let mut model = model(&[("a", 1, Some(f)), ("b", 1, None)]);
     add_regulation(&mut model, "a", "b");
