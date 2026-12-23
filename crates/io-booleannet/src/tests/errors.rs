@@ -86,6 +86,7 @@ fn initial_values_are_checked() {
         ("A = B = 1", &["invalid-initial-value 9"]),
         ("A = true", &["invalid-initial-value 5"]),
         ("A = not True", &["invalid-initial-value 5"]),
+        ("A = True)", &["invalid-initial-value 5"]),
         ("A =", &["invalid-initial-value 4"]),
     ]);
 }
