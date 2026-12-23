@@ -28,6 +28,7 @@ fn a_model_that_uses_everything_can_be_read_again() {
 
     let info = model.info_mut();
     info.set_field(" Name ", " Test, \"1\"\n2 ").expect("valid");
+    assert!(info.field(" Name ").is_some());
     info.set_field("Lab", "L").expect("valid");
     info.set_field("=== X.csv", "=== Y.csv").expect("valid");
     info.add_creator("Last, First");
