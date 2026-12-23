@@ -1,7 +1,9 @@
 use super::random::Random;
 use super::{at_least, call, equal, evaluate, function, model, name, states};
+use crate::ComparisonOperator::GreaterOrEqual;
 use crate::{
-    Condition, Level, LogicalModel, Regulation, Severity, UpdateFunction, ValidationIssue,
+    Condition, Level, LevelExpression, LogicalModel, Regulation, Severity, UpdateFunction,
+    ValidationIssue,
 };
 
 /// The messages of all problems of the model.
@@ -139,6 +141,46 @@ fn calls_have_to_agree_with_the_declarations() {
 }
 
 #[test]
+fn arguments_have_a_highest_level() {
+    let compare = |expression| Condition::comparison(expression, GreaterOrEqual, Level::ONE);
+    let call = |first: LevelExpression, second: LevelExpression| {
+        LevelExpression::call("m", [first, second])
+    };
+    let variable = |name: &str| LevelExpression::from(super::name(name));
+    // The function `m` has three levels, and its second argument is Boolean.
+    let valid = call(call(variable("x"), variable("a")), at_least("y", 2).into());
+    let first = call(variable("y"), variable("a"));
+    let second = call(variable("a"), valid.clone());
+    let function = Condition::and([valid, first, second].map(compare));
+    let model = model(&[
+        ("a", 1, Some(UpdateFunction::boolean(function))),
+        ("x", 2, None),
+        ("y", 3, None),
+    ]);
+    assert_eq!(
+        problems(&model),
+        [
+            "the update function of `a` uses the function `m` with a level up to 3 as argument 1, \
+             but the declaration allows only 2",
+            "the update function of `a` uses the function `m` with a level up to 2 as argument 2, \
+             but the declaration allows only 1",
+        ]
+    );
+    assert_eq!(
+        model.validate().unwrap()[0].code(),
+        "argument-level-too-high"
+    );
+}
+
+#[test]
+fn a_function_has_one_result_for_the_same_arguments() {
+    let call = LevelExpression::call("m", [name("x").into(), name("a").into()]);
+    let function = UpdateFunction::from_expression(call, Level::new(2));
+    let model = model(&[("a", 1, None), ("x", 2, Some(function))]);
+    assert_eq!(problems(&model), [""; 0]);
+}
+
+#[test]
 fn uninterpreted_functions_are_not_guessed() {
     let [a, f] = [at_least("a", 1), call("f", &[at_least("b", 1)])];
     assert!(term_codes(&[(1, f.clone())]).is_empty());
@@ -148,14 +190,8 @@ fn uninterpreted_functions_are_not_guessed() {
     );
     // Here, the value of the function does not matter.
     let without_a = Condition::and([f, !a.clone()]);
-    assert_eq!(
-        term_codes(&[(1, a), (1, without_a.clone())]),
-        ["not-decidable"]
-    );
-    let conflict = [
-        (1, equal("x", 0)),
-        (2, Condition::and([without_a, equal("x", 1)])),
-    ];
+    assert_eq!(term_codes(&[(1, a), (1, without_a.clone())]), [""; 0]);
+    let conflict = [(1, equal("x", 0)), (2, without_a)];
     assert_eq!(term_codes(&conflict), ["not-decidable"]);
     let y = Some(function(&conflict, 0));
     let model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None), ("y", 2, y)]);

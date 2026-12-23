@@ -37,6 +37,9 @@
 //!   added, with an unrestricted sign and essentiality (`a -?? b`).
 //! - An input is written only as the source of its regulations. When it has none, its update
 //!   function keeps its level (`$a: a`).
+//! - A regulated variable can be written without an update function. In a multi-valued model, it gets
+//!   a new uninterpreted function `f_x` instead, because its Boolean variables depend on each other.
+//!   See [`LogicalModel::turn_unknown_functions_into_symbols`].
 //! - The order of the variables follows from the order of the regulations, so it can change.
 //!
 //! # Codes
@@ -44,36 +47,37 @@
 //! | code | kind | meaning |
 //! | --- | --- | --- |
 //! | `annotations-dropped` | report | the common model has other annotations than the format |
-//! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
+//! | `boolean-encoding` | report | Boolean variables or functions replace a multi-valued one, as in [`LogicalModel::boolean_encoding`] |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `essentiality-changed` | report | an inessential regulation is written as an unrestricted one |
+//! | `function-added` | report | a new uninterpreted function replaces a missing update function, because the model has more than two levels |
 //! | `function-renamed` | report | the format does not allow the name of an uninterpreted function |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `input-as-identity` | report | the update function of an input without regulations keeps its level |
 //! | `operators-replaced` | report | a function has operators that the common model does not have |
 //! | `regulations-added` | report | an update function uses variables without a regulation |
-//! | `regulations-dropped` | report | the Boolean encoding does not include regulations |
 //! | `regulations-merged` | report | several regulations have the same source and target |
 //! | `renamed` | report | the format does not allow a name |
 //! | `sign-changed` | report | a dual sign is written as an unrestricted one |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
-//! | `missing-update-function` | error | a variable is regulated, but has no update function, and the model has more than two levels |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
-use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, no_span};
+use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
-use crate::conversion::names::{UniqueNames, make_valid};
+use crate::conversion::names::make_valid;
+use crate::unique_names::UniqueNames;
 use crate::{
-    Condition, Conversion, ConversionError, ConversionOptions, Essentiality, FunctionSymbol, Level,
-    LogicalModel, Regulation, Renaming, Sign, UpdateFunction, Variable, VariableName,
+    ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions, Essentiality,
+    FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Renaming, Sign,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_aeon as format;
 use biodivine_lib_io_aeon::AeonModel;
@@ -150,6 +154,13 @@ fn name(name: &str) -> VariableName {
     VariableName::new(name).expect("names in the format are not empty")
 }
 
+/// The condition that a Boolean function has the value 1.
+fn call(function: &str, arguments: Vec<Condition>) -> Condition {
+    let arguments = arguments.into_iter().map(LevelExpression::from_boolean);
+    let call = LevelExpression::call(function, arguments);
+    Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
+}
+
 struct Reader<'a> {
     variables: &'a HashSet<&'a str>,
     expansion: &'a mut Expansion,
@@ -170,10 +181,7 @@ impl Reader<'_> {
                 name, arguments, ..
             } => {
                 self.declare(name, arguments.len());
-                Ok(Condition::Call {
-                    function: name.clone(),
-                    arguments: self.read_all(arguments)?,
-                })
+                Ok(call(name, self.read_all(arguments)?))
             }
             Expression::Prefix { operand, .. } => Ok(!self.read(operand)?),
             Expression::Nary { operator, operands } => self.read_nary(operator, operands),
@@ -200,7 +208,7 @@ impl Reader<'_> {
     /// is always the same.
     fn declare(&mut self, name: &str, arity: usize) {
         if self.declared.insert(name.to_owned()) {
-            let function = FunctionSymbol::new(name, arity);
+            let function = FunctionSymbol::boolean(name, arity);
             self.functions
                 .push(function.expect("names in the format are not empty"));
         }
@@ -215,10 +223,7 @@ impl Reader<'_> {
             }
             name => {
                 self.declare(name, 0);
-                Condition::Call {
-                    function: name.to_owned(),
-                    arguments: Vec::new(),
-                }
+                call(name, Vec::new())
             }
         }
     }
@@ -264,7 +269,8 @@ pub fn from_logical(
     options: &ConversionOptions,
 ) -> Result<Conversion<AeonModel>, ConversionError> {
     let mut log = Log::default();
-    let mut model = boolean::prepare(model, options, is_valid_name, &mut log)?;
+    let unknown = UnknownFunctions::TurnIntoSymbols;
+    let mut model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
     let function_names = rename_functions(&model, options.renaming(), &mut log);
     log.check()?;
     log.dropped_initial_levels(&model);
@@ -359,11 +365,7 @@ fn rename_functions(
     renaming: Renaming,
     log: &mut Log,
 ) -> HashMap<String, String> {
-    let used: HashSet<&str> = model
-        .find_calls()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let used = model.used_functions();
     let functions = model.functions().iter().map(FunctionSymbol::name);
 
     let variables: Vec<&str> = model
