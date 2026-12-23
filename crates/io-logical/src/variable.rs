@@ -29,8 +29,9 @@ pub struct Variable {
 
 impl Variable {
     /// The highest maximum level of a variable. Real models use much lower levels; the limit
-    /// protects against models that would need too much memory.
-    pub const HIGHEST_MAX_LEVEL: Level = Level::new(1000);
+    /// protects against models that would need too much memory, for example after
+    /// [`LogicalModel::boolean_encoding`](crate::LogicalModel::boolean_encoding).
+    pub const HIGHEST_MAX_LEVEL: Level = Level::new(100);
 
     /// Creates a Boolean variable without an update function.
     pub fn new(name: VariableName) -> Self {
