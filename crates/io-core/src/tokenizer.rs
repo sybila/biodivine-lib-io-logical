@@ -20,7 +20,7 @@ pub enum TokenKind {
     Identifier,
     /// A numeric literal, when the dialect allows numbers.
     Number,
-    /// One of the dialect's operator symbols.
+    /// An operator of the dialect, or the `?` or `:` of a conditional.
     Operator,
     /// The opening parenthesis `(`.
     LeftParenthesis,
@@ -113,7 +113,7 @@ impl Token {
 ///   that is a word (`not`) does not match the start of a longer identifier (`notch`).
 /// - Then `(`, `)` and `,`, which are always punctuation.
 /// - Then an identifier, when its first character is allowed by the dialect.
-/// - Then a number, when the dialect allows numbers and the character is an ASCII digit.
+/// - Then a number, when the dialect allows numbers.
 ///
 /// # Errors
 ///
@@ -165,12 +165,12 @@ pub(crate) fn tokenize_prepared(
         }
 
         // Operator symbols, longest first.
-        if let Some(symbol) = dialect.operator_at(&text[i..]) {
+        if let Some(length) = dialect.operator_length_at(&text[i..]) {
             tokens.push(Token {
                 kind: TokenKind::Operator,
-                span: Span::new(i, i + symbol.len()),
+                span: Span::new(i, i + length),
             });
-            i += symbol.len();
+            i += length;
             continue;
         }
 
@@ -193,8 +193,13 @@ pub(crate) fn tokenize_prepared(
             continue;
         }
 
-        // Numbers.
-        if c.is_ascii_digit() {
+        // Numbers. A fraction can start with a dot.
+        let has_fractions = matches!(
+            dialect.numbers(),
+            NumberSpec::Real | NumberSpec::RealOrHexadecimal
+        );
+        let is_fraction = has_fractions && c == '.' && count_digits(&text[i + 1..], 10) > 0;
+        if c.is_ascii_digit() || is_fraction {
             if dialect.numbers() == NumberSpec::None {
                 errors.push(Diagnostic::at(
                     input,
@@ -229,37 +234,60 @@ pub(crate) fn tokenize_prepared(
     ParseError::new(errors).map_or_else(|| Ok(tokens), Err)
 }
 
-/// Scans a numeric literal starting at `start` (an ASCII digit) and returns the offset just
-/// past it. Digits, an optional fraction and an optional exponent are consumed, but only when
-/// they are complete: `1.` stops before the dot unless a digit follows, and `1e` stops before
-/// the `e` unless a digit (after an optional sign) follows.
+/// Scans a numeric literal starting at `start` (an ASCII digit, or a dot before one) and returns
+/// the offset just past it. An exponent is a part of the number only when it is complete: `1e` stops
+/// before the `e` unless a digit (after an optional sign) follows.
 fn scan_number(text: &str, start: usize, spec: NumberSpec) -> usize {
-    let bytes = text.as_bytes();
-    let mut i = start;
-    while i < bytes.len() && bytes[i].is_ascii_digit() {
-        i += 1;
-    }
-    if spec == NumberSpec::Real {
-        if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
-            i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1;
-            }
+    let number = &text[start..];
+    let length = match spec {
+        NumberSpec::None | NumberSpec::Integer => count_digits(number, 10),
+        NumberSpec::Real => real_length(number),
+        NumberSpec::RealOrHexadecimal => {
+            hexadecimal_length(number).unwrap_or_else(|| real_length(number))
         }
-        if bytes.get(i).is_some_and(|&b| b == b'e' || b == b'E') {
-            let mut j = i + 1;
-            if bytes.get(j) == Some(&b'+') || bytes.get(j) == Some(&b'-') {
-                j += 1;
-            }
-            if bytes.get(j).is_some_and(u8::is_ascii_digit) {
-                i = j;
-                while i < bytes.len() && bytes[i].is_ascii_digit() {
-                    i += 1;
-                }
-            }
-        }
+    };
+    start + length
+}
+
+/// The length of the decimal number at the start of `text`.
+fn real_length(text: &str) -> usize {
+    let mantissa = mantissa_length(text, 10);
+    mantissa + exponent_length(&text[mantissa..], ['e', 'E'])
+}
+
+/// The length of the hexadecimal fraction at the start of `text`, if there is one.
+fn hexadecimal_length(text: &str) -> Option<usize> {
+    let digits = text.strip_prefix("0x")?;
+    let mantissa = mantissa_length(digits, 16);
+    let exponent = exponent_length(&digits[mantissa..], ['p', 'P']);
+    let is_complete = exponent > 0 && digits[..mantissa].contains(|c| c != '.');
+    is_complete.then_some("0x".len() + mantissa + exponent)
+}
+
+/// The length of the digits at the start of `text`, which can have a dot at any place.
+fn mantissa_length(text: &str, radix: u32) -> usize {
+    let whole = count_digits(text, radix);
+    match text[whole..].strip_prefix('.') {
+        Some(fraction) => whole + 1 + count_digits(fraction, radix),
+        None => whole,
     }
-    i
+}
+
+/// The length of the exponent at the start of `text`, or 0 when it is missing or not complete.
+fn exponent_length(text: &str, markers: [char; 2]) -> usize {
+    let Some(exponent) = text.strip_prefix(markers) else {
+        return 0;
+    };
+    let unsigned = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    match count_digits(unsigned, 10) {
+        0 => 0,
+        digits => text.len() - unsigned.len() + digits,
+    }
+}
+
+/// The number of digits at the start of `text`.
+fn count_digits(text: &str, radix: u32) -> usize {
+    text.chars().take_while(|c| c.is_digit(radix)).count()
 }
 
 #[cfg(test)]
@@ -362,12 +390,34 @@ mod tests {
     }
 
     #[test]
-    fn a_number_with_a_bare_dot_stops_before_the_dot() {
+    fn the_digits_on_one_side_of_the_dot_can_be_missing() {
+        let texts = |numbers: NumberSpec, text: &str| -> Vec<String> {
+            let dialect = Dialect::builder().with_numbers(numbers).build();
+            let tokens = tokenize(&dialect.expect("valid"), text).expect("valid");
+            let texts = tokens.iter().map(|t| t.text(text).unwrap().to_owned());
+            texts.collect()
+        };
+        let text = "1. .5 1.e5 .5E-2 1..5 1e";
+        let expected = ["1.", ".5", "1.e5", ".5E-2", "1.", ".5", "1", "e"];
+        assert_eq!(texts(NumberSpec::Real, text), expected);
+        assert_eq!(texts(NumberSpec::RealOrHexadecimal, text), expected);
+
+        // A hexadecimal number needs digits and an exponent.
+        let text = "0x1p3 0x1.8p-2 0x.Ap+1 0x1.p1 0x1 0xp1 0x1p";
+        let expected = [
+            "0x1p3", "0x1.8p-2", "0x.Ap+1", "0x1.p1", "0", "x1", "0", "xp1", "0", "x1p",
+        ];
+        assert_eq!(texts(NumberSpec::RealOrHexadecimal, text), expected);
+        assert_eq!(texts(NumberSpec::Real, "0x1p3"), ["0", "x1p3"]);
+        assert!(tokenize(&dialect(), ".5").is_err());
+    }
+
+    #[test]
+    fn a_dot_without_digits_is_not_a_number() {
         let reals = Dialect::builder()
             .with_numbers(NumberSpec::Real)
             .build()
             .expect("valid");
-        // `1.2` is one number; the trailing dot starts no token.
         let error = tokenize(&reals, "1.2.").unwrap_err();
         assert_eq!(error.diagnostics().len(), 1);
         assert_eq!(error.diagnostics()[0].position().to_string(), "1:4");

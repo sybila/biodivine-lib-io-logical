@@ -46,6 +46,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "biodivine-lib-io-maboss"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-core",
+ "thiserror",
+]
+
+[[package]]
 name = "cancel-this"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

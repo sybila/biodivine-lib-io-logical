@@ -75,12 +75,14 @@ impl Display for OperatorKind {
 /// let implies = Operator::binary("=>", 1, Associativity::Right);
 /// assert_eq!(implies.kind(), OperatorKind::Binary);
 ///
-/// let not = Operator::prefix("!", 3);
+/// let not = Operator::prefix("!", 3).with_alias("not");
 /// assert_eq!(not.kind(), OperatorKind::Prefix);
+/// assert_eq!(not.aliases(), ["not"]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Operator {
     symbol: String,
+    aliases: Vec<String>,
     precedence: u8,
     kind: OperatorKind,
     associativity: Associativity,
@@ -93,6 +95,7 @@ impl Operator {
     pub fn nary(symbol: impl Into<String>, precedence: u8) -> Self {
         Self {
             symbol: symbol.into(),
+            aliases: Vec::new(),
             precedence,
             kind: OperatorKind::Nary,
             associativity: Associativity::Left,
@@ -104,6 +107,7 @@ impl Operator {
     pub fn binary(symbol: impl Into<String>, precedence: u8, associativity: Associativity) -> Self {
         Self {
             symbol: symbol.into(),
+            aliases: Vec::new(),
             precedence,
             kind: OperatorKind::Binary,
             associativity,
@@ -116,15 +120,57 @@ impl Operator {
     pub fn prefix(symbol: impl Into<String>, precedence: u8) -> Self {
         Self {
             symbol: symbol.into(),
+            aliases: Vec::new(),
             precedence,
             kind: OperatorKind::Prefix,
             associativity: Associativity::Right,
         }
     }
 
-    /// The text of the operator, exactly as it is written.
+    /// Adds another way to write the operator, where upper and lower case letters are the same.
+    ///
+    /// The parser accepts the alias, but the expression always contains [`Operator::symbol`], and
+    /// so the printer writes the symbol.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Dialect, Operator, parse_expression};
+    ///
+    /// let dialect = Dialect::builder()
+    ///     .with_operator(Operator::nary("&", 1).with_alias("&&").with_alias("and"))
+    ///     .build()
+    ///     .expect("valid");
+    /// let parsed = parse_expression(&dialect, "a && b AND c").expect("valid");
+    /// assert_eq!(dialect.print_expression(parsed.value()), "a & b & c");
+    /// ```
+    pub fn with_alias(mut self, alias: impl Into<String>) -> Self {
+        self.aliases.push(alias.into());
+        self
+    }
+
+    /// The text of the operator, as it appears in expressions and as the printer writes it.
     pub fn symbol(&self) -> &str {
         &self.symbol
+    }
+
+    /// The other ways to write the operator, in the order they were added.
+    pub fn aliases(&self) -> &[String] {
+        &self.aliases
+    }
+
+    /// Whether `text` is the symbol or an alias of the operator.
+    fn is_written(&self, text: &str) -> bool {
+        self.symbol == text
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(text))
+    }
+
+    /// The symbol and all aliases.
+    fn spellings(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.symbol)
+            .chain(&self.aliases)
+            .map(String::as_str)
     }
 
     /// How tightly the operator binds; a larger number binds tighter.
@@ -364,10 +410,14 @@ pub enum NumberSpec {
     /// Unsigned integers: one or more ASCII digits, possibly with leading zeros.
     #[default]
     Integer,
-    /// Integers, decimal fractions (`1.5`) and exponent forms (`1e-3`, `2.5E10`). The exponent
-    /// sign is only part of the number when digits follow it; in `1e5` the whole text is one
-    /// number, while `1e` is the number `1` followed by the identifier `e`.
+    /// Integers, decimal fractions (`1.5`, `1.`, `.5`) and exponent forms (`1e-3`, `2.5E10`). The
+    /// exponent sign is only part of the number when digits follow it; in `1e5` the whole text is
+    /// one number, while `1e` is the number `1` followed by the identifier `e`.
     Real,
+    /// Everything that [`NumberSpec::Real`] allows, and hexadecimal fractions as in the language C.
+    /// These always have a binary exponent: `0x1.8p3` is the hexadecimal fraction `1.8`, which is
+    /// 1.5, times 2 to the power of 3.
+    RealOrHexadecimal,
 }
 
 /// A function that may be called in expressions of a [`Dialect`], with a fixed number of
@@ -525,8 +575,7 @@ impl Default for CallSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Dialect {
     operators: Vec<Operator>,
-    /// Indices into `operators`, longest symbol first, for matching at a token start.
-    match_order: Vec<usize>,
+    has_conditional: bool,
     identifier: IdentifierSpec,
     numbers: NumberSpec,
     calls: CallSpec,
@@ -544,18 +593,23 @@ impl Dialect {
         &self.operators
     }
 
-    /// The prefix operator written exactly `symbol`, if the dialect defines one.
+    /// The prefix operator with the given symbol or alias, if the dialect defines one.
     pub fn prefix_operator(&self, symbol: &str) -> Option<&Operator> {
         self.operators
             .iter()
-            .find(|op| op.symbol == symbol && op.kind == OperatorKind::Prefix)
+            .find(|op| op.kind == OperatorKind::Prefix && op.is_written(symbol))
     }
 
-    /// The binary or n-ary operator written exactly `symbol`, if the dialect defines one.
+    /// The binary or n-ary operator with the given symbol or alias, if the dialect defines one.
     pub fn infix_operator(&self, symbol: &str) -> Option<&Operator> {
         self.operators
             .iter()
-            .find(|op| op.symbol == symbol && op.kind != OperatorKind::Prefix)
+            .find(|op| op.kind != OperatorKind::Prefix && op.is_written(symbol))
+    }
+
+    /// Whether the dialect has the conditional operator `condition ? on_true : on_false`.
+    pub fn has_conditional(&self) -> bool {
+        self.has_conditional
     }
 
     /// How identifiers are written.
@@ -573,17 +627,25 @@ impl Dialect {
         &self.calls
     }
 
-    /// The symbol of the operator that `text` starts with: the longest one that matches. A symbol
+    /// The length of the operator that `text` starts with: the longest one that matches. An operator
     /// that has the form of an identifier (`not`) does not match the start of a longer identifier
     /// (`notch`).
-    pub(crate) fn operator_at(&self, text: &str) -> Option<&str> {
-        let mut symbols = self.match_order.iter().map(|&i| self.operators[i].symbol());
-        symbols.find(|symbol| {
-            text.strip_prefix(symbol).is_some_and(|rest| {
-                !rest.starts_with(|c| self.identifier.follow.contains(c))
-                    || !self.identifier.matches(symbol)
+    pub(crate) fn operator_length_at(&self, text: &str) -> Option<usize> {
+        if self.has_conditional && text.starts_with(['?', ':']) {
+            return Some(1);
+        }
+        let matches = |operator: &Operator, length: usize| {
+            text.get(..length).is_some_and(|symbol| {
+                operator.is_written(symbol)
+                    && (!text[length..].starts_with(|c| self.identifier.follow.contains(c))
+                        || !self.identifier.matches(symbol))
             })
-        })
+        };
+        let lengths = self.operators.iter().flat_map(|operator| {
+            let lengths = operator.spellings().map(str::len);
+            lengths.filter(|length| matches(operator, *length))
+        });
+        lengths.max()
     }
 
     /// Prints `expression` in this dialect, with the parentheses that make the output parse back
@@ -640,20 +702,44 @@ impl Dialect {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DialectBuilder {
     operators: Vec<Operator>,
+    has_conditional: bool,
     identifier: IdentifierSpec,
     numbers: NumberSpec,
     calls: CallSpec,
 }
 
 impl DialectBuilder {
-    /// The operators of the dialect. Two operators of the same kind may not share a symbol; a
+    /// Adds an operator to the dialect. Two operators of the same kind may not share a symbol; a
     /// symbol may not be empty, contain whitespace, or contain `(`, `)` or `,` (which are
     /// punctuation of the expression syntax itself). A binary and a prefix operator may share one
-    /// (the minus of `a - b` and of `-a`), each with its own precedence.
+    /// (the minus of `a - b` and of `-a`), each with its own precedence. The same rules apply to
+    /// aliases.
     ///
     /// Binary and n-ary operators with the same precedence must have the same associativity.
     pub fn with_operator(mut self, operator: Operator) -> Self {
         self.operators.push(operator);
+        self
+    }
+
+    /// Adds the conditional operator `condition ? on_true : on_false`, which gives an
+    /// [`Expression::Conditional`](crate::Expression::Conditional).
+    ///
+    /// It binds looser than all other operators, and `a ? b : c ? d : e` groups as
+    /// `a ? b : (c ? d : e)`. The symbols of other operators cannot start with `?` or `:`.
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::{Dialect, Operator, parse_expression};
+    ///
+    /// let dialect = Dialect::builder()
+    ///     .with_operator(Operator::nary("&", 1))
+    ///     .with_conditional()
+    ///     .build()
+    ///     .expect("valid");
+    /// let parsed = parse_expression(&dialect, "a & b ? (c) : (d ? e : f)").expect("valid");
+    /// assert_eq!(dialect.print_expression(parsed.value()), "a & b ? c : d ? e : f");
+    /// ```
+    pub fn with_conditional(mut self) -> Self {
+        self.has_conditional = true;
         self
     }
 
@@ -681,31 +767,40 @@ impl DialectBuilder {
     ///
     /// Returns a [`DialectError`] when two operators of the same kind share a symbol, when an
     /// operator symbol is empty, when an operator symbol or an identifier can contain whitespace
-    /// or the punctuation `(`, `)` or `,`, or when two declared functions share a name or a name is not a valid identifier.
+    /// or the punctuation `(`, `)` or `,`, when an operator symbol starts with `?` or `:` and the
+    /// dialect has the conditional operator, or when two declared functions share a name or a name
+    /// is not a valid identifier.
     pub fn build(self) -> Result<Dialect, DialectError> {
-        let mut seen_symbols: Vec<(&str, bool)> = Vec::with_capacity(self.operators.len());
-        for operator in &self.operators {
-            let symbol = operator.symbol();
-            if symbol.is_empty() {
-                return Err(DialectError::EmptyOperatorSymbol);
-            }
-            if symbol.chars().any(char::is_whitespace) || symbol.contains(['(', ')', ',']) {
-                return Err(DialectError::InvalidOperatorSymbol {
-                    symbol: symbol.to_owned(),
-                });
+        let is_prefix = |operator: &Operator| operator.kind() == OperatorKind::Prefix;
+        for (index, operator) in self.operators.iter().enumerate() {
+            for symbol in operator.spellings() {
+                if symbol.is_empty() {
+                    return Err(DialectError::EmptyOperatorSymbol);
+                }
+                if symbol.contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ','))
+                    || (self.has_conditional && symbol.starts_with(['?', ':']))
+                {
+                    return Err(DialectError::InvalidOperatorSymbol {
+                        symbol: symbol.to_owned(),
+                    });
+                }
             }
             // A symbol can be a prefix operator and also an infix one (the minus of `-a` and of
             // `a - b`), but not twice in the same place.
-            let is_prefix = operator.kind() == OperatorKind::Prefix;
-            if seen_symbols.contains(&(symbol, is_prefix)) {
-                return Err(DialectError::DuplicateOperatorSymbol {
-                    symbol: symbol.to_owned(),
-                });
+            for other in &self.operators[..index] {
+                let mut shared = operator.spellings().filter(|s| other.is_written(s));
+                let mut shared_with_other = other.spellings().filter(|s| operator.is_written(s));
+                if is_prefix(operator) == is_prefix(other)
+                    && let Some(symbol) = shared.next().or_else(|| shared_with_other.next())
+                {
+                    return Err(DialectError::DuplicateOperatorSymbol {
+                        symbol: symbol.to_owned(),
+                    });
+                }
             }
-            seen_symbols.push((symbol, is_prefix));
             let conflict = self.operators.iter().any(|other| {
-                !is_prefix
-                    && other.kind() != OperatorKind::Prefix
+                !is_prefix(operator)
+                    && !is_prefix(other)
                     && other.precedence() == operator.precedence()
                     && other.associativity() != operator.associativity()
             });
@@ -721,9 +816,10 @@ impl DialectBuilder {
         }
         let mut seen_names: Vec<&str> = Vec::with_capacity(self.calls.functions.len());
         for function in &self.calls.functions {
-            let is_operator = seen_symbols
+            let is_operator = self
+                .operators
                 .iter()
-                .any(|(symbol, _)| *symbol == function.name());
+                .any(|operator| operator.is_written(function.name()));
             if is_operator || !self.identifier.matches(function.name()) {
                 return Err(DialectError::InvalidFunctionName {
                     name: function.name().to_owned(),
@@ -737,19 +833,9 @@ impl DialectBuilder {
             seen_names.push(function.name());
         }
 
-        // Longest symbols first, so that `>=` is matched before `>`; the declaration order is
-        // kept among symbols of equal length, which makes the order deterministic.
-        let mut match_order: Vec<usize> = (0..self.operators.len()).collect();
-        match_order.sort_by(|&a, &b| {
-            self.operators[b]
-                .symbol()
-                .len()
-                .cmp(&self.operators[a].symbol().len())
-        });
-
         Ok(Dialect {
             operators: self.operators,
-            match_order,
+            has_conditional: self.has_conditional,
             identifier: self.identifier,
             numbers: self.numbers,
             calls: self.calls,
@@ -761,6 +847,7 @@ impl Default for DialectBuilder {
     fn default() -> Self {
         Self {
             operators: Vec::new(),
+            has_conditional: false,
             identifier: IdentifierSpec::default(),
             numbers: NumberSpec::Integer,
             calls: CallSpec::none(),
@@ -786,9 +873,10 @@ pub enum DialectError {
     #[error("an operator has an empty symbol")]
     EmptyOperatorSymbol,
     /// An operator symbol contains whitespace or one of `(`, `)` or `,`, which are not
-    /// available to operators.
+    /// available to operators, or it starts with a symbol of the conditional operator.
     #[error(
-        "the operator symbol `{symbol}` contains whitespace or the punctuation `(`, `)` or `,`"
+        "the operator symbol `{symbol}` contains whitespace or the punctuation `(`, `)` or `,`, \
+         or it starts with `?` or `:` in a dialect with the conditional operator"
     )]
     InvalidOperatorSymbol {
         /// The offending symbol.
@@ -904,15 +992,51 @@ mod tests {
     }
 
     #[test]
-    fn match_order_is_longest_symbol_first() {
+    fn the_longest_operator_matches() {
         let dialect = Dialect::builder()
             .with_operator(Operator::binary(">", 1, Associativity::Left))
-            .with_operator(Operator::binary(">=", 2, Associativity::Left))
+            .with_operator(Operator::binary(">=", 2, Associativity::Left).with_alias("geq"))
             .build()
             .expect("valid");
-        // The first operator in match order must be the longer symbol.
-        let first = &dialect.operators[dialect.match_order[0]];
-        assert_eq!(first.symbol(), ">=");
+        let lengths = ["> 1", ">= 1", "GeQ 1", "geq1", "=>", ">β"];
+        let lengths = lengths.map(|text| dialect.operator_length_at(text));
+        let expected = [Some(1), Some(2), Some(3), None, None, Some(1)];
+        assert_eq!(lengths, expected);
+    }
+
+    #[test]
+    fn aliases_and_the_conditional_cannot_clash_with_other_operators() {
+        let build = |other: Operator| {
+            Dialect::builder()
+                .with_operator(Operator::nary("&", 1).with_alias("and"))
+                .with_operator(other)
+                .with_conditional()
+                .build()
+        };
+        assert!(build(Operator::prefix("!", 2).with_alias("and")).is_ok());
+        for other in [
+            Operator::nary("AND", 2),
+            Operator::nary("|", 2).with_alias("&"),
+            Operator::nary("|", 2).with_alias("And"),
+        ] {
+            let error = build(other).unwrap_err();
+            assert!(matches!(
+                error,
+                DialectError::DuplicateOperatorSymbol { .. }
+            ));
+        }
+        for symbol in [":", "?", ":=", "a b"] {
+            let error = build(Operator::nary("|", 2).with_alias(symbol)).unwrap_err();
+            assert!(matches!(error, DialectError::InvalidOperatorSymbol { .. }));
+        }
+        assert_eq!(
+            build(Operator::nary("|", 2).with_alias("")),
+            Err(DialectError::EmptyOperatorSymbol)
+        );
+        let function = CallSpec::named([FunctionSpec::new("And", 1)]);
+        let builder = Dialect::builder().with_operator(Operator::nary("&", 1).with_alias("and"));
+        let error = builder.with_calls(function).build().unwrap_err();
+        assert!(matches!(error, DialectError::InvalidFunctionName { .. }));
     }
 
     #[test]

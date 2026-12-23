@@ -94,6 +94,11 @@ pub fn parse_expression_at(
 enum Frame<'a> {
     /// An operator that waits for its last operand.
     Operator { operator: &'a Operator, span: Span },
+    /// A `?` that waits for its `:`. The condition before it is a complete value.
+    OnTrue { question: Span },
+    /// A `:` that waits for the expression after it. The two expressions before it are complete
+    /// values.
+    OnFalse { question: Span },
     /// An open `(` that is not a call.
     Group { open: Span },
     /// An open call `name(`, with the arguments before the last comma.
@@ -204,7 +209,7 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
     fn read_operand(&mut self) -> Result<(), ParseError> {
         loop {
             let Some(token) = self.tokens.next() else {
-                return Err(self.unexpected_end());
+                return Err(self.unexpected_end("an expression"));
             };
             let (text, span) = (self.text(token), token.span());
             match token.kind() {
@@ -246,21 +251,36 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
     fn read_after_operand(&mut self) -> Result<bool, ParseError> {
         loop {
             let Some(token) = self.tokens.next() else {
-                self.apply_operators(|_| true)?;
+                self.complete_expression()?;
                 return match self.frames.is_empty() {
                     true => Ok(false),
-                    false => Err(self.unexpected_end()),
+                    false => Err(self.unexpected_end("`:`")),
                 };
             };
             let (text, span) = (self.text(token), token.span());
             match token.kind() {
+                TokenKind::Operator if self.dialect.has_conditional() && text == "?" => {
+                    self.apply_operators(|_| true)?;
+                    self.frames.push(Frame::OnTrue { question: span });
+                    return Ok(true);
+                }
+                TokenKind::Operator if self.dialect.has_conditional() && text == ":" => {
+                    self.complete_expression()?;
+                    let Some(&Frame::OnTrue { question }) = self.frames.last() else {
+                        let message = "`:` is valid only after `?` and an expression";
+                        return Err(self.error("unexpected-token", span, message));
+                    };
+                    self.frames.pop();
+                    self.frames.push(Frame::OnFalse { question });
+                    return Ok(true);
+                }
                 TokenKind::Operator if self.dialect.infix_operator(text).is_some() => {
                     let operator = self.dialect.infix_operator(text);
                     self.push_infix(operator.expect("the guard checked it"), span)?;
                     return Ok(true);
                 }
                 TokenKind::RightParenthesis => {
-                    self.apply_operators(|_| true)?;
+                    self.complete_expression()?;
                     match self.frames.pop() {
                         Some(Frame::Call {
                             name,
@@ -270,6 +290,7 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
                             arguments.push(self.pop_value());
                             self.push_call(name, arguments, open, span)?;
                         }
+                        Some(Frame::OnTrue { .. }) => return Err(self.unexpected(token, "`:`")),
                         Some(_) => {}
                         None => {
                             return Err(self.error(
@@ -281,7 +302,7 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
                     }
                 }
                 TokenKind::Comma => {
-                    self.apply_operators(|_| true)?;
+                    self.complete_expression()?;
                     let argument = self.pop_value();
                     let Some(Frame::Call { arguments, .. }) = self.frames.last_mut() else {
                         return Err(self.error(
@@ -346,6 +367,26 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
             return Err(self.error("non-associative-operator", span, message));
         }
         self.frames.push(Frame::Operator { operator, span });
+        Ok(())
+    }
+
+    /// Applies the operators and the conditionals that end here, before a token that cannot belong
+    /// to their last operand.
+    fn complete_expression(&mut self) -> Result<(), ParseError> {
+        self.apply_operators(|_| true)?;
+        while let Some(&Frame::OnFalse { question }) = self.frames.last() {
+            self.frames.pop();
+            let on_false = self.pop_value();
+            let on_true = self.pop_value();
+            let condition = self.pop_value();
+            let depth = condition.depth.max(on_true.depth).max(on_false.depth) + 1;
+            let tree = Tree::Other(Expression::conditional(
+                condition.into_expression(),
+                on_true.into_expression(),
+                on_false.into_expression(),
+            ));
+            self.push_checked(Value { tree, depth }, question)?;
+        }
         Ok(())
     }
 
@@ -446,22 +487,22 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
         self.error("unexpected-token", token.span(), message)
     }
 
-    /// The error at the end of the input: every `(` that is still open, or a missing operand when
+    /// The error at the end of the input: every `(` that is still open, or the missing part when
     /// there is none.
-    fn unexpected_end(&self) -> ParseError {
+    fn unexpected_end(&self, expected: &str) -> ParseError {
         let unclosed = self.frames.iter().rev().filter_map(|frame| match frame {
             Frame::Group { open } | Frame::Call { open, .. } => Some(self.diagnostic(
                 "expected-closing-parenthesis",
                 *open,
                 "this `(` is never closed",
             )),
-            Frame::Operator { .. } => None,
+            Frame::Operator { .. } | Frame::OnTrue { .. } | Frame::OnFalse { .. } => None,
         });
         ParseError::new(unclosed.collect()).unwrap_or_else(|| {
             self.error(
                 "unexpected-end-of-input",
                 Span::new(self.end, self.end),
-                "expected an expression, found its end",
+                format!("expected {expected}, found the end of the expression"),
             )
         })
     }
@@ -566,6 +607,65 @@ mod tests {
         assert_eq!(error.first().position().to_string(), "1:7");
         // With parentheses it is fine.
         assert!(parse_expression(&dialect, "(a < b) < c").is_ok());
+    }
+
+    fn conditional() -> Dialect {
+        Dialect::builder()
+            .with_operator(Operator::nary("&", 1))
+            .with_operator(Operator::prefix("!", 2).with_alias("not"))
+            .with_conditional()
+            .with_calls(crate::CallSpec::any())
+            .build()
+            .expect("valid")
+    }
+
+    #[test]
+    fn conditionals_group_to_the_right() {
+        for (text, expected) in [
+            ("a?b:c", "a ? b : c"),
+            ("(a ? b : c) ? d : e", "(a ? b : c) ? d : e"),
+            ("a ? (b ? c : d) : (e ? f : g)", "a ? b ? c : d : e ? f : g"),
+            ("a & !b ? c & d : NOT e & f", "a & !b ? c & d : !e & f"),
+            ("!(a ? b : c) & d", "!(a ? b : c) & d"),
+            ("f(a ? b : c, (d ? e : f))", "f(a ? b : c, d ? e : f)"),
+        ] {
+            let parsed = parse_expression(&conditional(), text).expect("valid");
+            assert_eq!(conditional().print_expression(parsed.value()), expected);
+            let again = parse_expression(&conditional(), expected).expect("valid");
+            assert_eq!(again, parsed);
+        }
+    }
+
+    #[test]
+    fn incomplete_conditionals_are_reported() {
+        for (text, code, position) in [
+            ("a ?", "unexpected-end-of-input", "1:4"),
+            ("a ? b", "unexpected-end-of-input", "1:6"),
+            ("a ? b :", "unexpected-end-of-input", "1:8"),
+            ("a : b", "unexpected-token", "1:3"),
+            ("a ? b : c : d", "unexpected-token", "1:11"),
+            ("(a ? b) : c", "unexpected-token", "1:7"),
+            ("f(a ? b, c)", "unexpected-token", "1:8"),
+            ("a ? : b", "unexpected-token", "1:5"),
+            ("? a : b", "unexpected-token", "1:1"),
+            ("(a ? b", "expected-closing-parenthesis", "1:1"),
+        ] {
+            let error = parse_expression(&conditional(), text).unwrap_err();
+            assert_eq!(error.first().code(), code, "{text}");
+            assert_eq!(error.first().position().to_string(), position, "{text}");
+        }
+        // Without the conditional in the dialect, its symbols are not known.
+        let error = parse_expression(&simple(), "a ? b : c").unwrap_err();
+        assert_eq!(error.first().code(), "unexpected-character");
+    }
+
+    #[test]
+    fn nested_conditionals_have_the_same_depth_limit_as_operators() {
+        let nested = |count: usize| "a ? b : ".repeat(count) + "c";
+        let parse = |count| parse_expression(&conditional(), &nested(count));
+        assert!(parse(Expression::MAX_DEPTH).is_ok());
+        let error = parse(Expression::MAX_DEPTH + 1).unwrap_err();
+        assert_eq!(error.first().code(), "expression-too-deep");
     }
 
     #[test]

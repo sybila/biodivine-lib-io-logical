@@ -39,9 +39,9 @@
 //!   parse again to the same tree.
 //! - [`tokenize`] splits text into [`Token`]s and reports every character that starts no token.
 //!
-//! A format whose grammar has a conditional operator — `c ? a : b`, as MaBoSS does — parses it
-//! with its own parser and builds the [`Expression::Conditional`] node by hand. A [`Dialect`]
-//! cannot describe such an operator, so [`parse_expression`] never produces one.
+//! The conditional operator `c ? a : b` is the only one with three operands. A dialect has it after
+//! [`DialectBuilder::with_conditional`]. When a format has several ways to write one operator, such
+//! as `&` and `AND`, the others are aliases of the first one, see [`Operator::with_alias`].
 //!
 //! ```
 //! use biodivine_lib_io_core::{Associativity, Dialect, Operator, parse_expression};

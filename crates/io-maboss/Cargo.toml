@@ -1,0 +1,21 @@
+[package]
+name = "biodivine-lib-io-maboss"
+description = "Reading and writing the .bnd and .cfg files of MaBoSS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["maboss", "boolean-network", "systems-biology"]
+categories = ["science", "parser-implementations"]
+exclude = ["tests/data"]
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
+thiserror = "2"
