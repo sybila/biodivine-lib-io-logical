@@ -51,8 +51,9 @@ review.
 | `crates/io-tabular-qual` | the TabularQual format (CSV and XLSX) |
 | `crates/io-ginsim` | GINsim archives |
 | `crates/io-logical` | the common model of all formats, and the conversions to and from it |
+| `corpus-tests` | a program that checks the conversions with published models; not published |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |
 
 The repository is filled one crate at a time; section 1 of `docs/design.md` lists all planned crates.
-A new crate goes to `crates/`, and is added to this table and to the one in `README.md`.
+A new library crate goes to `crates/`, and is added to this table and to the one in `README.md`.

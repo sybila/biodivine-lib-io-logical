@@ -32,7 +32,8 @@ SBML-qual and BMA have their own libraries,
 ## Building
 
 The workspace builds with Rust 1.95 or newer (edition 2024). `make verify` runs all checks, and
-`make help` lists the other commands.
+`make help` lists the other commands. `make corpus` checks the conversions with a
+[collection of published models](corpus-tests), which is not a part of this repository.
 
 ## Documentation
 
