@@ -56,4 +56,4 @@ review.
 | `scripts/verify.sh` | the verification gates |
 
 The repository is filled one crate at a time; section 1 of `docs/design.md` lists all planned crates.
-A new crate goes to `crates/`, and is added to this table and to the one in `README.md`.
+A new library crate goes to `crates/`, and is added to this table and to the one in `README.md`.

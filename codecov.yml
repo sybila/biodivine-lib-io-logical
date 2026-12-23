@@ -1,0 +1,3 @@
+# The program `corpus-tests` needs models that are not in this repository, so the tests do not run it.
+ignore:
+  - "corpus-tests"
