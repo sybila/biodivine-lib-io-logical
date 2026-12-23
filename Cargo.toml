@@ -2,8 +2,9 @@
 # foundation crate, and the crate `biodivine-lib-io-logical`, which converts between the formats.
 # See `docs/design.md` for the layout and the reasons behind it.
 [workspace]
-members = ["crates/*", "corpus-tests"]
-# Commands without `--workspace` use only the published crates.
+members = ["crates/*", "corpus-tests", "biodivine-lib-io-logical-py-sys"]
+# Commands without `-p` or `--workspace` use only the published crates. The Python wrapper needs a
+# Python interpreter, and `make verify-py-sys` checks it.
 default-members = ["crates/*"]
 resolver = "3"
 
@@ -39,3 +40,13 @@ checked_conversions = "warn"
 # and the insertion history; the libraries promise deterministic output, so iterating one is an
 # error. Hash containers stay allowed as pure lookup maps, which are never iterated.
 iter_over_hash_type = "warn"
+
+# The Python wrapper uses the model classes of `biodivine-lib-io-bma-py-sys` and
+# `biodivine-lib-sbml-py-sys`, which are only available from Git and take the libraries from the same
+# repositories. Cargo treats these copies and the releases on crates.io as different libraries with
+# different types, so all crates here use the copies from Git. This has no effect on the published
+# crates. The tags must be the same in `biodivine-lib-io-logical-py-sys/Cargo.toml`.
+[patch.crates-io]
+biodivine-lib-io-bma = { git = "https://github.com/sybila/biodivine-lib-io-bma", tag = "v0.2.0" }
+biodivine-lib-sbml = { git = "https://github.com/sybila/biodivine-lib-sbml", tag = "v0.3.1" }
+biodivine-lib-xml-dom = { git = "https://github.com/sybila/biodivine-lib-xml-dom", tag = "v0.2.0" }
