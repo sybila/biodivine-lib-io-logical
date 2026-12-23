@@ -1,6 +1,7 @@
 use crate::conversion::names::UniqueNames;
 use crate::{
-    ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable, VariableName,
+    ComparisonOperator, Condition, Level, LogicalModel, Regulation, UpdateFunction, Variable,
+    VariableName,
 };
 use std::collections::HashMap;
 
@@ -11,7 +12,8 @@ impl LogicalModel {
     /// Creates a Boolean model that behaves similarly to this one.
     ///
     /// Each variable `x` with a maximum level `m` above 1 is replaced by the Boolean variables
-    /// `x_b1`, ..., `x_bm`. The level of `x` is the highest `k` for which `x_bk` is active:
+    /// `x_b1`, ..., `x_bm`. The level of `x` is the highest `k` for which `x_b1`, ..., `x_bk` are
+    /// active:
     ///
     /// | `x_b1` | `x_b2` | `x_b3` | level of `x` |
     /// | --- | --- | --- | --- |
@@ -23,16 +25,22 @@ impl LogicalModel {
     /// This is the encoding of Van Ham, as described by Didier, Remy and Chaouiya in [Mapping
     /// multivalued onto Boolean dynamics](https://hal.science/hal-00656334) (2011).
     ///
-    /// The states in which a lower variable is not active, but a higher one is, do not represent a
-    /// level. They are never reached from the other states. The original encoding does not define
-    /// what happens in them. Here, the highest active variable decides the level, and the lower ones
-    /// can be activated one after another. With asynchronous updates, a state that represents a level
-    /// can therefore always be reached. With synchronous updates, there can be additional cycles of
-    /// states that do not represent a level.
+    /// The variable `x_bk` is updated to `x_b1 & ... & x_b(k-1) & (f | (x_bk & x_b(k+1)))`, where `f`
+    /// is the condition under which the update function of `x` selects at least the level `k`. The
+    /// update functions of all variables are changed to use the new variables.
     ///
-    /// The variable `x_bk` is updated to `(f & x_b(k-1)) | x_b(k+1)`, where `f` is the condition
-    /// under which the update function of `x` selects at least the level `k`. The update functions
-    /// of all variables are changed to use the new variables.
+    /// The states in which a lower variable is not active, but a higher one is, do not represent a
+    /// level. The original encoding does not define what happens in them. The functions above are the
+    /// same as in the library [bioLQM](https://github.com/colomoto/bioLQM), and such states do not
+    /// change the long-term behavior:
+    ///
+    /// - They are never reached from the other states.
+    /// - They are left after one step with synchronous updates. With asynchronous updates, a state
+    ///   that represents a level can always be reached. No attractor contains them.
+    ///
+    /// For the same reason, an input with more than two levels gets update functions that keep its
+    /// level. This does not include variables that are only partially specified: their new variables
+    /// have no update functions, so they can be in any state.
     ///
     /// The result differs from the original model:
     ///
@@ -41,8 +49,7 @@ impl LogicalModel {
     /// - Regulations are not included. The display names and annotations of the replaced variables
     ///   are not included either.
     ///
-    /// The initial level is kept, and a variable without an update function is replaced by
-    /// variables without update functions. When a name such as `x_b1` is already used, a number is
+    /// The initial level is kept. When a name such as `x_b1` is already used, a number is
     /// added to it (`x_b1_2`).
     ///
     /// # Example
@@ -67,11 +74,14 @@ impl LogicalModel {
                 None => Condition::comparison(name.clone(), operator, level),
             })
         };
+        let regulated: HashSet<&VariableName> =
+            self.regulations().iter().map(Regulation::target).collect();
         let mut result = LogicalModel::new();
         *result.annotations_mut() = self.annotations().clone();
         for variable in self.variables() {
             if let Some(bits) = bits.get(variable.name()) {
-                let encoded = encode_variable(variable, bits, encode_condition);
+                let is_input = !regulated.contains(variable.name());
+                let encoded = encode_variable(variable, bits, is_input, encode_condition);
                 result.variables.extend(encoded);
             } else {
                 let mut variable = variable.clone();
@@ -108,11 +118,17 @@ fn bit(bits: &Bits, level: u32) -> Option<Condition> {
     Some(Condition::at_least(name, Level::ONE))
 }
 
+/// The condition that the Boolean variables for the levels from 1 to `level` are active.
+fn all_active(bits: &Bits, level: u32) -> Condition {
+    Condition::and((1..=level).filter_map(|level| bit(bits, level)))
+}
+
 fn encode_comparison(bits: &Bits, operator: ComparisonOperator, level: Level) -> Condition {
-    // The level is at least `k` when one of the variables for `k` and the higher levels is active.
-    let at_least = |level: u32| match level {
-        0 => Condition::True,
-        level => Condition::or((level..=u32::MAX).map_while(|level| bit(bits, level))),
+    // The level is at least `k` when the variables for `k` and all lower levels are active.
+    let at_least = |level: u32| match (level, bit(bits, level)) {
+        (0, _) => Condition::True,
+        (_, None) => Condition::False,
+        (level, Some(_)) => all_active(bits, level),
     };
     let level = level.value();
     let next = level.saturating_add(1);
@@ -125,9 +141,12 @@ fn encode_comparison(bits: &Bits, operator: ComparisonOperator, level: Level) ->
     }
 }
 
+/// Creates the Boolean variables for one variable. When it has no update function, `is_input` decides
+/// if the new variables keep its level or have no update functions either.
 fn encode_variable(
     variable: &Variable,
     bits: &Bits,
+    is_input: bool,
     encode_condition: impl Fn(&Condition) -> Condition,
 ) -> Vec<Variable> {
     let encode_level = |(level, name): (Level, &VariableName)| {
@@ -139,15 +158,17 @@ fn encode_variable(
                 false => Level::ZERO,
             });
         let function = variable.update_function().map(|function| {
-            let mut condition = encode_condition(&function.selects_at_least(level));
-            if let Some(lower) = bit(bits, level.value() - 1) {
-                condition = Condition::and([condition, lower]);
+            let level = level.value();
+            let mut condition = encode_condition(&function.selects_at_least(Level::new(level)));
+            // The variable stays active while the next one is active.
+            if let (Some(this), Some(next)) = (bit(bits, level), bit(bits, level + 1)) {
+                condition = Condition::or([condition, Condition::and([this, next])]);
             }
-            if let Some(higher) = bit(bits, level.value() + 1) {
-                condition = Condition::or([condition, higher]);
-            }
-            UpdateFunction::boolean(condition)
+            let lower = all_active(bits, level - 1);
+            UpdateFunction::boolean(Condition::and([lower, condition]))
         });
+        let keep_level = || UpdateFunction::boolean(all_active(bits, level.value()));
+        let function = function.or_else(|| is_input.then(keep_level));
         encoded
             .set_initial_level(initial)
             .and_then(|()| encoded.set_update_function(function))
