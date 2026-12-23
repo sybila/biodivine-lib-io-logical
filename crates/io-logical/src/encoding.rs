@@ -1,5 +1,6 @@
 mod conditions;
 mod names;
+mod regulations;
 
 use conditions::Encoder;
 use names::Names;
@@ -53,9 +54,25 @@ impl LogicalModel {
     /// because the value of `f_b2` does not matter when `f_b1` is not active. A call in an argument of
     /// another one is repeated for each level, so the result can be large when many calls are nested.
     ///
+    /// # Regulations
+    ///
+    /// A regulation is replaced by regulations between the new variables, which require the same as
+    /// the original one where this is possible:
+    ///
+    /// - A positive or negative sign stays the same. A dual one becomes unrestricted, because it is
+    ///   not known which variables have which effect.
+    /// - An inessential regulation stays inessential. When an essential one has a Boolean target, the
+    ///   variable for the first level of the source is essential. Otherwise, only some of the new
+    ///   variables have to be essential, and it is not known which ones.
+    /// - A threshold is replaced by regulations of the variables for this level and all lower ones.
+    /// - The variables for the levels of the same original variable also regulate each other. This is
+    ///   a positive effect, so a negative regulation of a variable by itself becomes unrestricted.
+    ///
+    /// Regulations between Boolean variables are not changed.
+    ///
     /// # Other data
     ///
-    /// Regulations are not included. The initial level is kept, but the display names and annotations of the replaced variables are
+    /// The initial level is kept, but the display names and annotations of the replaced variables are
     /// not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
     ///
     /// # Example
@@ -96,6 +113,7 @@ impl LogicalModel {
                 result.variables.push(variable);
             }
         }
+        result.regulations = regulations::encode_regulations(self, &names);
         result
     }
 }

@@ -3,6 +3,7 @@
 
 mod boolean_encoding;
 mod disjoint_terms;
+mod encoded_regulations;
 mod model;
 mod random;
 mod unknown_functions;

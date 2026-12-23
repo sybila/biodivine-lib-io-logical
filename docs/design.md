@@ -201,6 +201,11 @@ such as `x >= 2`, not the variables themselves, so a function only gets argument
 level. A missing function of a regulated variable is turned into an uninterpreted one first. Without
 this, nothing would say that the bits of the variable belong together.
 
+The regulations are encoded as well. Signs are kept, because the level increases with each bit, and
+each `t_k` increases with the level that the function selects. A multi-valued function that depends
+on a regulator does not have to do so in each of its bits, so most essential regulations become
+unrestricted. An inessential one stays inessential.
+
 The size of the result can grow with the cube of `m`, which is one reason for the limit of 100
 levels in section 8. A conversion to a Boolean format does this only when an option asks for it.
 
