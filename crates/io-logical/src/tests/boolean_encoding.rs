@@ -60,7 +60,8 @@ fn variables_change_by_one_level_in_each_step() {
 #[test]
 fn an_earlier_term_with_a_lower_level_has_priority() {
     let function = function(&[(0, at_least("a", 1)), (3, at_least("b", 1))], 1);
-    let model = model(&[("a", 1, None), ("b", 1, None), ("x", 3, Some(function))]);
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 3, Some(function))]);
+    model.turn_unknown_constants_into_inputs();
     check_encoding(&model);
 }
 
@@ -71,6 +72,7 @@ fn a_model_with_boolean_variables_is_not_changed() {
     let variable = model.find_variable_mut(&name("a")).unwrap();
     variable.set_display_name(Some("A".to_owned()));
     model.annotations_mut().notes.push("note".to_owned());
+    model.turn_unknown_constants_into_inputs();
     assert_eq!(model.boolean_encoding(), model);
 }
 
@@ -126,7 +128,7 @@ fn names_that_are_already_used_get_a_number() {
 fn the_highest_level_is_encoded() {
     let maximum = Variable::HIGHEST_MAX_LEVEL.value();
     let mut model = model(&[("x", maximum, None)]);
-    model.turn_inputs_into_identities();
+    model.turn_unknown_constants_into_inputs();
     assert_eq!(model.boolean_encoding().variables().len(), 100);
 }
 
@@ -150,14 +152,16 @@ fn every_state_represents_a_level_after_one_step() {
 
 #[test]
 fn inputs_keep_their_level() {
-    let model = model(&[("a", 1, None), ("x", 2, None)]);
+    let mut model = model(&[("a", 1, None), ("x", 2, None)]);
+    model.turn_unknown_constants_into_inputs();
     let encoded = model.boolean_encoding();
-    let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
+    let [input, one, two] = ["a", "x_b1", "x_b2"].map(|name| at_least(name, 1));
     let keep = [one.clone(), Condition::and([one, two])];
     let [first, second] = keep.map(|it| Some(UpdateFunction::boolean(it)));
+    let input = Some(UpdateFunction::boolean(input));
     let functions = encoded.variables().iter();
     let functions: Vec<_> = functions.map(|it| it.update_function().cloned()).collect();
-    assert_eq!(functions, [None, first, second]);
+    assert_eq!(functions, [input, first, second]);
 }
 
 #[test]
@@ -168,14 +172,10 @@ fn unknown_functions_become_symbols() {
     };
     let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
     regulate(&mut model, "a", "b");
-    // Unknown functions of Boolean variables are the same in both models.
-    let encoded = model.boolean_encoding();
-    assert!(encoded.functions().is_empty() && encoded.variables()[1].update_function().is_none());
-
     regulate(&mut model, "x", "b");
     regulate(&mut model, "x", "x");
     let encoded = model.boolean_encoding();
-    let symbols = [("f_b", 3), ("f_x_b1", 2), ("f_x_b2", 2)];
+    let symbols = [("f_a", 0), ("f_b", 3), ("f_x_b1", 2), ("f_x_b2", 2)];
     let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
     assert_eq!(encoded.functions(), symbols);
     let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
