@@ -45,7 +45,7 @@ impl ModelInfo {
 
     /// The text of a field, if it is not empty.
     pub fn field(&self, name: &str) -> Option<&str> {
-        self.cells.get(&MODEL.canonical_name(name))
+        self.cells.get(&MODEL.canonical_name(name.trim()))
     }
 
     /// Sets the text of a field. An empty text removes the field. The name can also be one that

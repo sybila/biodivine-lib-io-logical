@@ -1,7 +1,8 @@
 use super::reading::tempfile;
 use super::{SPECIES, read, rules};
 use crate::{
-    OtherSheet, ParseError, Parsed, ReadError, TabularQualModel, WorkbookOptions, WriteError,
+    Expression, OtherSheet, ParseError, Parsed, ReadError, TabularQualModel, WorkbookOptions,
+    WriteError,
 };
 use std::path::Path;
 
@@ -116,6 +117,38 @@ fn positions_are_rows_and_columns() {
     let error = read_bytes(&bytes).expect_err("`C` is not a species");
     assert_eq!(error.first().code(), "unknown-species");
     assert_eq!(error.first().position().to_string(), "5:4");
+}
+
+#[test]
+fn the_spans_of_a_rule_refer_to_the_cell() {
+    let bytes = workbook(&[
+        ("Species", &[(0, 0, "Species_ID"), (1, 0, "A")]),
+        (
+            "Transitions",
+            &[
+                (0, 0, "Target"),
+                (0, 1, "Rule"),
+                (1, 0, "A"),
+                (1, 1, "  A "),
+            ],
+        ),
+    ]);
+    let model = read_bytes(&bytes).expect("valid").into_value();
+    let Expression::Identifier { span, .. } = model.transitions()[0].rule() else {
+        panic!("the rule is a name");
+    };
+    assert_eq!((span.start(), span.end()), (2, 3));
+}
+
+#[test]
+fn a_comment_of_the_archive_can_have_any_content() {
+    let mut bytes = workbook(&[("Species", &[(0, 0, "Species_ID"), (1, 0, "A")])]);
+    let comment = b"a PK\x05\x06 b";
+    let start = bytes.len() - 2;
+    bytes[start] = u8::try_from(comment.len()).expect("the comment is short");
+    bytes.extend(comment);
+    let model = read_bytes(&bytes).expect("valid").into_value();
+    assert_eq!(model.species().len(), 1);
 }
 
 #[test]
