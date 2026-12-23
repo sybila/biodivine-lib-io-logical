@@ -19,6 +19,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "biodivine-lib-io-booleannet"
+version = "0.1.0"
+dependencies = [
+ "biodivine-lib-io-core",
+ "thiserror",
+]
+
+[[package]]
 name = "biodivine-lib-io-core"
 version = "0.1.0"
 dependencies = [
