@@ -221,7 +221,8 @@ impl LogicalModel {
     /// };
     ///
     /// let a = VariableName::new("a").expect("not empty");
-    /// let function = UpdateFunction::from_expression(LevelExpression::call("f", []), Level::ONE);
+    /// let call = LevelExpression::call("f", []);
+    /// let function = UpdateFunction::from_expression(call, Level::ONE).expect("valid");
     /// let mut variable = Variable::new(a.clone());
     /// variable.set_update_function(Some(function)).expect("valid");
     /// let mut model = LogicalModel::new();

@@ -16,6 +16,8 @@ const MAX_TOTAL_EVALUATIONS: usize = 1 << 27;
 
 /// The search stops when it has to fix the levels of more variables and functions at once. It is
 /// recursive, so this also limits the size of the stack.
+/// The search stops when it has to fix the levels of more variables and functions at once. It is
+/// recursive, so this also limits the size of the stack.
 const MAX_VARIABLES: usize = 500;
 
 /// The levels of variables that make a condition true, whatever the levels of the others are.

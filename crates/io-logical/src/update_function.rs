@@ -1,4 +1,6 @@
-use crate::{ComparisonOperator, Condition, Level, LevelExpression};
+use crate::{
+    ComparisonOperator, Condition, Level, LevelExpression, LevelKind, ModelError, Variable,
+};
 
 /// One term of an [`UpdateFunction`]: a level, and the condition that selects it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -79,10 +81,24 @@ impl UpdateFunction {
     /// use biodivine_lib_io_logical::{Level, LevelExpression, UpdateFunction};
     ///
     /// // The terms are "2 if f() >= 2" and "1 if f() = 1", and the default level is 0.
-    /// let function = UpdateFunction::from_expression(LevelExpression::call("f", []), Level::new(2));
+    /// let call = LevelExpression::call("f", []);
+    /// let function = UpdateFunction::from_expression(call, Level::new(2)).expect("valid");
     /// assert_eq!(function.terms().len(), 2);
     /// ```
-    pub fn from_expression(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::LevelTooHigh`] when `max_level` is higher than
+    /// [`Variable::HIGHEST_MAX_LEVEL`].
+    pub fn from_expression(
+        expression: impl Into<LevelExpression>,
+        max_level: Level,
+    ) -> Result<Self, ModelError> {
+        LevelKind::Maximum.check(max_level, Variable::HIGHEST_MAX_LEVEL)?;
+        Ok(Self::always(expression, max_level))
+    }
+
+    fn always(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
         let expression = expression.into();
         let terms = max_level.up_from_one().rev().map(|level| {
             let operator = if level == max_level {
@@ -104,8 +120,8 @@ impl UpdateFunction {
         };
         // The number of terms is compared first, because it can be much lower than the level.
         let count = usize::try_from(first.level().value()).ok()?;
-        let is_same = self.terms.len() == count
-            && *self == Self::from_expression(expression.clone(), first.level());
+        let is_same =
+            self.terms.len() == count && *self == Self::always(expression.clone(), first.level());
         is_same.then_some(expression)
     }
 
