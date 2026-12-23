@@ -283,7 +283,7 @@ fn relationships_are_regulations() {
         .iter()
         .map(Regulation::sign)
         .collect();
-    assert_eq!(signs, [Sign::Positive, Sign::Dual, Sign::Unknown]);
+    assert_eq!(signs, [Sign::Positive, Sign::Dual, Sign::Unrestricted]);
     let written = write(result.value());
     let relationships = written.network().relationships().iter();
     let types: Vec<_> = relationships
@@ -297,7 +297,7 @@ fn relationships_are_regulations() {
     assert_eq!(
         report(Ok(result)),
         [
-            "`c`: the relationship with `c` has the type `Other`, so its sign is unknown \
+            "`c`: the relationship with `c` has the type `Other`, so its sign is unrestricted \
              [sign-changed]",
             "`c`: several regulations by `b` are written as one [regulations-merged]",
         ]
@@ -344,7 +344,7 @@ fn missing_signs_follow_from_the_function() {
         [
             "1 threshold is not included [thresholds-dropped]",
             "1 essentiality value is not included [essentiality-dropped]",
-            "`c`: the sign of the regulation by `b` is unknown, so it follows from the update \
+            "`c`: the sign of the regulation by `b` is unrestricted, so it follows from the update \
              function [sign-changed]",
             "`c`: the update function uses `m` without a regulation [regulations-added]",
         ]

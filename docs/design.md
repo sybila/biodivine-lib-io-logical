@@ -129,7 +129,10 @@ format crate and conversion.
 - Conditions are Boolean expressions over comparisons `variable op level`, constants, and calls of
   uninterpreted functions, which only the `.aeon` format has.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
-  unknown) and an essentiality (yes, no, unknown).
+  unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
+  the update function. "Unrestricted" is the default and means that there is no requirement, so they
+  have the same meaning for known and unknown functions. Every sign is correct for a source without
+  influence, so a regulation can be both dual and inessential.
 - Variables keep the order of the source file.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that
@@ -171,7 +174,7 @@ Each format has its own conventions where the intermediate model needs one:
   conditions that are 0 or 1. Ranges are shifted to start at zero. A variable without a function has
   the default one, `avg(activators) - avg(inhibitors)`, so it is not an input. BMA moves a variable
   by at most one level per step; the intermediate model does not describe steps, so this is only
-  documented. An unknown sign of a regulation is written as the one that follows from the form of
+  documented. An unrestricted sign of a regulation is written as the one that follows from the form of
   the update function, and a grid is written as the layout, because BMA does not show models without
   one.
 
