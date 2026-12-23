@@ -1,6 +1,9 @@
 use super::random::Random;
 use super::{State, at_least, equal, function, model, name, selected, states};
-use crate::{Condition, Level, LevelKind, LogicalModel, ModelError, UpdateFunction, Variable};
+use crate::{
+    ComparisonOperator, Condition, Level, LevelKind, LogicalModel, ModelError, UpdateFunction,
+    Variable,
+};
 
 /// The state of the encoded model for a state of the original one.
 fn encode(model: &LogicalModel, encoded: &LogicalModel, state: &State) -> State {
@@ -134,4 +137,25 @@ fn too_many_levels_are_rejected() {
         maximum,
     };
     assert_eq!(identity(level.value()).boolean_encoding(), Err(expected));
+}
+
+#[test]
+fn comparisons_can_have_the_highest_level() {
+    let operators = [
+        ComparisonOperator::Less,
+        ComparisonOperator::LessOrEqual,
+        ComparisonOperator::Equal,
+        ComparisonOperator::GreaterOrEqual,
+        ComparisonOperator::Greater,
+    ];
+    for operator in operators {
+        let condition = Condition::Comparison {
+            variable: name("x"),
+            operator,
+            level: Level::new(u32::MAX),
+        };
+        let function = UpdateFunction::boolean(condition);
+        let model = model(&[("x", 2, Some(function))]);
+        assert!(model.boolean_encoding().is_ok());
+    }
 }
