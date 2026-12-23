@@ -7,8 +7,8 @@ use crate::conversion::boolean::Expansion;
 use crate::conversion::log::{Log, count_items};
 use crate::search::{Satisfiability, Search};
 use crate::{
-    Annotations, Condition, Conversion, ConversionError, Essentiality, Level, LogicalModel,
-    Regulation, Sign, Term, UpdateFunction, ValidationIssue, Variable, VariableName,
+    Annotations, Condition, Conversion, ConversionError, Essentiality, Level, LevelExpression,
+    LogicalModel, Regulation, Sign, Term, UpdateFunction, ValidationIssue, Variable, VariableName,
 };
 use biodivine_lib_sbml::qual::{self, TransitionInputEffect, TransitionOutputEffect};
 use biodivine_lib_sbml::xml::{XmlElement, XmlPropertyType};
@@ -327,7 +327,9 @@ impl Reader {
 
     fn mention_compared(&mut self, condition: &Condition) {
         if let Condition::Comparison {
-            variable, level, ..
+            expression: LevelExpression::Variable(variable),
+            level,
+            ..
         } = condition
         {
             self.mention(self.species[variable.as_str()], *level);

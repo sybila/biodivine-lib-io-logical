@@ -1,6 +1,6 @@
 use crate::{
-    Annotations, Condition, FunctionSymbol, LevelKind, ModelError, Regulation, UpdateFunction,
-    Variable, VariableName,
+    Annotations, FunctionSymbol, LevelExpression, LevelKind, ModelError, Regulation,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -129,11 +129,7 @@ impl LogicalModel {
         }
         for variable in &mut self.variables {
             variable.set_name(rename(variable.name()));
-            variable.map_conditions(|condition| {
-                condition.map_comparisons(&|name, operator, level| {
-                    Condition::comparison(rename(name), operator, level)
-                })
-            });
+            variable.map_conditions(|condition| condition.rename_variables(&rename));
         }
         for regulation in &mut self.regulations {
             regulation.rename(rename);
@@ -216,24 +212,25 @@ impl LogicalModel {
     /// Declares an uninterpreted function, which conditions can then use.
     ///
     /// This is also possible after the function is used. [`LogicalModel::validate`] reports the
-    /// functions that are used without a declaration, or with a different number of arguments.
+    /// functions that are used without a declaration, or with other arguments.
     ///
     /// ```
     /// use biodivine_lib_io_logical::{
-    ///     Condition, FunctionSymbol, LogicalModel, UpdateFunction, Variable, VariableName,
+    ///     FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
+    ///     VariableName,
     /// };
     ///
     /// let a = VariableName::new("a").expect("not empty");
-    /// let call = Condition::Call { function: "f".to_owned(), arguments: vec![] };
+    /// let function = UpdateFunction::from_expression(LevelExpression::call("f", []), Level::ONE);
     /// let mut variable = Variable::new(a.clone());
-    /// variable.set_update_function(Some(UpdateFunction::boolean(call))).expect("valid");
+    /// variable.set_update_function(Some(function)).expect("valid");
     /// let mut model = LogicalModel::new();
     /// model.add_variable(variable).expect("a new name");
     ///
     /// let issues = model.validate().expect("not cancelled");
     /// assert_eq!(issues[0].code(), "unknown-function");
     ///
-    /// let function = FunctionSymbol::new("f", 0).expect("not empty");
+    /// let function = FunctionSymbol::boolean("f", 0).expect("not empty");
     /// model.add_function(function).expect("a new name");
     /// assert_eq!(model.validate(), Ok(vec![]));
     /// assert!(model.is_partially_specified(&a));
@@ -260,19 +257,24 @@ impl LogicalModel {
         Some(self.functions.remove(index))
     }
 
-    /// The name and the number of arguments of each call of an uninterpreted function.
-    pub(crate) fn find_calls(&self) -> Vec<(&str, usize)> {
-        let mut calls = Vec::new();
+    /// The names of all uninterpreted functions that are used.
+    pub(crate) fn used_functions(&self) -> HashSet<&str> {
+        let mut result = HashSet::new();
         let functions = self.variables.iter().filter_map(Variable::update_function);
         for term in functions.flat_map(UpdateFunction::terms) {
-            term.condition().find_calls(&mut calls);
+            term.condition().visit(&mut |expression| {
+                if let LevelExpression::Call { function, .. } = expression {
+                    result.insert(function.as_str());
+                }
+            });
         }
-        calls
+        result
     }
 
     /// Whether the variable is *partially specified*: the model does not fully describe how the
     /// variable changes. Either it has regulations but no update function, or its update function
-    /// uses an uninterpreted function.
+    /// uses an uninterpreted function. [`LogicalModel::turn_unknown_functions_into_symbols`] turns the
+    /// first case into the second one.
     ///
     /// The result is `false` when there is no such variable.
     pub fn is_partially_specified(&self, name: &VariableName) -> bool {
@@ -281,13 +283,10 @@ impl LogicalModel {
         };
         match variable.update_function() {
             None => self.regulations_of(name).next().is_some(),
-            Some(function) => {
-                let mut calls = Vec::new();
-                for term in function.terms() {
-                    term.condition().find_calls(&mut calls);
-                }
-                !calls.is_empty()
-            }
+            Some(function) => function
+                .terms()
+                .iter()
+                .any(|it| it.condition().find_call().is_some()),
         }
     }
 
