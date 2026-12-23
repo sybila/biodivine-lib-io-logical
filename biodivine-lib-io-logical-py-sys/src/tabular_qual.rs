@@ -1,9 +1,12 @@
 //! The TabularQual format: [`PyTabularQualModel`] and the rows of its sheets.
 
+use crate::conversion::{PyConversion, PyConversionOptions, convert_from, convert_to};
 use crate::convert::{expression, repr, text_pairs, texts, wrap_all};
 use crate::diagnostics::{PyParsed, parsed};
 use crate::errors::{at_index, model_error, parse_error};
+use crate::logical::PyLogicalModel;
 use crate::macros::{class, enumeration};
+use biodivine_lib_io_logical::tabular_qual::{from_logical, to_logical};
 use biodivine_lib_io_tabular_qual::{
     Interaction, ModelError, ModelInfo, OtherSheet, Parsed, ReadError, Sign, Species, SpeciesType,
     TabularQualModel, Transition, WorkbookOptions, WriteError, dialect,
@@ -480,6 +483,22 @@ class! {
     }
 }
 
+/// Converts a `TabularQualModel` to a `LogicalModel`.
+#[pyfunction]
+fn tabular_qual_to_logical(py: Python<'_>, model: &PyTabularQualModel) -> PyResult<PyConversion> {
+    convert_from(py, || to_logical(&model.inner))
+}
+
+/// Converts a `LogicalModel` to a `TabularQualModel`.
+#[pyfunction(signature = (model, options = None))]
+fn tabular_qual_from_logical(
+    py: Python<'_>,
+    model: &PyLogicalModel,
+    options: Option<&PyConversionOptions>,
+) -> PyResult<PyConversion> {
+    convert_to(py, model, options, from_logical, PyTabularQualModel::from)
+}
+
 /// Adds the content of this file to the Python module.
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyTabularQualModel>()?;
@@ -489,5 +508,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyTabularQualTransition>()?;
     module.add_class::<PyTabularQualInteraction>()?;
     module.add_class::<PyTabularQualSign>()?;
-    module.add_class::<PyTabularQualSheet>()
+    module.add_class::<PyTabularQualSheet>()?;
+    module.add_function(wrap_pyfunction!(tabular_qual_to_logical, module)?)?;
+    module.add_function(wrap_pyfunction!(tabular_qual_from_logical, module)?)
 }

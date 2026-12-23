@@ -1,0 +1,454 @@
+use super::super::random::Random;
+use super::super::{at_least, equal, function, model, name};
+use super::{
+    add_regulation, assert_same_behavior, check_multi_valued_errors, codes, deepest_function,
+    deepest_mixed_function, permissive, reasons, report,
+};
+use crate::ginsim::{from_logical, to_logical};
+use crate::{
+    Annotation, Condition, ConversionOptions, Essentiality, Level, LogicalModel, Person,
+    Regulation, Sign,
+};
+use biodivine_lib_io_ginsim::GinsimModel;
+
+/// Reads a file with these elements in the graph.
+fn parse(elements: &str) -> GinsimModel {
+    let file = format!(
+        r#"<gxl><graph class="regulatory" id="default_name" nodeorder="">{elements}</graph></gxl>"#
+    );
+    file.parse().unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn read(file: &GinsimModel) -> LogicalModel {
+    to_logical(file).expect("it can be converted").into_value()
+}
+
+fn write(model: &LogicalModel) -> GinsimModel {
+    let written = from_logical(model, &ConversionOptions::default());
+    written.expect("it can be converted").into_value()
+}
+
+/// The edges with their first and last level and their sign.
+fn edges(model: &GinsimModel) -> Vec<String> {
+    let level = |level: Option<u32>| level.map_or("-".to_owned(), |it| it.to_string());
+    let edges = model.edges().iter().map(|it| {
+        let [first, last] = [it.min_level(), it.max_level()].map(level);
+        format!(
+            "{} {first} {last} {:?}",
+            it.id().unwrap(),
+            it.sign().unwrap()
+        )
+    });
+    edges.collect()
+}
+
+/// The levels and expressions of a variable.
+fn expressions(model: &GinsimModel, variable: &str) -> Vec<String> {
+    let terms = model.find_variable(variable).unwrap().expression_terms();
+    let terms = terms.map(|it| format!("{}: {}", it.level(), it.expressions().join("; ")));
+    terms.collect()
+}
+
+#[test]
+fn a_model_is_the_same_after_writing_and_reading() {
+    for seed in 0..500 {
+        let original = Random::new(seed).model_without_calls();
+        let written = write(&original);
+        let again: GinsimModel = written.to_string().parse().unwrap();
+        assert_eq!(again, written);
+        let again = to_logical(&again).unwrap();
+        assert_same_behavior(&original, again.value());
+        // All edges that the functions need exist.
+        let written = from_logical(again.value(), &ConversionOptions::default()).unwrap();
+        assert!(!codes(written.report()).contains(&"regulations-added"));
+        assert_eq!(edges(written.value()), edges(&write(again.value())));
+    }
+}
+
+#[test]
+fn update_functions_are_read() {
+    let file = parse(
+        r#"<node id="a" maxvalue="2" input="true"/>
+        <node id="b" maxvalue="1">
+            <value val="1"><exp str="a:1 | b"/><exp str="!a:2"/></value>
+            <value val="3"><exp str="a &amp; !b"/></value>
+        </node>
+        <node id="c" maxvalue="2" basevalue="1"><parameter idActiveInteractions="b:c" val="2"/></node>
+        <node id="d" maxvalue="1"/>
+        <edge id="a:b:1" from="a" to="b" minvalue="1" maxvalue="1" sign="positive"/>
+        <edge id="a:b:2" from="a" to="b" minvalue="2" sign="negative"/>
+        <edge id="b:b" from="b" to="b" sign="dual"/>
+        <edge id="b:c" from="b" to="c"/>"#,
+    );
+    assert_eq!(
+        report(to_logical(&file)),
+        [
+            "`b`: the variable uses the level 3, so its maximum level is 3 instead of 1 \
+             [maximum-level-raised]",
+            "`d`: the variable has no update function, so GINsim keeps it at the level 0 \
+             [missing-update-function]",
+        ]
+    );
+    let model = read(&file);
+    let functions: Vec<_> = model
+        .variables()
+        .iter()
+        .map(|it| it.update_function())
+        .collect();
+    let b = function(
+        &[
+            (3, Condition::and([at_least("a", 1), !at_least("b", 1)])),
+            (
+                1,
+                Condition::or([equal("a", 1), at_least("b", 1), !at_least("a", 2)]),
+            ),
+        ],
+        0,
+    );
+    assert_eq!(functions[..2], [None, Some(&b)]);
+    assert_eq!(functions[3], None);
+    let regulations = model.regulations().iter().map(|it| {
+        let threshold = it.threshold().map(Level::value);
+        (
+            it.source().as_str(),
+            it.target().as_str(),
+            threshold,
+            it.sign(),
+        )
+    });
+    assert_eq!(
+        regulations.collect::<Vec<_>>(),
+        [
+            ("a", "b", Some(1), Sign::Positive),
+            ("a", "b", Some(2), Sign::Negative),
+            ("b", "b", None, Sign::Dual),
+            ("b", "c", None, Sign::Unknown),
+        ]
+    );
+}
+
+#[test]
+fn problems_of_a_file_are_errors() {
+    let file = parse(
+        r#"<node id="a" maxvalue="1001"/>
+        <node id="b" maxvalue="1"><value val="1"><exp str="a &amp;"/></value></node>
+        <node id="c" maxvalue="1"><value val="1"><exp str="x"/></value></node>"#,
+    );
+    let error = to_logical(&file).unwrap_err();
+    let expected = [
+        "missing-update-function",
+        "too-many-levels",
+        "invalid-function",
+        "invalid-function",
+    ];
+    assert_eq!(codes(error.reasons()), expected[1..]);
+    assert_eq!(error.reasons()[1].variable(), Some(&name("b")));
+}
+
+#[test]
+fn losses_of_reading_are_reported() {
+    let file = r#"<gxl xmlns:xlink="http://www.w3.org/1999/xlink"><graph class="regulatory" id="mine" nodeorder="">
+        <node id="i" maxvalue="1" input="true"><value val="1"><exp str="a"/></value></node>
+        <node id="a" name="Gene" maxvalue="2" own="1">
+            <value val="1"><exp str="i"/></value>
+            <annotation><linklist><link xlink:href="pubmed:1"/></linklist><comment>note</comment></annotation>
+            <nodevisualsetting><point x="1" y="2"/></nodevisualsetting>
+        </node>
+        <edge id="a:i" from="a" to="i"/>
+        <edge id="i:a" from="i" to="a" minvalue="5"/>
+        <edge id="a:a" from="a" to="a" minvalue="1" maxvalue="1" effects="1:positive 2:negative">
+            <annotation><comment>edge</comment></annotation>
+            <edgevisualsetting/>
+        </edge>
+        <own/>
+        </graph></gxl>"#;
+    let model: GinsimModel = file.parse().unwrap();
+    assert_eq!(
+        report(to_logical(&model)),
+        [
+            "1 update function is not included [input-functions-dropped]",
+            "1 regulation is not included [regulations-dropped]",
+            "1 threshold is not included [thresholds-dropped]",
+            "annotations of edges are added to their targets (1) [annotations-moved]",
+            "2 layout settings are not included [layout-dropped]",
+            "2 other elements are not included [unknown-content-dropped]",
+            "1 model identifier is not included [model-id-dropped]",
+        ]
+    );
+    let model = read(&model);
+    let a = &model.variables()[1];
+    assert_eq!(a.display_name(), Some("Gene"));
+    assert_eq!(a.annotations().links, [Annotation::new("link", "pubmed:1")]);
+    assert_eq!(a.annotations().notes, ["note", "edge"]);
+    let regulations = model.regulations().iter();
+    let regulations: Vec<_> = regulations.map(|it| (it.threshold(), it.sign())).collect();
+    let expected = [
+        (None, Sign::Unknown),
+        (Some(Level::ONE), Sign::Positive),
+        (Some(Level::new(2)), Sign::Negative),
+    ];
+    assert_eq!(regulations, expected);
+}
+
+#[test]
+fn one_initial_state_is_kept() {
+    let mut original = model(&[
+        ("i", 1, None),
+        ("a", 2, Some(function(&[(1, Condition::True)], 0))),
+        ("b", 1, None),
+    ]);
+    original.variables[0]
+        .set_initial_level(Some(Level::ONE))
+        .unwrap();
+    original.variables[1]
+        .set_initial_level(Some(Level::new(2)))
+        .unwrap();
+    let written = write(&original);
+    assert_eq!(written.initial_states().count(), 1);
+    assert_eq!(written.initial_input_states().count(), 1);
+    let again = to_logical(&written).unwrap();
+    assert_eq!(again.report(), []);
+    assert_eq!(again.value(), &original);
+
+    let state = |name, levels: &[(&str, &[u32])]| {
+        let levels = levels
+            .iter()
+            .map(|(variable, levels)| (*variable, levels.to_vec()));
+        biodivine_lib_io_ginsim::InitialState::new(name, levels).unwrap()
+    };
+    let mut several = written.clone();
+    let states = [state("x", &[("a", &[0])]), state("y", &[("a", &[1])])];
+    several.set_initial_states(states).unwrap();
+    several
+        .set_initial_input_states([state("z", &[("i", &[0, 1]), ("b", &[7])])])
+        .unwrap();
+    assert_eq!(
+        report(to_logical(&several)),
+        [
+            "2 initial states are not included [initial-states-dropped]",
+            "2 initial levels are not included [initial-levels-dropped]",
+            "1 initial state name is not included [initial-state-names-dropped]",
+        ]
+    );
+}
+
+/// The model with the variables `a` (up to 3) and `b` with the given function.
+fn regulated(terms: &[(u32, Condition)], default: u32) -> LogicalModel {
+    model(&[("a", 3, None), ("b", 3, Some(function(terms, default)))])
+}
+
+#[test]
+fn conditions_get_the_edges_that_they_need() {
+    let written = |condition: Condition| {
+        let model = regulated(&[(1, condition)], 0);
+        let written = write(&model);
+        let mut result = edges(&written);
+        result.extend(expressions(&written, "b"));
+        assert_same_behavior(&model, &read(&written));
+        result
+    };
+    assert_eq!(written(at_least("a", 1)), ["a:b - - Unknown", "1: a"]);
+    assert_eq!(written(at_least("a", 2)), ["a:b 2 - Unknown", "1: a"]);
+    assert_eq!(written(!at_least("a", 2)), ["a:b 2 - Unknown", "1: !a"]);
+    assert_eq!(
+        written(equal("a", 1)),
+        ["a:b:1 1 1 Unknown", "a:b:2 2 - Unknown", "1: a:1"]
+    );
+    assert_eq!(written(equal("a", 3)), ["a:b 3 - Unknown", "1: a"]);
+    assert_eq!(written(equal("a", 0)), ["a:b - - Unknown", "1: !a"]);
+    assert_eq!(
+        written(Condition::or([equal("a", 1), at_least("a", 3)])),
+        [
+            "a:b:1 1 1 Unknown",
+            "a:b:2 2 2 Unknown",
+            "a:b:3 3 - Unknown",
+            "1: a:1 | a:3"
+        ]
+    );
+}
+
+#[test]
+fn regulations_and_functions_share_edges() {
+    let regulation = |level: Option<u32>, sign| {
+        let regulation = Regulation::new(name("a"), name("b")).with_sign(sign);
+        match level {
+            Some(level) => regulation.with_threshold(Level::new(level)),
+            None => regulation,
+        }
+    };
+    let convert = |level: u32, regulations: Vec<Regulation>| {
+        let mut model = regulated(&[(1, at_least("a", level))], 0);
+        model.regulations = regulations;
+        let written = from_logical(&model, &ConversionOptions::default()).unwrap();
+        assert_same_behavior(&model, &read(written.value()));
+        let codes = codes(written.report()).join(" ");
+        (edges(written.value()).join(", "), codes)
+    };
+    let expect = |edges: &str, codes: &str| (edges.to_owned(), codes.to_owned());
+    // A model without thresholds stays the same.
+    let general = regulation(None, Sign::Positive);
+    assert_eq!(
+        convert(1, vec![general.clone()]),
+        expect("a:b - - Positive", "")
+    );
+    assert_eq!(
+        convert(2, vec![general.clone()]),
+        expect("a:b 2 - Positive", "thresholds-changed")
+    );
+    assert_eq!(
+        convert(2, vec![general.clone(), general.clone()]),
+        expect("a:b 2 - Positive", "regulations-merged thresholds-changed")
+    );
+    assert_eq!(
+        convert(1, vec![general.clone(), regulation(None, Sign::Negative)]),
+        expect("a:b - - Unknown", "regulations-merged")
+    );
+    let high = regulation(Some(3), Sign::Negative);
+    assert_eq!(
+        convert(1, vec![high.clone()]),
+        expect("a:b:1 1 2 Unknown, a:b:2 3 - Negative", "regulations-added")
+    );
+    assert_eq!(
+        convert(1, vec![high.clone(), general]),
+        expect(
+            "a:b:1 1 2 Positive, a:b:2 3 - Negative",
+            "regulations-merged thresholds-changed"
+        )
+    );
+    assert_eq!(
+        convert(3, vec![high, regulation(Some(3), Sign::Dual)]),
+        expect("a:b 3 - Unknown", "regulations-merged")
+    );
+    // An edge at the level 0 is always active.
+    assert_eq!(
+        convert(2, vec![regulation(Some(0), Sign::Dual)]),
+        expect("a:b:1 0 1 Dual, a:b:2 2 - Unknown", "regulations-added")
+    );
+}
+
+#[test]
+fn functions_are_changed_for_the_format() {
+    let written = |terms: &[(u32, Condition)], default| {
+        let model = regulated(terms, default);
+        let written = write(&model);
+        assert_same_behavior(&model, &read(&written));
+        let base = written.find_variable("b").unwrap().base_level();
+        (expressions(&written, "b"), base)
+    };
+    let (a, b) = (at_least("a", 1), at_least("b", 1));
+    assert_eq!(
+        written(&[(1, a.clone()), (2, b.clone())], 3).0,
+        ["3: !a & !b", "2: b & !a", "1: a"]
+    );
+    // A term that never holds comes before the constant.
+    let never = Condition::and([a.clone(), !a.clone()]);
+    assert_eq!(written(&[(1, never)], 2), (vec![], Some(2)));
+    assert_eq!(written(&[], 0), (vec![], Some(0)));
+    assert_eq!(written(&[], 2), (vec![], Some(2)));
+    let mut constant = regulated(&[], 2);
+    add_regulation(&mut constant, "a", "b");
+    assert_eq!(expressions(&write(&constant), "b"), ["2: a | !a"]);
+    assert_same_behavior(&constant, &read(&write(&constant)));
+}
+
+#[test]
+fn large_functions_are_written_as_parameters() {
+    let names = ["a", "b", "c", "d"];
+    let mut variables = names.map(|name| (name, 2, None)).to_vec();
+    // The function counts the variables with the level 1, and the parts are listed many times.
+    let part = |index: usize| {
+        let parts = names.iter().enumerate();
+        Condition::and(parts.map(|(position, name)| match (index >> position) % 2 {
+            0 => !equal(name, 1),
+            _ => equal(name, 1),
+        }))
+    };
+    let repeated = |ones: u32| {
+        let indices = (0..240usize).filter(|it| (it % 16).count_ones() == ones);
+        Condition::or(indices.map(part))
+    };
+    variables.push((
+        "x",
+        3,
+        Some(function(&[(3, repeated(3)), (2, repeated(2))], 1)),
+    ));
+    let original = model(&variables);
+    let written = write(&original);
+    let x = written.find_variable("x").unwrap();
+    assert_eq!(x.expression_terms().count(), 0);
+    assert_eq!(x.parameters().count(), 80);
+    assert_eq!(x.base_level(), Some(1));
+    assert_same_behavior(&original, &read(&written));
+}
+
+#[test]
+fn losses_of_writing_are_reported() {
+    let mut original = model(&[
+        ("a", 1, Some(function(&[(1, at_least("a", 1))], 0))),
+        ("b", 1, None),
+    ]);
+    let regulation = Regulation::new(name("a"), name("b"));
+    original.regulations = vec![
+        Regulation::new(name("a"), name("a")),
+        regulation.with_essentiality(Essentiality::Essential),
+    ];
+    let variable = &mut original.variables[0];
+    variable.set_display_name(Some("\u{1}".to_owned()));
+    let annotations = variable.annotations_mut();
+    annotations.links = ["x", "\u{1}"].map(|it| Annotation::new("is", it)).to_vec();
+    annotations.notes = vec!["one".to_owned(), "two".to_owned()];
+    let annotations = original.annotations_mut();
+    annotations.links = vec![Annotation::new("link", "y")];
+    annotations.notes = vec!["\u{1}".to_owned()];
+    annotations.creators = vec![Person::default()];
+    annotations.created = Some("2020".to_owned());
+    let written = from_logical(&original, &ConversionOptions::default());
+    assert_eq!(
+        report(written),
+        [
+            "`b`: the variable has no update function, so GINsim keeps it at the level 0 \
+             [missing-update-function]",
+            "1 essentiality statement is not included [essentiality-dropped]",
+            "4 annotations are not included [annotations-dropped]",
+            "1 display name is not included [display-names-dropped]",
+            "1 qualifier is not included [qualifiers-dropped]",
+            "2 notes are merged into comments [notes-merged]",
+        ]
+    );
+    let again = read(&write(&original));
+    assert_eq!(again.variables()[0].annotations().notes, ["one\n\ntwo"]);
+    assert_eq!(again.annotations().links, [Annotation::new("link", "y")]);
+}
+
+#[test]
+fn names_are_changed_only_with_permission() {
+    let original = model(&[("NF-kB", 1, None), ("a b", 1, None)]);
+    let expected = "`a b`: the format does not allow this name [invalid-name]";
+    assert_eq!(
+        reasons(from_logical(&original, &ConversionOptions::default())),
+        [expected]
+    );
+    let written = from_logical(&original, &permissive()).unwrap();
+    let model = read(written.value());
+    let names = model
+        .variables()
+        .iter()
+        .map(|it| (it.name().as_str(), it.display_name()));
+    assert_eq!(
+        names.collect::<Vec<_>>(),
+        [("NF-kB", None), ("a_b", Some("a b"))]
+    );
+    check_multi_valued_errors(from_logical);
+}
+
+#[test]
+fn the_deepest_function_is_converted() {
+    for expression in [deepest_function("!", ""), deepest_mixed_function()] {
+        let expression = expression.replace('&', "&amp;");
+        let model = read(&parse(&format!(
+            r#"<node id="a" maxvalue="1"><value val="1"><exp str="{expression}"/></value></node>
+            <edge id="a:a" from="a" to="a"/>"#
+        )));
+        assert_eq!(read(&write(&model)), model);
+    }
+}

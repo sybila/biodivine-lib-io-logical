@@ -2,12 +2,17 @@
 
 use crate::{Condition, Level, LogicalModel, VariableName};
 use cancel_this::{Cancellable, is_cancelled};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 /// The search stops after it evaluates this many conditions, where each part of a condition also
 /// counts. This takes less than a second. Real update functions need much less, because most
 /// conditions are decided by a few variables.
 const MAX_EVALUATIONS: usize = 1 << 26;
+
+/// All searches in one model together evaluate at most this many conditions. A function with many
+/// terms needs a search for each pair of them.
+const MAX_TOTAL_EVALUATIONS: usize = 1 << 27;
 
 /// The search stops when it has to fix the levels of more variables at once. It is recursive, so
 /// this also limits the size of the stack.
@@ -43,6 +48,8 @@ enum Value<'a> {
 pub(crate) struct Search<'a> {
     max_levels: HashMap<&'a VariableName, Level>,
     max_evaluations: usize,
+    /// The number of evaluations that are left for all searches.
+    remaining: Cell<usize>,
 }
 
 impl<'a> Search<'a> {
@@ -51,16 +58,18 @@ impl<'a> Search<'a> {
         Self {
             max_levels: model.variables().iter().map(max_level).collect(),
             max_evaluations: MAX_EVALUATIONS,
+            remaining: Cell::new(MAX_TOTAL_EVALUATIONS),
         }
     }
 
     /// Decides whether there is a state in which each condition has the value next to it.
     pub(crate) fn satisfy(&self, conditions: &[(&Condition, bool)]) -> Cancellable<Satisfiability> {
-        self.search(
-            conditions,
-            &mut BTreeMap::new(),
-            &mut self.max_evaluations.clone(),
-        )
+        let limit = self.max_evaluations.min(self.remaining.get());
+        let mut remaining = limit;
+        let result = self.search(conditions, &mut BTreeMap::new(), &mut remaining);
+        let used = limit - remaining;
+        self.remaining.set(self.remaining.get() - used);
+        result
     }
 
     /// Fixes the level of one variable after another, until the value of all conditions is known.

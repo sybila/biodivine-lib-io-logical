@@ -23,7 +23,7 @@ The crates are added one at a time. Available now:
 | [`biodivine-lib-io-maboss`](crates/io-maboss) | the MaBoSS format (`.bnd` and `.cfg`) |
 | [`biodivine-lib-io-tabular-qual`](crates/io-tabular-qual) | the TabularQual format (CSV and XLSX) |
 | [`biodivine-lib-io-ginsim`](crates/io-ginsim) | GINsim archives |
-| [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of `.aeon`, `.bnet`, BooleanNet, MaBoSS and BMA; the others will follow |
+| [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of all of these formats, SBML-qual and BMA |
 
 The crate [`biodivine-lib-io-logical-py-sys`](biodivine-lib-io-logical-py-sys) has Python classes
 for all these crates. It is not published on crates.io; the repository
@@ -36,7 +36,8 @@ SBML-qual and BMA have their own libraries,
 ## Building
 
 The workspace builds with Rust 1.95 or newer (edition 2024). `make verify` runs all checks, and
-`make help` lists the other commands.
+`make help` lists the other commands. `make corpus` checks the conversions with a
+[collection of published models](corpus-tests), which is not a part of this repository.
 
 ## Documentation
 

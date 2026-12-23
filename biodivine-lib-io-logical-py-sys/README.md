@@ -37,10 +37,12 @@ print(io_logical.booleannet_from_logical(conversion.value).value)
 | | `ConversionOptions`, `Conversion`, `ReportEntry` | `src/conversion.rs` |
 
 The functions that convert a format, such as `bnet_to_logical` and `bnet_from_logical`, are in the
-file of the format. The functions for BMA are in `src/bma.rs`. They use the class `BmaModel` of the
-crate
-[`biodivine-lib-io-bma-py-sys`](https://github.com/sybila/biodivine-lib-io-bma/tree/v0.2.0/biodivine-lib-io-bma-py-sys),
-so a Python extension has to register both crates.
+file of the format. The functions for BMA and SBML are in `src/bma.rs` and `src/sbml.rs`. They
+use the class `BmaModel` of the crate
+[`biodivine-lib-io-bma-py-sys`](https://github.com/sybila/biodivine-lib-io-bma/tree/v0.2.0/biodivine-lib-io-bma-py-sys)
+and the class `Sbml` of the crate
+[`biodivine-lib-sbml-py-sys`](https://github.com/sybila/biodivine-lib-sbml/tree/v0.3.1/biodivine-lib-sbml-py-sys),
+so a Python extension has to register these crates too.
 
 The documentation of the crate (`src/lib.rs`) has the rules that hold for all classes. The most
 important one is that objects are never shared: everything that a model returns is a copy.
@@ -52,7 +54,7 @@ important one is that objects are never shared: everything that a model returns 
    They only call `convert_from` and `convert_to` from `src/conversion.rs`; `src/bnet.rs` is an
    example.
 2. Add both functions to `register` in the same file.
-3. Add the format to the documentation in `src/lib.rs` and to the test `text_formats` in
+3. Add the format to the documentation in `src/lib.rs` and to the test `all_formats_with_one_file` in
    `tests/conversions.rs`.
 
 A format whose model class is in another wrapper crate gets its own file, as `src/bma.rs`.

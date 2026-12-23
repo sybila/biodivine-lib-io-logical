@@ -5,7 +5,7 @@ mod common;
 use common::run;
 
 #[test]
-fn text_formats() {
+fn all_formats_with_one_file() {
     run(r##"
 file = io.BnetModel.parse("targets, factors\n# A toggle.\na, !b\nb, !a\n").value
 conversion = io.bnet_to_logical(file)
@@ -20,6 +20,9 @@ for to_logical, from_logical, kind in [
     (io.bnet_to_logical, io.bnet_from_logical, io.BnetModel),
     (io.booleannet_to_logical, io.booleannet_from_logical, io.BooleannetModel),
     (io.bma_to_logical, io.bma_from_logical, bma.BmaModel),
+    (io.ginsim_to_logical, io.ginsim_from_logical, io.GinsimModel),
+    (io.sbml_to_logical, io.sbml_from_logical, sbml.Sbml),
+    (io.tabular_qual_to_logical, io.tabular_qual_from_logical, io.TabularQualModel),
 ]:
     written = from_logical(model, None).value
     assert type(written) is kind

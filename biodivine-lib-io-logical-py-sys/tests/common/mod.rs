@@ -4,8 +4,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::ffi::CString;
 
-/// Runs a Python script. The variables `io` and `bma` are the modules of this crate and of the BMA
-/// wrapper. The function `fails` calls a function, checks the exact class of its exception, and
+/// Runs a Python script. The variables `io`, `bma` and `sbml` are the modules of this crate and
+/// of the wrappers for BMA and SBML. The function `fails` calls a function, checks the exact class of its exception, and
 /// returns the exception.
 pub fn run(script: &str) {
     let prelude = r#"
@@ -26,6 +26,9 @@ def fails(kind, function, *args, **kwargs):
             let bma = PyModule::new(py, "io_bma")?;
             biodivine_lib_io_bma_py_sys::register(&bma)?;
             globals.set_item("bma", bma)?;
+            let sbml = PyModule::new(py, "sbml")?;
+            biodivine_lib_sbml_sys::register(&sbml)?;
+            globals.set_item("sbml", sbml)?;
             py.run(&CString::new(prelude)?, Some(&globals), None)?;
             py.run(&CString::new(script)?, Some(&globals), None)
         };

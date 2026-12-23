@@ -43,10 +43,11 @@
 //!   [`PyAnnotations`] has links, notes and authors.
 //! - One model for each format: [`PyAeonModel`], [`PyBnetModel`], [`PyBooleannetModel`],
 //!   [`PyMaBoSSModel`] (with [`PyBndModel`] and [`PyRunConfigModel`]), [`PyTabularQualModel`] and
-//!   [`PyGinsimModel`]. The class for BMA models is in the crate `biodivine-lib-io-bma-py-sys`.
-//! - Two functions for each format that can be converted, such as `bnet_to_logical(model)` and
-//!   `bnet_from_logical(model, options)`. The formats are `aeon`, `bma`, `bnet`, `booleannet` and
-//!   `maboss`. The options are [`PyConversionOptions`], and the result is a [`PyConversion`] with a
+//!   [`PyGinsimModel`]. The classes for BMA models and SBML documents are in the crates
+//!   `biodivine-lib-io-bma-py-sys` and `biodivine-lib-sbml-py-sys`.
+//! - Two functions for each format, such as `bnet_to_logical(model)` and
+//!   `bnet_from_logical(model, options)`. The formats are `aeon`, `bma`, `bnet`, `booleannet`,
+//!   `ginsim`, `maboss`, `sbml` and `tabular_qual`. The options are [`PyConversionOptions`], and the result is a [`PyConversion`] with a
 //!   list of [`PyReportEntry`] objects.
 //! - [`PyParsed`] is the result of reading a file, with a list of [`PyDiagnostic`] objects.
 //!   [`PyModelFormat`] recognizes the format of a file.
@@ -90,6 +91,7 @@ mod logical;
 mod maboss;
 mod macros;
 mod model_format;
+mod sbml;
 mod tabular_qual;
 
 pub use aeon::{PyAeonAnnotation, PyAeonModel, PyAeonRegulation, PyAeonSign, PyAeonUpdateFunction};
@@ -144,5 +146,6 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     booleannet::register(module)?;
     ginsim::register(module)?;
     maboss::register(module)?;
+    sbml::register(module)?;
     tabular_qual::register(module)
 }
