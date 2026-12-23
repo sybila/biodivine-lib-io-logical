@@ -1,16 +1,16 @@
 //! Helpers for the formats with multi-valued variables. Their update functions are lists of levels
 //! with conditions, and the conditions contain comparisons such as `x >= 2`.
 
-use crate::conversion::boolean::{Expansion, TooLarge};
+use crate::conversion::boolean::{Expansion, TooLarge, turn_constants_into_inputs};
 use crate::conversion::log::Log;
 use crate::disjoint::disjoint_function;
 use crate::search::Search;
 use crate::{
-    ComparisonOperator, Condition, Level, LevelExpression, LogicalModel, Term, UpdateFunction,
-    Variable, VariableName,
+    ComparisonOperator, Condition, Level, LevelExpression, LogicalModel, Regulation, Term,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 /// Translates expressions to conditions.
@@ -295,4 +295,32 @@ fn merge_neighbors(terms: Vec<Term>) -> Vec<Term> {
         Term::new(group[0].level(), Condition::or(conditions))
     };
     groups.map(merge).collect()
+}
+
+/// Finds the inputs, for formats that have their own form for them. Unknown constants become inputs.
+///
+/// The functions of the inputs are removed, and so are their regulations by themselves. An input that
+/// has other regulations is not included, because the format could not express them.
+pub(crate) fn remove_input_functions(
+    model: &mut LogicalModel,
+    log: &mut Log,
+) -> HashSet<VariableName> {
+    turn_constants_into_inputs(model, log);
+    let by_others = model.regulations().iter();
+    let by_others = by_others.filter(|it| it.source() != it.target());
+    let regulated: HashSet<&VariableName> = by_others.map(Regulation::target).collect();
+    let is_input = |it: &&Variable| {
+        !regulated.contains(it.name()) && it.update_function() == Some(&it.identity())
+    };
+    let inputs = model.variables().iter().filter(is_input);
+    let inputs: HashSet<VariableName> = inputs.map(|it| it.name().clone()).collect();
+    for variable in &mut model.variables {
+        if inputs.contains(variable.name()) {
+            variable
+                .set_update_function(None)
+                .expect("a missing function is always valid");
+        }
+    }
+    model.regulations.retain(|it| !inputs.contains(it.target()));
+    inputs
 }

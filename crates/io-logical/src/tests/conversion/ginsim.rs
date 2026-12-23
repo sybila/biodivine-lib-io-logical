@@ -105,7 +105,8 @@ fn update_functions_are_read() {
         ],
         0,
     );
-    assert_eq!(functions[..2], [None, Some(&b)]);
+    assert!(model.is_input(&name("a")));
+    assert_eq!(functions[1], Some(&b));
     assert_eq!(functions[3], None);
     let regulations = model.regulations().iter().map(|it| {
         let threshold = it.threshold().map(Level::value);
@@ -197,6 +198,7 @@ fn one_initial_state_is_kept() {
         ("a", 2, Some(function(&[(1, Condition::True)], 0))),
         ("b", 1, None),
     ]);
+    original.turn_unknown_constants_into_inputs();
     original.variables[0]
         .set_initial_level(Some(Level::ONE))
         .unwrap();
@@ -234,7 +236,9 @@ fn one_initial_state_is_kept() {
 
 /// The model with the variables `a` (up to 3) and `b` with the given function.
 fn regulated(terms: &[(u32, Condition)], default: u32) -> LogicalModel {
-    model(&[("a", 3, None), ("b", 3, Some(function(terms, default)))])
+    let mut model = model(&[("a", 3, None), ("b", 3, Some(function(terms, default)))]);
+    model.turn_unknown_constants_into_inputs();
+    model
 }
 
 #[test]
@@ -380,13 +384,35 @@ fn large_functions_are_written_as_parameters() {
         3,
         Some(function(&[(3, repeated(3)), (2, repeated(2))], 1)),
     ));
-    let original = model(&variables);
+    let mut original = model(&variables);
+    original.turn_unknown_constants_into_inputs();
     let written = write(&original);
     let x = written.find_variable("x").unwrap();
     assert_eq!(x.expression_terms().count(), 0);
     assert_eq!(x.parameters().count(), 80);
     assert_eq!(x.base_level(), Some(1));
     assert_same_behavior(&original, &read(&written));
+}
+
+#[test]
+fn inputs_have_no_edges() {
+    let mut original = regulated(&[(1, at_least("a", 1))], 0);
+    add_regulation(&mut original, "a", "a");
+    let written = from_logical(&original, &ConversionOptions::default()).unwrap();
+    assert_eq!(codes(written.report()), ["regulations-added"]);
+    assert!(written.value().find_variable("a").unwrap().is_input());
+    assert_eq!(edges(written.value()), ["a:b - - Unknown"]);
+
+    // The format could not express this regulation of an input.
+    add_regulation(&mut original, "b", "a");
+    let written = write(&original);
+    assert!(!written.find_variable("a").unwrap().is_input());
+    assert_same_behavior(&original, &read(&written));
+
+    let unknown = model(&[("a", 1, None)]);
+    let written = from_logical(&unknown, &ConversionOptions::default()).unwrap();
+    assert_eq!(codes(written.report()), ["unknown-constant-as-input"]);
+    assert!(read(written.value()).is_input(&name("a")));
 }
 
 #[test]

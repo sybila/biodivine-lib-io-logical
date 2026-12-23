@@ -5,7 +5,7 @@ use crate::conversion::log::Log;
 use crate::conversion::names::rename_variables;
 use crate::{
     ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, FunctionSymbol,
-    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction,
+    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, VariableName,
 };
 use biodivine_lib_io_core::{Expression, Span};
 

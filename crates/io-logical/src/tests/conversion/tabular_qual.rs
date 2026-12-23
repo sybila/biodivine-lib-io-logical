@@ -207,6 +207,8 @@ fn annotated() -> LogicalModel {
     let mut model = model(&[("a", 1, None), ("b", 2, None)]);
     let link = |(qualifier, resource)| Annotation::new(qualifier, resource);
     let variable = &mut model.variables[0];
+    let identity = variable.identity();
+    variable.set_update_function(Some(identity)).unwrap();
     variable.set_display_name(Some("Gene, A".to_owned()));
     variable.set_initial_level(Some(Level::ONE)).unwrap();
     variable.annotations_mut().links = [("is", "x:1"), ("is", "x:2"), ("own", "y")]
