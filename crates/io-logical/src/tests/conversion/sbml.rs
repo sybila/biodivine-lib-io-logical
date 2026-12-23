@@ -551,9 +551,9 @@ fn errors_describe_what_cannot_be_written() {
         ["`c`: the update function of `c` uses `u`, which is not in the model [unknown-variable]"]
     );
     // Each of the terms can hold together with the ones before it.
-    let part = Condition::Or(vec![at_least("a", 1); 1000]);
+    let part = Condition::Or(vec![at_least("a", 1); 20]);
     let with_terms = |level: fn(u32) -> u32| {
-        let terms: Vec<_> = (0..100).map(|it| (level(it), part.clone())).collect();
+        let terms: Vec<_> = (0..500).map(|it| (level(it), part.clone())).collect();
         model(&[("a", 1, None), ("c", 1, Some(function(&terms, 0)))])
     };
     // Terms that have the same level can be merged.
