@@ -50,9 +50,8 @@
 //!   finds the conditions under which the result reaches each level, so the functions select the
 //!   same levels. The minimum, the maximum and `1 - x` become "and", "or" and "not".
 //! - A variable without an update function has the default one of BMA: the average of the activators
-//!   minus the average of the inhibitors. Without activators, this is a constant, so there are no
-//!   inputs. A function that keeps the level is an update function as well;
-//!   [`LogicalModel::turn_identities_into_inputs`] can remove it.
+//!   minus the average of the inhibitors. Without activators, this is a constant, so every
+//!   variable has an update function.
 //! - The levels of the common model start at zero, so other ranges are shifted. A variable with a
 //!   single level has the maximum level 0 and a constant update function.
 //! - Names in the format can be empty or repeated, because each variable also has a number (its id).
@@ -66,7 +65,10 @@
 //!   number that is 0 or 1. When all variables are Boolean, `min(var(1), 1 - var(2))` means that the
 //!   first variable is active and the second one is not. When the ranges are different, the function
 //!   also reverses the scaling of the levels, as in `min(2 * var(3), 1)`.
-//! - The update function of an input keeps its level, and the input is its own activator.
+//! - The update function of an input keeps its level, and the input is its own activator. A variable
+//!   without regulators and without an update function is written in the same way, because the format
+//!   cannot express that its function is not known. See
+//!   [`LogicalModel::turn_unknown_constants_into_inputs`].
 //! - The format has only activators and inhibitors. A regulation with [`Sign::Dual`] is written as
 //!   both. An unrestricted sign is replaced by the one that follows from the form of the update function.
 //!   When the function does not use the variable, it is written as an activator.
@@ -85,7 +87,6 @@
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
-//! | `input-as-identity` | report | the update function of an input keeps its level |
 //! | `layout-dropped` | report | the common model has no layout |
 //! | `metadata-dropped` | report | the common model has no other data of the file |
 //! | `model-name-dropped` | report | the common model has no name of the whole model |
@@ -95,6 +96,7 @@
 //! | `renamed` | report | a name is empty or repeated |
 //! | `sign-changed` | report | the sign of a regulation is not known |
 //! | `thresholds-dropped` | report | the format has no thresholds of regulations |
+//! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `duplicate-variable` | error | several variables have the same id |
 //! | `evaluation-failed` | error | an update function has no value, for example because it divides by zero |
 //! | `function-not-expressible` | error | the format has no uninterpreted functions |
@@ -372,20 +374,20 @@ pub fn from_logical(
     let mut log = Log::default();
     log.check_structure(model)?;
     let mut model = model.clone();
-    let mut regulations = merge_regulations(model.regulations(), &mut log);
-    // Variables with a single level have a constant function, which does not need a regulation.
-    let inputs = model
-        .variables()
-        .iter()
-        .filter(|it| it.update_function().is_none() && it.max_level() > Level::ZERO);
-    let inputs: Vec<VariableName> = inputs.map(|it| it.name().clone()).collect();
-    // The others without a function are regulated, which is an error.
     require_functions(&mut model, &mut log);
+    let mut regulations = merge_regulations(model.regulations(), &mut log);
     let mut written = write_functions(&model, &mut log);
     log.check()?;
 
-    for name in inputs {
-        regulations.push(Regulation::new(name.clone(), name).with_sign(Sign::Positive));
+    for variable in model.variables() {
+        let name = variable.name();
+        // Variables with a single level have a constant function, which does not need a regulation.
+        let is_input = variable.max_level() > Level::ZERO && model.is_input(name);
+        let mut own = regulations.iter().filter(|it| it.target() == name);
+        if is_input && own.all(|it| it.source() != name) {
+            let itself = Regulation::new(name.clone(), name.clone());
+            regulations.push(itself.with_sign(Sign::Positive));
+        }
     }
     report_dropped(&model, &mut log);
     for regulation in &regulations {
