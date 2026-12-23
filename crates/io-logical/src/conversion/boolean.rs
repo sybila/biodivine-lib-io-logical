@@ -246,6 +246,18 @@ impl Expansion {
         Ok(Condition::or([both, Condition::and([!left, !right])]))
     }
 
+    /// The condition that `on_true` holds if `condition` does, and `on_false` otherwise.
+    pub(crate) fn conditional(
+        &mut self,
+        condition: Condition,
+        on_true: Condition,
+        on_false: Condition,
+    ) -> Result<Condition, TooLarge> {
+        let when_true = Condition::and([self.repeat(&condition)?, on_true]);
+        let when_false = Condition::and([!condition, on_false]);
+        Ok(Condition::or([when_true, when_false]))
+    }
+
     /// The condition that at least `count` of the operands hold.
     pub(crate) fn at_least(
         &mut self,
