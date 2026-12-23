@@ -49,30 +49,39 @@ fn a_level_after_a_colon_selects_an_edge() {
         ("A:1", "A >= 1 & A <= 1"),
         ("A:2", "A >= 2 & A <= 2"),
         ("A:3", "A >= 3"),
-        // There is no edge with one of these levels. The end of an identifier does not matter.
-        ("A:4", "A == 4"),
-        ("A:7", "A == 7"),
-        ("A:0", "A == 0"),
-        // The lowest level must be explicit.
-        ("B:1", "B == 1"),
-        ("C:2", "C == 2"),
-        // Edges to other variables do not matter.
-        ("T:2", "T == 2"),
-        ("D:2", "D == 2"),
+        ("B:1", "B >= 1"),
+        // One edge with several effects is the same as several edges.
+        ("C:2", "C >= 2 & C <= 2"),
+        ("C:3", "C >= 3"),
     ] {
         assert_eq!(condition(reference), expected, "{reference}");
+    }
+    // The end of an identifier and edges to other variables do not matter.
+    for reference in ["A:4", "A:7", "A:0", "C:1", "T:2", "D:2", "D", "T"] {
+        let model = with_target(&format!(
+            "><value val=\"1\"><exp str=\"{reference}\"/></value>"
+        ));
+        let error = model.update_function("T").expect_err("there is no edge");
+        assert_eq!(error.first().code(), "unknown-edge", "{reference}");
     }
 }
 
 #[test]
-fn a_reference_without_a_level_starts_at_the_lowest_level_with_an_effect() {
-    for (reference, expected) in [
-        ("A", "A >= 1"),
-        ("B", "B >= 1"),
-        ("C", "C >= 2"),
-        ("D", "D >= 1"),
-        ("T", "T >= 1"),
-    ] {
+fn an_edge_ends_where_the_next_one_begins() {
+    let model = read(
+        "<node id=\"A\" maxvalue=\"4\"><value val=\"1\"><exp str=\"A:1 | A:4\"/></value></node>\
+         <edge from=\"A\" to=\"A\" minvalue=\"4\" maxvalue=\"4\"/>\
+         <edge from=\"A\" to=\"A\"/><edge from=\"A\" to=\"A\" minvalue=\"3\"/>",
+    );
+    let function = model.update_function("A").expect("valid");
+    let function = function.expect("a function");
+    let expected = "1: A >= 1 & A <= 2 | A >= 4";
+    assert_eq!(function.terms()[0].to_string(), expected);
+}
+
+#[test]
+fn a_reference_without_a_level_starts_at_the_first_edge() {
+    for (reference, expected) in [("A", "A >= 1"), ("B", "B >= 1"), ("C", "C >= 2")] {
         assert_eq!(condition(reference), expected, "{reference}");
     }
     let model = read(
@@ -89,10 +98,10 @@ fn a_reference_without_a_level_starts_at_the_lowest_level_with_an_effect() {
 #[test]
 fn operators_have_their_usual_priority() {
     for (expression, expected) in [
-        ("B | D & !T", "B >= 1 | D >= 1 & !(T >= 1)"),
-        ("(B|D)&T", "(B >= 1 | D >= 1) & T >= 1"),
+        ("B | C & !A", "B >= 1 | C >= 2 & !(A >= 1)"),
+        ("(B|C)&A", "(B >= 1 | C >= 2) & A >= 1"),
         ("!(A:1 | !!B)", "!(A >= 1 & A <= 1 | !!(B >= 1))"),
-        ("B & A:1 & D", "B >= 1 & A >= 1 & A <= 1 & D >= 1"),
+        ("B & A:1 & C", "B >= 1 & A >= 1 & A <= 1 & C >= 2"),
     ] {
         assert_eq!(condition(expression), expected, "{expression}");
     }
@@ -100,28 +109,34 @@ fn operators_have_their_usual_priority() {
 
 #[test]
 fn terms_are_ordered_by_level_and_expressions_are_alternatives() {
-    let content = "><value val=\"0\"><exp str=\"D\"/></value>\
-                   <value val=\"2\"><exp str=\"B\"/><exp str=\"T:2\"/></value>\
-                   <value val=\"1\"><exp str=\"B\"/></value><value val=\"2\"><exp str=\"D\"/></value>";
-    let expected = ["2: B >= 1 | T == 2", "2: D >= 1", "1: B >= 1", "0: D >= 1"];
+    let content = "><value val=\"0\"><exp str=\"C\"/></value>\
+                   <value val=\"2\"><exp str=\"B\"/><exp str=\"A:3\"/></value>\
+                   <value val=\"1\"><exp str=\"B\"/></value><value val=\"2\"><exp str=\"C\"/></value>";
+    let expected = ["2: B >= 1 | A >= 3", "2: C >= 2", "1: B >= 1", "0: C >= 2"];
     assert_eq!(terms(content), expected);
 }
 
 #[test]
 fn a_parameter_applies_when_no_other_edge_is_active() {
-    let no_a = "A <= 0 | A >= 2) & (A <= 1 | A >= 3) & A <= 2";
+    let no_a = "(A <= 0 | A >= 2) & (A <= 1 | A >= 3) & A <= 2";
+    let no_c = "(C <= 1 | C >= 3) & C <= 2";
     for (interactions, expected) in [
-        ("", format!("({no_a} & B <= 0 & C <= 0")),
+        ("", format!("{no_a} & B <= 0 & {no_c}")),
         // The only edge from a variable does not need its exact identifier.
-        ("B:T C:T", format!("B >= 1 & C >= 1 & ({no_a}")),
+        (
+            "B:T C:T:3",
+            format!("B >= 1 & C >= 3 & {no_a} & (C <= 1 | C >= 3)"),
+        ),
         // This is an identifier of an edge, and not a level.
         (
             "A:T:1",
-            "A >= 2 & A <= 2 & (A <= 0 | A >= 2) & A <= 2 & B <= 0 & C <= 0".to_owned(),
+            format!("A >= 2 & A <= 2 & (A <= 0 | A >= 2) & A <= 2 & B <= 0 & {no_c}"),
         ),
-        // These are levels, which decide about all edges from the variable.
-        ("A:T:2", "A == 2 & B <= 0 & C <= 0".to_owned()),
-        ("A:T:4 B:T:2", "A == 4 & B == 2 & C <= 0".to_owned()),
+        // This is a level.
+        (
+            "A:T:2",
+            format!("A >= 2 & A <= 2 & (A <= 0 | A >= 2) & A <= 2 & B <= 0 & {no_c}"),
+        ),
     ] {
         let content = format!("><parameter idActiveInteractions=\"{interactions}\" val=\"1\"/>");
         assert_eq!(
@@ -142,7 +157,7 @@ fn an_edge_can_be_found_by_its_ends_when_it_has_another_identifier() {
         .update_function("A")
         .expect("valid")
         .expect("a function");
-    assert_eq!(function.terms()[0].to_string(), "1: A >= 0 & A <= 0");
+    assert_eq!(function.terms()[0].to_string(), "1: A >= 0");
 }
 
 #[test]
@@ -278,7 +293,7 @@ fn large_inputs_are_accepted_or_rejected_quickly() {
     let with_expression = |expression: &str| {
         let text = document(&format!(
             "<node id=\"A\"><value val=\"1\"><exp str=\"{expression}\"/></value></node>\
-             <edge from=\"A\" to=\"A\" minvalue=\"1\" maxvalue=\"1\"/>"
+             <edge from=\"A\" to=\"A\"/><edge from=\"A\" to=\"A\" minvalue=\"2\"/>"
         ));
         text.parse::<GinsimModel>()
             .expect("valid")
