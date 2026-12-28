@@ -59,6 +59,8 @@
 //! - [`LogicalModel::boolean_encoding`] replaces multi-valued variables by Boolean ones.
 //! - [`LogicalModel::make_terms_disjoint`] changes update functions so that at most one term holds
 //!   in each state.
+//! - [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] explains how the time of these two operations is limited.
+//!   Both have a variant with another limit.
 //! - [`LogicalModel::turn_unknown_functions_into_symbols`] gives variables without an update function
 //!   a new uninterpreted function of their regulators.
 //! - [`LogicalModel::turn_unknown_constants_into_inputs`] and

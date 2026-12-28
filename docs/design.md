@@ -35,7 +35,7 @@ lives at the top level so that it can depend on the whole workspace as one unit.
 
 ```text
 io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-bma,
-                                        -> biodivine-lib-xml-dom
+                                        -> biodivine-lib-xml-dom, biodivine-lib-bdd
 ```
 
 - A format crate depends on `io-core` and on nothing else from this project — except that
@@ -154,8 +154,16 @@ format crate and conversion.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that
   a model can be built in any order.
-- Validation also finds terms that are in conflict or never used. This is a hard problem in general,
-  so the search has a fixed limit, and it says when it could not decide. It can be cancelled.
+- Validation also finds terms that are in conflict or never used. The states in which conditions hold are represented by binary decision
+  diagrams (BDDs) of `biodivine-lib-bdd`. The update functions of published models have small BDDs,
+  while a search through the states is slow for functions with many terms. A SAT solver would only be
+  better for functions that are much larger. BDDs are not visible in the public API, so the library
+  can be replaced or updated without breaking changes.
+- The size of a BDD can grow exponentially, so the analysis of each update function has a limit, and
+  validation says when it was reached. The limit counts steps instead of time, because the result for
+  a model must not depend on the speed of the computer. The default is the same everywhere for the
+  same reason. It is low enough for a browser, and applications can choose another one. The analysis
+  can also be cancelled.
 
 ## 9. Rules per format
 
@@ -164,7 +172,8 @@ Each format has its own conventions where the intermediate model needs one:
 - *TabularQual:* terms are ordered by descending level, which is what its documentation intends.
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
-  negation of the earlier ones; terms that are already disjoint are written unchanged.
+  negation of the earlier ones. Terms that are already disjoint are written unchanged, and terms that
+  are never used are left out.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
 - *Inputs* have identity functions in the intermediate model. They are written in this form to
   `.bnet` and BooleanNet, and in the form that the format has for them to the others. A variable

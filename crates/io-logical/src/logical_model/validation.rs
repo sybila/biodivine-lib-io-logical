@@ -1,10 +1,13 @@
-use crate::logical_model::search::{Satisfiability, Search, State};
+mod terms;
+
+use self::terms::validate_terms;
+use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSets};
 use crate::{
     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
     VariableName,
 };
 use biodivine_lib_io_core::Severity;
-use cancel_this::{Cancellable, is_cancelled};
+use cancel_this::Cancellable;
 use std::collections::{HashMap, HashSet};
 
 /// A problem that [`LogicalModel::validate`] found.
@@ -23,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 /// | `conflicting-terms` | warning | two terms with different levels hold in the same state |
 /// | `unreachable-term` | warning | a term is never used |
 /// | `not-decidable` | warning | whether two terms with different levels hold in the same state depends on an uninterpreted function |
-/// | `analysis-too-large` | warning | whether a term is conflicting or unreachable is too difficult to decide |
+/// | `analysis-too-large` | warning | an update function is too large to find all of its problems |
 ///
 /// Terms are identified by their position in [`UpdateFunction::terms`], starting at zero. The
 /// messages count them from one.
@@ -151,16 +154,12 @@ pub enum ValidationIssue {
         /// The position of the term.
         term: usize,
     },
-    /// The term could not be compared with the others, because the conditions are too large.
-    #[error(
-        "whether term {} of `{variable}` is compatible with the others is too difficult to decide",
-        .term + 1
-    )]
+    /// The analysis of an update function was stopped by its limit, so some problems of this variable
+    /// can be missing.
+    #[error("the update function of `{variable}` is too large to find all of its problems")]
     AnalysisTooLarge {
         /// The variable with the update function.
         variable: VariableName,
-        /// The position of the term.
-        term: usize,
     },
 }
 
@@ -211,7 +210,7 @@ impl ValidationIssue {
             | ValidationIssue::ConflictingTerms { variable, .. }
             | ValidationIssue::UnreachableTerm { variable, .. }
             | ValidationIssue::NotDecidable { variable, .. }
-            | ValidationIssue::AnalysisTooLarge { variable, .. } => variable,
+            | ValidationIssue::AnalysisTooLarge { variable } => variable,
             ValidationIssue::UnknownVariableInRegulation { target, .. }
             | ValidationIssue::ThresholdTooHigh { target, .. } => target,
         }
@@ -219,7 +218,7 @@ impl ValidationIssue {
 }
 
 /// Describes a state at the end of a sentence.
-fn display_state(state: &State) -> String {
+fn display_state(state: &[(VariableName, Level)]) -> String {
     if state.is_empty() {
         return " in every state".to_owned();
     }
@@ -260,16 +259,27 @@ impl LogicalModel {
     /// assert_eq!(issues[0].code(), "unknown-variable");
     /// ```
     ///
+    /// # Limits
+    ///
+    /// To compare the terms of an update function in all states is a hard problem in
+    /// general. The analysis of a function therefore stops after [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] steps,
+    /// and an issue says so. Use [`LogicalModel::validate_with_limit`] for another limit.
+    ///
     /// # Errors
     ///
-    /// The check of update functions with many terms can take long. The result is an error only when
-    /// a trigger of the [`cancel_this`] crate stops it.
+    /// The result is an error only when a trigger of the [`cancel_this`] crate stops the check.
     pub fn validate(&self) -> Cancellable<Vec<ValidationIssue>> {
-        let search = Search::new(self);
-        let mut max_levels = HashMap::new();
-        for variable in self.variables() {
-            max_levels.insert(variable.name(), variable.max_level());
-        }
+        self.validate_with_limit(Self::DEFAULT_ANALYSIS_LIMIT)
+    }
+
+    /// The same as [`LogicalModel::validate`], but the analysis of each update function can take at
+    /// most `max_steps`. See [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] for the meaning of a step.
+    ///
+    /// # Errors
+    ///
+    /// The result is an error only when a trigger of the [`cancel_this`] crate stops the check.
+    pub fn validate_with_limit(&self, max_steps: usize) -> Cancellable<Vec<ValidationIssue>> {
+        let max_levels = MaxLevels::new(self);
         let functions = self.functions().iter();
         let functions: HashMap<&FunctionName, &FunctionSymbol> =
             functions.map(|it| (it.name(), it)).collect();
@@ -283,7 +293,7 @@ impl LogicalModel {
             let mut unknown = Vec::new();
             visit_expressions(variable, &mut |expression| {
                 if let LevelExpression::Variable(name) = expression
-                    && !max_levels.contains_key(name)
+                    && max_levels.of_variable(name).is_none()
                 {
                     unknown.push(name);
                 }
@@ -298,15 +308,28 @@ impl LogicalModel {
             }));
             validate_calls(variable, &max_levels, &functions, &mut issues);
             // When a variable is unknown, the result of the analysis would only be confusing.
-            if reported.is_empty() {
-                validate_terms(&search, variable, &mut issues)?;
+            if reported.is_empty()
+                && let Some(function) = variable.update_function()
+            {
+                let result =
+                    StateSets::new(&max_levels, function, max_steps).and_then(|mut sets| {
+                        validate_terms(variable.name(), function, &mut sets, &mut issues)
+                    });
+                match result {
+                    Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
+                    Err(Interrupted::TooLarge) => {
+                        let variable = variable.name().clone();
+                        issues.push(ValidationIssue::AnalysisTooLarge { variable });
+                    }
+                    Ok(()) => {}
+                }
             }
         }
         for regulation in self.regulations() {
             let source_name = regulation.source().clone();
             let target = regulation.target().clone();
-            let maximum = max_levels.get(&source_name).copied();
-            if maximum.is_none() || !max_levels.contains_key(&target) {
+            let maximum = max_levels.of_variable(&source_name);
+            if maximum.is_none() || max_levels.of_variable(&target).is_none() {
                 issues.push(ValidationIssue::UnknownVariableInRegulation {
                     source_name: source_name.clone(),
                     target: target.clone(),
@@ -340,16 +363,10 @@ fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a Level
 /// reported once for each variable.
 fn validate_calls(
     variable: &Variable,
-    max_levels: &HashMap<&VariableName, Level>,
+    max_levels: &MaxLevels<'_>,
     functions: &HashMap<&FunctionName, &FunctionSymbol>,
     issues: &mut Vec<ValidationIssue>,
 ) {
-    // The highest level of an expression, or `None` when it uses something that does not exist.
-    let max_level = |expression: &LevelExpression| match expression {
-        LevelExpression::Variable(name) => max_levels.get(name).copied(),
-        LevelExpression::Call { function, .. } => functions.get(function).map(|it| it.max_level()),
-        LevelExpression::Condition(_) => Some(Level::ONE),
-    };
     let mut reported = HashSet::new();
     let mut report = |issue: ValidationIssue| {
         if reported.insert(issue.clone()) {
@@ -380,7 +397,7 @@ fn validate_calls(
         }
         let maximums = symbol.argument_levels().iter();
         for (argument, (expression, maximum)) in arguments.iter().zip(maximums).enumerate() {
-            if let Some(found) = max_level(expression)
+            if let Some(found) = max_levels.of(expression)
                 && found > *maximum
             {
                 report(ValidationIssue::ArgumentLevelTooHigh {
@@ -393,71 +410,4 @@ fn validate_calls(
             }
         }
     });
-}
-
-/// Finds terms that are in conflict with an earlier one, and terms that are never used.
-fn validate_terms(
-    search: &Search<'_>,
-    variable: &Variable,
-    issues: &mut Vec<ValidationIssue>,
-) -> Cancellable<()> {
-    let Some(function) = variable.update_function() else {
-        return Ok(());
-    };
-    let name = || variable.name().clone();
-    let terms = function.terms();
-    for (index, term) in terms.iter().enumerate() {
-        is_cancelled!()?;
-        let mut not_decidable = false;
-        let mut too_large = false;
-
-        // The term is used when it holds and the earlier ones do not.
-        let mut query = vec![(term.condition(), true)];
-        query.extend(terms[..index].iter().map(|it| (it.condition(), false)));
-        match search.satisfy(&query)? {
-            Satisfiability::Satisfiable(_) => {}
-            Satisfiability::Unsatisfiable => {
-                issues.push(ValidationIssue::UnreachableTerm {
-                    variable: name(),
-                    term: index,
-                });
-            }
-            // The term is used for some of the possible functions, which is not a problem.
-            Satisfiability::NotDecidable => {}
-            Satisfiability::TooLarge => too_large = true,
-        }
-
-        for (first, earlier) in terms[..index].iter().enumerate() {
-            if earlier.level() == term.level() {
-                continue;
-            }
-            match search.satisfy(&[(earlier.condition(), true), (term.condition(), true)])? {
-                Satisfiability::Satisfiable(state) => {
-                    issues.push(ValidationIssue::ConflictingTerms {
-                        variable: name(),
-                        first,
-                        second: index,
-                        state,
-                    });
-                }
-                Satisfiability::Unsatisfiable => {}
-                Satisfiability::NotDecidable => not_decidable = true,
-                Satisfiability::TooLarge => too_large = true,
-            }
-        }
-
-        if not_decidable {
-            issues.push(ValidationIssue::NotDecidable {
-                variable: name(),
-                term: index,
-            });
-        }
-        if too_large {
-            issues.push(ValidationIssue::AnalysisTooLarge {
-                variable: name(),
-                term: index,
-            });
-        }
-    }
-    Ok(())
 }

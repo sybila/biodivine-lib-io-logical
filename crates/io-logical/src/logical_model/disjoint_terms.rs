@@ -1,4 +1,4 @@
-use crate::logical_model::search::{Satisfiability, Search};
+use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSets};
 use crate::{Condition, LogicalModel, Term, UpdateFunction};
 use cancel_this::Cancellable;
 
@@ -9,15 +9,35 @@ impl LogicalModel {
     /// The first term that holds decides the result of an update function, so a condition can
     /// overlap with the conditions before it. Some formats, such as SBML-qual, do not have this
     /// rule and need conditions that do not overlap. This method adds the negation of the earlier
-    /// conditions where it is necessary. Terms that already do not overlap are not changed.
+    /// conditions where it is necessary. Terms that already do not overlap are not changed, and terms
+    /// that are never used are removed.
+    ///
+    /// The analysis of an update function stops after [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] steps.
+    /// The remaining terms of the function are then changed even if it is not necessary. Use
+    /// [`LogicalModel::make_terms_disjoint_with_limit`] for another limit.
     ///
     /// # Errors
     ///
-    /// The search for overlaps can take long for large functions. The result is an error only when
-    /// a trigger of the [`cancel_this`] crate stops it.
+    /// The result is an error only when a trigger of the [`cancel_this`] crate stops the analysis. The
+    /// model is not changed in this case.
     pub fn make_terms_disjoint(&mut self) -> Cancellable<()> {
-        let search = Search::new(self);
-        let make_disjoint = |function: &UpdateFunction| disjoint_function(&search, function);
+        self.make_terms_disjoint_with_limit(Self::DEFAULT_ANALYSIS_LIMIT)
+    }
+
+    /// The same as [`LogicalModel::make_terms_disjoint`], but the analysis of each update function can
+    /// take at most `max_steps`. See [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] for the meaning of a
+    /// step.
+    ///
+    /// # Errors
+    ///
+    /// The result is an error only when a trigger of the [`cancel_this`] crate stops the analysis. The
+    /// model is not changed in this case.
+    pub fn make_terms_disjoint_with_limit(&mut self, max_steps: usize) -> Cancellable<()> {
+        let max_levels = MaxLevels::new(self);
+        let make_disjoint = |function: &UpdateFunction| {
+            let overlaps = find_overlaps(function, &max_levels, max_steps)?;
+            Ok(add_negations(function, &overlaps))
+        };
         let functions = self.variables.iter().map(|it| it.update_function());
         let functions: Vec<Option<UpdateFunction>> = functions
             .map(|it| it.map(make_disjoint).transpose())
@@ -31,21 +51,69 @@ impl LogicalModel {
     }
 }
 
-fn disjoint_function(
-    search: &Search<'_>,
+/// For each term, the earlier terms that can hold in the same state, or `None` when the term is never
+/// used. When the analysis is too large, these are all earlier terms.
+fn find_overlaps(
     function: &UpdateFunction,
-) -> Cancellable<UpdateFunction> {
-    let mut terms: Vec<Term> = Vec::new();
+    max_levels: &MaxLevels<'_>,
+    max_steps: usize,
+) -> Cancellable<Vec<Option<Vec<usize>>>> {
+    let mut overlaps = Vec::new();
+    match compare_terms(function, max_levels, max_steps, &mut overlaps) {
+        Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
+        Err(Interrupted::TooLarge) => {
+            let remaining = overlaps.len()..function.terms().len();
+            overlaps.extend(remaining.map(|index| Some((0..index).collect())));
+        }
+        Ok(()) => {}
+    }
+    Ok(overlaps)
+}
+
+fn compare_terms(
+    function: &UpdateFunction,
+    max_levels: &MaxLevels<'_>,
+    max_steps: usize,
+    overlaps: &mut Vec<Option<Vec<usize>>>,
+) -> Result<(), Interrupted> {
+    let mut sets = StateSets::new(max_levels, function, max_steps)?;
+    // The positions of the terms that are used, and the states in which they hold.
+    let mut states: Vec<(usize, StateSet)> = Vec::new();
+    let mut covered = sets.empty();
     for (index, term) in function.terms().iter().enumerate() {
-        let mut parts = vec![term.condition().clone()];
-        for earlier in &function.terms()[..index] {
-            let both = [(term.condition(), true), (earlier.condition(), true)];
-            // When the search cannot decide, the negation is necessary to be sure.
-            if search.satisfy(&both)? != Satisfiability::Unsatisfiable {
-                parts.push(!earlier.condition().clone());
+        let holds = sets.satisfying(term.condition())?;
+        if sets.is_subset(&holds, &covered)? {
+            overlaps.push(None);
+            continue;
+        }
+        let mut overlapping = Vec::new();
+        // Most terms do not overlap, so it is not necessary to compare all pairs.
+        if !sets.are_disjoint(&holds, &covered)? {
+            for (index, earlier) in &states {
+                if !sets.are_disjoint(&holds, earlier)? {
+                    overlapping.push(*index);
+                }
             }
         }
-        terms.push(Term::new(term.level(), Condition::and(parts)));
+        covered = sets.union(&covered, &holds)?;
+        states.push((index, holds));
+        overlaps.push(Some(overlapping));
     }
-    Ok(UpdateFunction::new(terms, function.default_level()))
+    Ok(())
+}
+
+fn add_negations(function: &UpdateFunction, overlaps: &[Option<Vec<usize>>]) -> UpdateFunction {
+    let terms = function.terms();
+    let disjoint = terms
+        .iter()
+        .zip(overlaps)
+        .filter_map(|(term, overlapping)| {
+            let negations = overlapping
+                .as_ref()?
+                .iter()
+                .map(|index| !terms[*index].condition().clone());
+            let parts = [term.condition().clone()].into_iter().chain(negations);
+            Some(Term::new(term.level(), Condition::and(parts)))
+        });
+    UpdateFunction::new(disjoint.collect(), function.default_level())
 }

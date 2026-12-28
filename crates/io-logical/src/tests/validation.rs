@@ -220,31 +220,56 @@ fn parity(count: usize) -> LogicalModel {
 
 #[test]
 fn large_analyses_are_limited() {
-    assert!(problems(&parity(6)).is_empty());
-    let variables: Vec<String> = (0..2_000).map(|index| format!("x{index}")).collect();
-    let mut model = model(&[]);
-    for variable in &variables {
-        model
-            .add_variable(crate::Variable::new(name(variable)))
-            .unwrap();
-    }
-    // The first term does not hold only when all variables are inactive.
-    let any = Condition::or(variables.iter().map(|it| at_least(it, 1)));
-    let none = function(&[(1, !any.clone())], 0);
-    let mut variable = crate::Variable::new(name("y"));
-    let y = function(&[(1, any), (0, Condition::True)], 0);
-    variable.set_update_function(Some(y)).unwrap();
-    model.add_variable(variable).unwrap();
+    let model = parity(6);
+    assert!(problems(&model).is_empty());
+    let issues = model.validate_with_limit(100).unwrap();
+    let message = "the update function of `y` is too large to find all of its problems";
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].to_string(), message);
+    assert_eq!(issues[0].code(), "analysis-too-large");
+    assert_eq!(issues[0].variable(), &name("y"));
+    assert_eq!(issues[0].severity(), Severity::Warning);
+}
+
+#[test]
+fn the_default_limit_stops_a_function_that_grows_exponentially() {
+    let names: Vec<String> = (0..60).map(|index| format!("x{index}")).collect();
+    let mut variables: Vec<_> = names.iter().map(|name| (name.as_str(), 1, None)).collect();
+    // The first term gives an order of variables that is not good for the second one.
+    let all = Condition::and(names.iter().map(|it| at_least(it, 1)));
+    let (first, second) = names.split_at(30);
+    let pairs = first.iter().zip(second);
+    let pairs = pairs.map(|(a, b)| Condition::and([at_least(a, 1), at_least(b, 1)]));
+    let y = function(&[(1, all), (1, Condition::or(pairs))], 0);
+    variables.push(("y", 1, Some(y)));
+    let model = model(&variables);
     let issues = model.validate().unwrap();
     let codes: Vec<_> = issues.iter().map(ValidationIssue::code).collect();
-    assert_eq!(codes, ["conflicting-terms", "analysis-too-large"]);
+    assert_eq!(codes, ["analysis-too-large"]);
+}
 
-    model.set_update_function(&name("y"), Some(none)).unwrap();
-    let message = "whether term 1 of `y` is compatible with the others is too difficult to decide";
-    assert_eq!(problems(&model), [message]);
-    let issue = &model.validate().unwrap()[0];
-    assert_eq!(issue.variable(), &name("y"));
-    assert_eq!(issue.severity(), Severity::Warning);
+#[test]
+fn functions_with_many_variables_are_analyzed() {
+    let names: Vec<String> = (0..2_000).map(|index| format!("x{index}")).collect();
+    let mut variables: Vec<_> = names.iter().map(|name| (name.as_str(), 1, None)).collect();
+    // The first term does not hold only when all variables are inactive.
+    let any = Condition::or(names.iter().map(|it| at_least(it, 1)));
+    let y = function(&[(1, any.clone()), (0, Condition::True), (0, !any)], 0);
+    variables.push(("y", 1, Some(y)));
+    assert_eq!(
+        problems(&model(&variables)),
+        [
+            "terms 1 and 2 of `y` have different levels, but both hold when `x0` = 1",
+            "term 3 of `y` is never used",
+        ]
+    );
+}
+
+#[test]
+fn functions_with_many_levels_are_analyzed() {
+    let mut model = model(&[("x", 100, None)]);
+    model.turn_unknown_constants_into_inputs();
+    assert_eq!(problems(&model), [""; 0]);
 }
 
 #[test]
@@ -316,6 +341,16 @@ fn the_analysis_agrees_with_all_states() {
                     term,
                 };
                 assert!(has_call || is_used(term) || issues.contains(&expected));
+                for first in 0..term {
+                    let levels = [first, term].map(|it| function.terms()[it].level());
+                    let both = states.iter().any(|it| holds(first, it) && holds(term, it));
+                    let is_reported = issues.iter().any(|it| {
+                        matches!(it, ValidationIssue::ConflictingTerms { variable: name, first: a, second: b, .. }
+                            if name == variable.name() && (*a, *b) == (first, term))
+                    });
+                    let is_conflict = both && levels[0] != levels[1];
+                    assert!(has_call || is_reported == is_conflict);
+                }
             }
         }
     }

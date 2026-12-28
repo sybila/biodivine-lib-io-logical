@@ -1,6 +1,6 @@
 mod boolean_encoding;
 mod disjoint_terms;
-mod search;
+mod state_set;
 mod unique_names;
 mod unknown_functions;
 mod validation;
@@ -55,6 +55,23 @@ pub struct LogicalModel {
 }
 
 impl LogicalModel {
+    /// The default limit for the analysis of one update function: the number of *steps* that it can
+    /// take.
+    ///
+    /// [`LogicalModel::validate`] and [`LogicalModel::make_terms_disjoint`] compare the conditions of
+    /// an update function in all states. This is fast for functions of published models, but the time
+    /// and memory can grow exponentially with the number of variables. The limit prevents that such a
+    /// function blocks the program.
+    ///
+    /// The time and memory are roughly proportional to the number of steps. In the worst case, the
+    /// default limit corresponds to about one second and a few hundred megabytes. Most functions need
+    /// less than a hundred steps, and the largest one in a collection of over 300 published models
+    /// needs two million. A lower limit is useful when there is not much memory, such as in a browser.
+    ///
+    /// The number of steps does not depend on the computer, so the result for a model is the same
+    /// everywhere. However, it can change with a new version of this crate.
+    pub const DEFAULT_ANALYSIS_LIMIT: usize = 5_000_000;
+
     /// Creates an empty model.
     pub fn new() -> Self {
         Self::default()
