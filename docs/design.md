@@ -154,7 +154,8 @@ format crate and conversion.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that
   a model can be built in any order.
-- Validation also finds terms that are in conflict or never used. The states in which conditions hold are represented by binary decision
+- Validation also finds terms that are in conflict or never used, and regulations that do not agree
+  with the update function. The states in which conditions hold are represented by binary decision
   diagrams (BDDs) of `biodivine-lib-bdd`. The update functions of published models have small BDDs,
   while a search through the states is slow for functions with many terms. A SAT solver would only be
   better for functions that are much larger. BDDs are not visible in the public API, so the library

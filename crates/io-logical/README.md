@@ -29,7 +29,8 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 - Variables with levels up to 100, update functions, regulations and annotations.
 - Models that are not complete: variables without an update function, and uninterpreted functions.
-- Validation of models, including update functions with terms that are in conflict or never used.
+- Validation of models, including update functions with terms that are in conflict or never used, and
+  regulations that do not agree with the update function.
 - The conversion of multi-valued models to Boolean ones.
 
 Conversions between this model and the file formats will be added to this crate. The formats

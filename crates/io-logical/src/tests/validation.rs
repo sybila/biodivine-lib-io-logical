@@ -2,8 +2,8 @@ use super::random::Random;
 use super::{at_least, call, equal, evaluate, function, function_name, model, name, states};
 use crate::ComparisonOperator::GreaterOrEqual;
 use crate::{
-    Condition, Level, LevelExpression, LogicalModel, Regulation, Severity, UpdateFunction,
-    ValidationIssue,
+    Condition, Essentiality, Level, LevelExpression, LogicalModel, Regulation, Severity, Sign,
+    UpdateFunction, ValidationIssue,
 };
 
 /// The messages of all problems of the model.
@@ -269,6 +269,10 @@ fn functions_with_many_variables_are_analyzed() {
 fn functions_with_many_levels_are_analyzed() {
     let mut model = model(&[("x", 100, None)]);
     model.turn_unknown_constants_into_inputs();
+    let regulation = Regulation::new(name("x"), name("x"));
+    let regulation = regulation.with_sign(Sign::Positive);
+    let regulation = regulation.with_essentiality(Essentiality::Essential);
+    model.add_regulation(regulation).unwrap();
     assert_eq!(problems(&model), [""; 0]);
 }
 

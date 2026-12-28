@@ -1,10 +1,12 @@
+mod regulations;
 mod terms;
 
+use self::regulations::validate_regulations;
 use self::terms::validate_terms;
 use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSets};
 use crate::{
-    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
-    VariableName,
+    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Severity;
 use cancel_this::Cancellable;
@@ -25,6 +27,8 @@ use std::collections::{HashMap, HashSet};
 /// | `threshold-too-high` | error | the source of a regulation does not have the level of the threshold |
 /// | `conflicting-terms` | warning | two terms with different levels hold in the same state |
 /// | `unreachable-term` | warning | a term is never used |
+/// | `incorrect-sign` | warning | an update function does not agree with the sign of a regulation |
+/// | `incorrect-essentiality` | warning | an update function does not agree with the essentiality of a regulation |
 /// | `not-decidable` | warning | whether two terms with different levels hold in the same state depends on an uninterpreted function |
 /// | `analysis-too-large` | warning | an update function is too large to find all of its problems |
 ///
@@ -141,6 +145,46 @@ pub enum ValidationIssue {
         /// The position of the term.
         term: usize,
     },
+    /// The update function does not have the effect that the sign of a regulation describes.
+    #[error(
+        "the regulation of `{target}` by `{source_name}`{} is {}, but its effect in the update \
+         function is {}",
+        display_threshold(.threshold), display_sign(.expected), display_sign(.found)
+    )]
+    IncorrectSign {
+        /// The source of the regulation.
+        source_name: VariableName,
+        /// The target of the regulation.
+        target: VariableName,
+        /// The threshold of the regulation.
+        threshold: Option<Level>,
+        /// The sign of the regulation.
+        expected: Sign,
+        /// The sign that agrees with the update function.
+        found: Sign,
+    },
+    /// The update function depends on the source of an inessential regulation, or it does not depend on
+    /// the source of an essential one.
+    #[error(
+        "the regulation of `{target}` by `{source_name}`{} is {}",
+        display_threshold(.threshold),
+        if *.is_essential {
+            "essential, but it has no effect in the update function"
+        } else {
+            "inessential, but it has an effect in the update function"
+        }
+    )]
+    IncorrectEssentiality {
+        /// The source of the regulation.
+        source_name: VariableName,
+        /// The target of the regulation.
+        target: VariableName,
+        /// The threshold of the regulation.
+        threshold: Option<Level>,
+        /// Whether the regulation is [essential](crate::Essentiality::Essential). Otherwise, it is
+        /// [inessential](crate::Essentiality::Inessential).
+        is_essential: bool,
+    },
     /// The term could not be compared with the others, because the result depends on an
     /// uninterpreted function.
     #[error(
@@ -176,6 +220,8 @@ impl ValidationIssue {
             ValidationIssue::ThresholdTooHigh { .. } => "threshold-too-high",
             ValidationIssue::ConflictingTerms { .. } => "conflicting-terms",
             ValidationIssue::UnreachableTerm { .. } => "unreachable-term",
+            ValidationIssue::IncorrectSign { .. } => "incorrect-sign",
+            ValidationIssue::IncorrectEssentiality { .. } => "incorrect-essentiality",
             ValidationIssue::NotDecidable { .. } => "not-decidable",
             ValidationIssue::AnalysisTooLarge { .. } => "analysis-too-large",
         }
@@ -194,6 +240,8 @@ impl ValidationIssue {
             | ValidationIssue::ThresholdTooHigh { .. } => Severity::Error,
             ValidationIssue::ConflictingTerms { .. }
             | ValidationIssue::UnreachableTerm { .. }
+            | ValidationIssue::IncorrectSign { .. }
+            | ValidationIssue::IncorrectEssentiality { .. }
             | ValidationIssue::NotDecidable { .. }
             | ValidationIssue::AnalysisTooLarge { .. } => Severity::Warning,
         }
@@ -212,7 +260,9 @@ impl ValidationIssue {
             | ValidationIssue::NotDecidable { variable, .. }
             | ValidationIssue::AnalysisTooLarge { variable } => variable,
             ValidationIssue::UnknownVariableInRegulation { target, .. }
-            | ValidationIssue::ThresholdTooHigh { target, .. } => target,
+            | ValidationIssue::ThresholdTooHigh { target, .. }
+            | ValidationIssue::IncorrectSign { target, .. }
+            | ValidationIssue::IncorrectEssentiality { target, .. } => target,
         }
     }
 }
@@ -228,6 +278,20 @@ fn display_state(state: &[(VariableName, Level)]) -> String {
     format!(" when {}", levels.collect::<Vec<_>>().join(", "))
 }
 
+fn display_threshold(threshold: &Option<Level>) -> String {
+    let display = |level| format!(" with the threshold {level}");
+    threshold.map(display).unwrap_or_default()
+}
+
+fn display_sign(sign: &Sign) -> &'static str {
+    match sign {
+        Sign::Positive => "positive",
+        Sign::Negative => "negative",
+        Sign::Dual => "dual",
+        Sign::Unrestricted => "unrestricted",
+    }
+}
+
 impl LogicalModel {
     /// Checks the model, and returns all problems that were found. The list is empty when there are
     /// none.
@@ -237,8 +301,9 @@ impl LogicalModel {
     /// list. A model with problems can still be used, but the ones with
     /// [`Severity::Error`] should be fixed.
     ///
-    /// The problems of the update functions are first, in the order of the variables. The problems
-    /// of the regulations follow.
+    /// The problems of the update functions are first, in the order of the variables. This includes the
+    /// regulations that do not agree with the function of their target, unless the function is not
+    /// fully known. The other problems of the regulations follow.
     ///
     /// # Example
     ///
@@ -261,7 +326,7 @@ impl LogicalModel {
     ///
     /// # Limits
     ///
-    /// To compare the terms of an update function in all states is a hard problem in
+    /// To compare the terms and regulations of an update function in all states is a hard problem in
     /// general. The analysis of a function therefore stops after [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] steps,
     /// and an issue says so. Use [`LogicalModel::validate_with_limit`] for another limit.
     ///
@@ -283,6 +348,11 @@ impl LogicalModel {
         let functions = self.functions().iter();
         let functions: HashMap<&FunctionName, &FunctionSymbol> =
             functions.map(|it| (it.name(), it)).collect();
+        let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
+        for regulation in self.regulations() {
+            let same_target = regulations.entry(regulation.target()).or_default();
+            same_target.push(regulation);
+        }
         let mut issues = Vec::new();
         let mut seen = HashSet::new();
         for variable in self.variables() {
@@ -311,9 +381,20 @@ impl LogicalModel {
             if reported.is_empty()
                 && let Some(function) = variable.update_function()
             {
+                let regulations = regulations.get(variable.name());
+                let regulations = regulations.map_or([].as_slice(), Vec::as_slice);
                 let result =
                     StateSets::new(&max_levels, function, max_steps).and_then(|mut sets| {
-                        validate_terms(variable.name(), function, &mut sets, &mut issues)
+                        let (name, sets) = (variable.name(), &mut sets);
+                        let used = validate_terms(name, function, sets, &mut issues)?;
+                        validate_regulations(
+                            regulations,
+                            function,
+                            &used,
+                            &max_levels,
+                            sets,
+                            &mut issues,
+                        )
                     });
                 match result {
                     Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),

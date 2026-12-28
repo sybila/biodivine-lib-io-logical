@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 
 /// How the next level of a variable changes when the level of another one increases by one.
 #[derive(Default, Clone, Copy)]
-struct Effect {
-    increases: bool,
-    decreases: bool,
+pub(super) struct Effect {
+    pub(super) increases: bool,
+    pub(super) decreases: bool,
 }
 
 impl Effect {
@@ -24,7 +24,7 @@ impl Effect {
         regulation.with_sign(sign).with_essentiality(essentiality)
     }
 
-    fn meets(self, regulation: &Regulation) -> bool {
+    pub(super) fn meets(self, regulation: &Regulation) -> bool {
         let is_essential = self.increases || self.decreases;
         let sign = match regulation.sign() {
             Sign::Positive => !self.decreases,
@@ -41,7 +41,9 @@ impl Effect {
 }
 
 /// The effect of increasing each source from the level before the threshold, for each target.
-fn effects(model: &LogicalModel) -> BTreeMap<(VariableName, VariableName, Level), Effect> {
+pub(super) fn effects(
+    model: &LogicalModel,
+) -> BTreeMap<(VariableName, VariableName, Level), Effect> {
     let variables = model.variables();
     let states = states(model);
     let next = states.iter().map(|state| {

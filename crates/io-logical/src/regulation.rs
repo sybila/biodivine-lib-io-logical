@@ -40,7 +40,11 @@ pub enum Essentiality {
 /// by the update functions. The [`Sign`] and the [`Essentiality`] are requirements for the update
 /// function of the target. When the function is known, it either meets them or not. When the
 /// function is missing or has uninterpreted functions, they restrict which functions are possible.
-/// This crate does not check them.
+/// [`LogicalModel::validate`](crate::LogicalModel::validate) reports the known functions that do not
+/// meet them.
+///
+/// With a threshold, the requirements are about the difference between the threshold and the level
+/// before it. Without a threshold, they are about all levels of the source together.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, VariableName};

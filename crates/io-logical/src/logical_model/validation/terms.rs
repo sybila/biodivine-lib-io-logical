@@ -5,15 +5,17 @@ use crate::logical_model::state_set::{Interrupted, StateSet, StateSets};
 use crate::{Level, UpdateFunction, VariableName};
 use std::collections::BTreeMap;
 
-/// Adds the problems of the terms to `issues`.
+/// Adds the problems of the terms to `issues`. Returns the states in which each term is used: it
+/// holds, but the earlier ones do not.
 pub(super) fn validate_terms(
     variable: &VariableName,
     function: &UpdateFunction,
     sets: &mut StateSets<'_>,
     issues: &mut Vec<ValidationIssue>,
-) -> Result<(), Interrupted> {
+) -> Result<Vec<StateSet>, Interrupted> {
     let terms = function.terms();
     let mut states: Vec<StateSet> = Vec::new();
+    let mut used_states = Vec::new();
     // The states in which some of the earlier terms hold, all together and for each level.
     let mut covered = sets.empty();
     let mut by_level: BTreeMap<Level, StateSet> = BTreeMap::new();
@@ -69,6 +71,7 @@ pub(super) fn validate_terms(
         };
         by_level.insert(term.level(), same_level);
         states.push(holds);
+        used_states.push(used);
     }
-    Ok(())
+    Ok(used_states)
 }

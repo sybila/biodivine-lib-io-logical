@@ -171,6 +171,11 @@ impl<'a> StateSets<'a> {
         })
     }
 
+    /// Whether the conditions use an uninterpreted function, or something that is not in the model.
+    pub(crate) fn has_unknown(&self) -> bool {
+        !self.unknown.is_empty()
+    }
+
     pub(crate) fn empty(&self) -> StateSet {
         StateSet(self.bdds.mk_false())
     }
@@ -293,7 +298,7 @@ impl<'a> StateSets<'a> {
     }
 
     /// The states that are not in the set.
-    fn complement(&mut self, set: &StateSet) -> Result<StateSet, Interrupted> {
+    pub(crate) fn complement(&mut self, set: &StateSet) -> Result<StateSet, Interrupted> {
         self.use_steps(set.0.size())?;
         Ok(StateSet(set.0.not()))
     }
@@ -327,6 +332,20 @@ impl<'a> StateSets<'a> {
         second: &StateSet,
     ) -> Result<bool, Interrupted> {
         Ok(!self.has_result(&first.0, &second.0, op_function::and_not)?)
+    }
+
+    /// The states that are in the set when the level of the variable is replaced by `level`.
+    pub(crate) fn with_level(
+        &mut self,
+        set: &StateSet,
+        variable: &VariableName,
+        level: Level,
+    ) -> Result<StateSet, Interrupted> {
+        self.use_steps(set.0.size())?;
+        Ok(match self.variables.get(variable) {
+            Some(bits) => StateSet(set.0.restrict(&bits.values(level))),
+            None => set.clone(),
+        })
     }
 
     /// The levels of variables for which the state is in the set, whatever the levels of the others
