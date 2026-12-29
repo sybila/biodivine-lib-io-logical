@@ -120,7 +120,6 @@
 //! Problems in the syntax of an expression have the codes that are listed in the documentation of
 //! `biodivine-lib-io-core`.
 
-mod annotation;
 mod dialect;
 mod error;
 mod function;
@@ -132,12 +131,12 @@ mod symbols;
 mod tests;
 mod variable_name;
 
-pub use crate::annotation::Annotation;
 pub use crate::dialect::dialect;
 pub use crate::error::ModelError;
 pub use crate::model::{AeonModel, UpdateFunction};
 pub use crate::regulation::{Regulation, Sign};
 pub use crate::variable_name::VariableName;
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Annotation, Diagnostic, Expression, InvalidAnnotation, ParseError, Parsed, Position, Severity,
+    Span,
 };

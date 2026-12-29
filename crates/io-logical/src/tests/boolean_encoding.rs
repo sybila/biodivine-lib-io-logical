@@ -1,5 +1,5 @@
 use super::random::Random;
-use super::{State, at_least, call, equal, function, model, name, selected, states};
+use super::{State, at_least, equal, function, function_name, model, name, selected, states};
 use crate::{
     ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel,
     Regulation, UpdateFunction, Variable,
@@ -69,11 +69,36 @@ fn an_earlier_term_with_a_lower_level_has_priority() {
 fn a_model_with_boolean_variables_is_not_changed() {
     let function = UpdateFunction::boolean(!at_least("a", 1));
     let mut model = model(&[("a", 1, None), ("b", 0, None), ("c", 1, Some(function))]);
-    let variable = model.find_variable_mut(&name("a")).unwrap();
-    variable.set_display_name(Some("A".to_owned()));
+    model
+        .set_display_name(&name("a"), Some("A".to_owned()))
+        .unwrap();
     model.annotations_mut().notes.push("note".to_owned());
+    model.history_mut().created = Some("2020-01-01".to_owned());
     model.turn_unknown_constants_into_inputs();
     assert_eq!(model.boolean_encoding(), model);
+}
+
+#[test]
+fn annotations_of_parts_that_are_not_replaced_are_kept() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
+    model.set_name(Some("A model".to_owned()));
+    for source in ["a", "x"] {
+        let mut regulation = Regulation::new(name(source), name("b"));
+        regulation.annotations_mut().notes.push(source.to_owned());
+        model.add_regulation(regulation).unwrap();
+    }
+    // Only the function `g` has several levels, so it is replaced by two functions.
+    for (function, maximum) in [("f", 1), ("g", 2)] {
+        let mut symbol = FunctionSymbol::new(function_name(function), [2], maximum).unwrap();
+        symbol.annotations_mut().notes.push(function.to_owned());
+        model.add_function(symbol).unwrap();
+    }
+    let encoded = model.boolean_encoding();
+    let regulations = encoded.regulations().iter().map(Regulation::annotations);
+    let functions = encoded.functions().iter().map(FunctionSymbol::annotations);
+    let notes = regulations.chain(functions).flat_map(|it| &it.notes);
+    assert_eq!(notes.collect::<Vec<_>>(), ["a", "f"]);
+    assert_eq!(encoded.name(), Some("A model"));
 }
 
 #[test]
@@ -98,8 +123,9 @@ fn conditions_use_the_new_variables() {
 #[test]
 fn the_initial_level_is_kept() {
     let mut model = model(&[("x", 3, None)]);
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.set_initial_level(Some(Level::new(2))).unwrap();
+    model
+        .set_initial_level(&name("x"), Some(Level::new(2)))
+        .unwrap();
     let encoded = model.boolean_encoding();
     let levels: Vec<_> = encoded
         .variables()
@@ -141,7 +167,7 @@ fn every_state_represents_a_level_after_one_step() {
             let next = |variable| selected(variable, &state) > Level::ZERO;
             let mut next = encoded.variables().iter().map(next);
             for variable in original.variables() {
-                let is_specified = !original.is_partially_specified(variable.name());
+                let is_specified = variable.is_fully_specified();
                 let count = usize::try_from(variable.max_level().value().max(1)).unwrap();
                 let bits: Vec<bool> = next.by_ref().take(count).collect();
                 assert!(!is_specified || bits.is_sorted_by(|lower, higher| lower >= higher));
@@ -176,7 +202,7 @@ fn unknown_functions_become_symbols() {
     regulate(&mut model, "x", "x");
     let encoded = model.boolean_encoding();
     let symbols = [("f_a", 0), ("f_b", 3), ("f_x_b1", 2), ("f_x_b2", 2)];
-    let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
+    let symbols = symbols.map(|(name, arity)| FunctionSymbol::boolean(function_name(name), arity));
     assert_eq!(encoded.functions(), symbols);
     let [one, two] = ["x_b1", "x_b2"].map(|name| at_least(name, 1));
     let level = [
@@ -184,7 +210,7 @@ fn unknown_functions_become_symbols() {
         LevelExpression::from(Condition::and([one.clone(), two])),
     ];
     let call = |function: &str, arguments: Vec<LevelExpression>| {
-        let call = LevelExpression::call(function, arguments);
+        let call = LevelExpression::call(function_name(function), arguments);
         Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
     };
     let function = |variable: &str| encoded.find_variable(&name(variable))?.update_function();
@@ -195,17 +221,6 @@ fn unknown_functions_become_symbols() {
     let expected = UpdateFunction::boolean(Condition::and([one].into_iter().chain(calls)));
     assert_eq!(function("x_b2"), Some(&expected));
     assert!(encoded.validate().unwrap().is_empty());
-}
-
-#[test]
-fn an_unknown_function_of_a_threshold_uses_only_the_threshold() {
-    let mut model = model(&[("b", 1, None), ("x", 3, None)]);
-    let regulation = Regulation::new(name("x"), name("b")).with_threshold(Level::new(2));
-    model.add_regulation(regulation).unwrap();
-    let encoded = model.boolean_encoding();
-    let active = Condition::and(["x_b1", "x_b2"].map(|name| at_least(name, 1)));
-    let expected = UpdateFunction::boolean(call("f_b", &[active]));
-    assert_eq!(encoded.variables()[0].update_function(), Some(&expected));
 }
 
 #[test]

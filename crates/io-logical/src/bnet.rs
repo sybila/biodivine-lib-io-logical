@@ -7,12 +7,12 @@
 //!
 //! ```
 //! use biodivine_lib_io_bnet::BnetModel;
-//! use biodivine_lib_io_logical::{ConversionOptions, VariableName, bnet};
+//! use biodivine_lib_io_logical::{ConversionOptions, bnet};
 //!
 //! let file = "targets, factors\na, all(b, !c)\nb, a | c\n";
 //! let file: BnetModel = file.parse().expect("valid");
 //! let model = bnet::to_logical(&file).expect("not probabilistic").into_value();
-//! assert!(model.is_input(&VariableName::new("c").expect("not empty")));
+//! assert!(model.variables()[2].is_input());
 //!
 //! let options = ConversionOptions::default();
 //! let written = bnet::from_logical(&model, &options).expect("the model is Boolean");
@@ -36,16 +36,24 @@
 //! express that its function is not known. See
 //! [`LogicalModel::turn_unknown_constants_into_inputs`].
 //!
+//! # Annotations
+//!
+//! A comment that starts with `#!` is an annotation, as in an `.aeon` file. The module
+//! [`aeon`](crate::aeon) describes how annotations are read and written.
+//!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no annotations |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
+//! | `model-name-dropped` | report | the name of the model has several lines |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
@@ -63,6 +71,7 @@
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
+use crate::conversion::annotations;
 use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
@@ -123,7 +132,7 @@ pub fn to_logical(model: &BnetModel) -> Result<Conversion<LogicalModel>, Convers
         find_inputs(rule.function(), &mut seen, &mut inputs);
     }
     result.variables.extend(inputs);
-    log.dropped("comments-dropped", model.comments().count(), "comment");
+    annotations::read_comments(model.comments(), &mut result, &mut log);
     log.finish(result)
 }
 
@@ -204,7 +213,7 @@ impl Reader<'_> {
     ) -> Result<Condition, TooLarge> {
         self.is_changed = true;
         let left = self.read(left)?;
-        Ok(Condition::or([!left, self.read(right)?]))
+        Ok(Condition::implies(left, self.read(right)?))
     }
 
     fn read_call(&mut self, name: &str, arguments: &[Expression]) -> Result<Condition, TooLarge> {
@@ -255,7 +264,7 @@ pub fn from_logical(
     let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
     log.dropped_initial_levels(&model);
-    log.dropped_descriptions(&model);
+    let comments = annotations::write_comments(&model, &mut log);
 
     let syntax = Syntax {
         not: "!",
@@ -265,6 +274,10 @@ pub fn from_logical(
         function_name: &|_| None,
     };
     let mut result = BnetModel::new();
+    for comment in comments {
+        let added = result.add_comment(comment);
+        added.expect("an annotation has one line");
+    }
     for variable in model.variables() {
         let Some(function) = variable.update_function() else {
             continue;

@@ -4,12 +4,13 @@ use std::fmt::{self, Display};
 
 /// How serious a diagnostic is.
 ///
-/// The set is closed by definition: a diagnostic either stops the parse or does not.
+/// The values are ordered from the most serious one to the least serious one. Only an error stops a
+/// parse.
 ///
 /// ```
 /// use biodivine_lib_io_core::Severity;
 ///
-/// assert!(Severity::Error < Severity::Warning);
+/// assert!(Severity::Error < Severity::Warning && Severity::Warning < Severity::Info);
 /// assert_eq!(Severity::Error.to_string(), "error");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -19,6 +20,9 @@ pub enum Severity {
     /// The input parses, but something in it is unusual; the result carries the diagnostic as
     /// a warning.
     Warning,
+    /// Nothing is wrong as far as it is known, but the reader should know about it. For example, a
+    /// check could not find out if there is a problem.
+    Info,
 }
 
 impl Severity {
@@ -33,6 +37,7 @@ impl Display for Severity {
         match self {
             Severity::Error => f.write_str("error"),
             Severity::Warning => f.write_str("warning"),
+            Severity::Info => f.write_str("info"),
         }
     }
 }
@@ -44,7 +49,7 @@ impl Display for Severity {
 /// - a **code**, a stable identifier in kebab-case (for example `unexpected-character`) that
 ///   programs can match on instead of the message text. Each crate lists its codes
 ///   in its documentation; the codes for expressions are in the [documentation of this crate](crate).
-/// - a [`Severity`]: an error fails the parse, a warning is accepted with.
+/// - a [`Severity`]: only an error fails the parse.
 /// - a [`Span`] pointing at the offending source, and the [`Position`] of the start of that
 ///   span (1-based line and 1-based character column), resolved when the diagnostic is created.
 /// - a **message** that says what is wrong and what was expected.
@@ -127,7 +132,7 @@ impl Diagnostic {
         &self.code
     }
 
-    /// Whether the problem is an error or a warning.
+    /// How serious the problem is.
     pub fn severity(&self) -> Severity {
         self.severity
     }
