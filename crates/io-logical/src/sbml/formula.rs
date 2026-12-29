@@ -3,7 +3,7 @@
 use super::element_name;
 use super::write::Writer;
 use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
-use crate::conversion::boolean::{Expansion, TooLarge};
+use crate::conversion::boolean::{Expansion, TooLarge, UninterpretedFunction};
 use crate::{ComparisonOperator, Condition, Level, LevelExpression, VariableName};
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_sbml::xml::XmlElement;
@@ -269,7 +269,9 @@ pub(super) fn write_condition(
                 LevelExpression::Variable(variable) => {
                     write_comparison(writer, parent, variable, *operator, *level)
                 }
-                LevelExpression::Call { function, .. } => Err(no_functions(function)),
+                LevelExpression::Call { function, .. } => {
+                    Err(UninterpretedFunction::new(function).message())
+                }
                 LevelExpression::Condition(inner) => {
                     let condition =
                         Condition::comparison(inner.as_ref().clone(), *operator, *level);
@@ -286,10 +288,6 @@ pub(super) fn write_condition(
         write_condition(writer, &apply, part, depth + 1)?;
     }
     Ok(())
-}
-
-fn no_functions(function: &str) -> String {
-    format!("the format has no uninterpreted functions, such as `{function}`")
 }
 
 fn write_constant(writer: &mut Writer, parent: &Element, name: &str) -> Result<(), String> {

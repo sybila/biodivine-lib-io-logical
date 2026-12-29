@@ -4,10 +4,12 @@
 use crate::conversion::log::Log;
 use crate::conversion::names::rename_variables;
 use crate::{
-    ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, FunctionSymbol,
-    Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, VariableName,
+    ComparisonOperator, Condition, ConversionError, ConversionOptions, Dynamics, FunctionName,
+    FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, Variable,
+    VariableName,
 };
 use biodivine_lib_io_core::{Expression, Span};
+use std::collections::HashSet;
 
 /// What to do with variables that have no update function.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,11 +73,7 @@ pub(crate) fn prepare(
     } else {
         // These are the descriptions of the variables that are replaced.
         let encoded = model.boolean_encoding();
-        let mut replaced = model.clone();
-        let is_kept = |it: &crate::Variable| encoded.find_variable(it.name()).is_none();
-        replaced.variables.retain(is_kept);
-        *replaced.annotations_mut() = crate::Annotations::new();
-        log.dropped_descriptions(&replaced);
+        log.dropped_details(&find_replaced(&model, &encoded), 0);
         encoded
     };
     rename_variables(&mut result, options.renaming(), is_valid_name, log);
@@ -84,6 +82,37 @@ pub(crate) fn prepare(
         require_functions(&mut result, log);
     }
     Ok(result)
+}
+
+/// The variables, regulations and functions that are not in the encoded model.
+fn find_replaced(model: &LogicalModel, encoded: &LogicalModel) -> LogicalModel {
+    let variables: HashSet<_> = encoded.variables.iter().map(Variable::name).collect();
+    let functions: HashSet<_> = encoded.functions.iter().map(FunctionSymbol::name).collect();
+    let is_kept = |it: &&Regulation| {
+        [it.source(), it.target()]
+            .iter()
+            .all(|it| variables.contains(it))
+    };
+    let mut result = LogicalModel::new();
+    result.variables = model
+        .variables
+        .iter()
+        .filter(|it| !variables.contains(it.name()))
+        .cloned()
+        .collect();
+    result.regulations = model
+        .regulations
+        .iter()
+        .filter(|it| !is_kept(it))
+        .cloned()
+        .collect();
+    result.functions = model
+        .functions
+        .iter()
+        .filter(|it| !functions.contains(it.name()))
+        .cloned()
+        .collect();
+    result
 }
 
 /// Turns unknown constants into inputs, and reports an error for every other variable without an
@@ -100,7 +129,7 @@ pub(crate) fn require_functions(model: &mut LogicalModel, log: &mut Log) {
 
 /// Turns unknown constants into inputs, for formats that have no unknown functions.
 pub(crate) fn turn_constants_into_inputs(model: &mut LogicalModel, log: &mut Log) {
-    let is_missing = |it: &crate::Variable| it.update_function().is_none();
+    let is_missing = |it: &Variable| it.update_function().is_none();
     let before: Vec<bool> = model.variables.iter().map(is_missing).collect();
     model.turn_unknown_constants_into_inputs();
     for (variable, was_missing) in model.variables.iter().zip(before) {
@@ -126,7 +155,7 @@ pub(crate) struct Syntax<'a> {
     pub(crate) constant: fn(bool) -> Expression,
     /// The name that is written for an uninterpreted function, or `None` when the format has no
     /// such functions.
-    pub(crate) function_name: &'a dyn Fn(&str) -> Option<String>,
+    pub(crate) function_name: &'a dyn Fn(&FunctionName) -> Option<String>,
 }
 
 /// Writes the comparison of a variable with a level.
@@ -134,11 +163,11 @@ pub(crate) type WriteComparison<'a> =
     &'a dyn Fn(&VariableName, ComparisonOperator, Level) -> Expression;
 
 /// The format has no uninterpreted functions.
-pub(crate) struct UninterpretedFunction(String);
+pub(crate) struct UninterpretedFunction(FunctionName);
 
 impl UninterpretedFunction {
-    pub(crate) fn new(name: &str) -> Self {
-        Self(name.to_owned())
+    pub(crate) fn new(name: &FunctionName) -> Self {
+        Self(name.clone())
     }
 
     pub(crate) fn message(&self) -> String {
@@ -276,7 +305,7 @@ impl Syntax<'_> {
 
     fn write_call(
         &self,
-        function: &str,
+        function: &FunctionName,
         arguments: &[LevelExpression],
         write_comparison: WriteComparison<'_>,
     ) -> Result<Expression, UninterpretedFunction> {
@@ -349,8 +378,9 @@ impl Expansion {
         left: Condition,
         right: Condition,
     ) -> Result<Condition, TooLarge> {
-        let only_left = Condition::and([self.repeat(&left)?, !self.repeat(&right)?]);
-        Ok(Condition::or([only_left, Condition::and([!left, right])]))
+        self.spend(left.size())?;
+        self.spend(right.size())?;
+        Ok(Condition::xor(left, right))
     }
 
     /// The condition that both operands hold, or none of them.
@@ -359,8 +389,9 @@ impl Expansion {
         left: Condition,
         right: Condition,
     ) -> Result<Condition, TooLarge> {
-        let both = Condition::and([self.repeat(&left)?, self.repeat(&right)?]);
-        Ok(Condition::or([both, Condition::and([!left, !right])]))
+        self.spend(left.size())?;
+        self.spend(right.size())?;
+        Ok(Condition::iff(left, right))
     }
 
     /// The condition that `on_true` holds if `condition` does, and `on_false` otherwise.

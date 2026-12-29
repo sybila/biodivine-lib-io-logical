@@ -1,12 +1,12 @@
 use super::super::random::Random;
-use super::super::{at_least, equal, function, model, name};
+use super::super::{at_least, equal, find, function, model, name};
 use super::{
     add_regulation, assert_same_behavior, check_level_expressions, check_multi_valued_errors,
     codes, deepest_function, deepest_mixed_function, permissive, reasons, report,
 };
 use crate::ginsim::{from_logical, to_logical};
 use crate::{
-    Annotation, Condition, ConversionOptions, Essentiality, Level, LogicalModel, Person,
+    Annotation, Condition, ConversionOptions, Essentiality, Level, LogicalModel, Person, Property,
     Regulation, Sign,
 };
 use biodivine_lib_io_ginsim::GinsimModel;
@@ -87,6 +87,7 @@ fn update_functions_are_read() {
              [maximum-level-raised]",
             "`d`: the variable has no update function, so GINsim keeps it at the level 0 \
              [missing-update-function]",
+            "`b`: several regulations by `a` are one regulation [regulations-merged]",
         ]
     );
     let model = read(&file);
@@ -105,25 +106,19 @@ fn update_functions_are_read() {
         ],
         0,
     );
-    assert!(model.is_input(&name("a")));
+    assert!(find(&model, "a").is_input());
     assert_eq!(functions[1], Some(&b));
     assert_eq!(functions[3], None);
-    let regulations = model.regulations().iter().map(|it| {
-        let threshold = it.threshold().map(Level::value);
-        (
-            it.source().as_str(),
-            it.target().as_str(),
-            threshold,
-            it.sign(),
-        )
-    });
+    let regulations = model
+        .regulations()
+        .iter()
+        .map(|it| (it.source().as_str(), it.target().as_str(), it.sign()));
     assert_eq!(
         regulations.collect::<Vec<_>>(),
         [
-            ("a", "b", Some(1), Sign::Positive),
-            ("a", "b", Some(2), Sign::Negative),
-            ("b", "b", None, Sign::Dual),
-            ("b", "c", None, Sign::Unrestricted),
+            ("a", "b", Sign::Dual),
+            ("b", "b", Sign::Dual),
+            ("b", "c", Sign::Unrestricted),
         ]
     );
 }
@@ -169,26 +164,27 @@ fn losses_of_reading_are_reported() {
         [
             "1 update function is not included [input-functions-dropped]",
             "1 regulation is not included [regulations-dropped]",
-            "1 threshold is not included [thresholds-dropped]",
-            "annotations of edges are added to their targets (2) [annotations-moved]",
+            "`a`: several regulations by `a` are one regulation [regulations-merged]",
+            "`a`: the edges from `i` begin at other levels than the ones that the update function \
+             uses, so these levels are not included [thresholds-dropped]",
+            "`a`: the edges from `a` begin at other levels than the ones that the update function \
+             uses, so these levels are not included [thresholds-dropped]",
             "2 layout settings are not included [layout-dropped]",
             "2 other elements are not included [unknown-content-dropped]",
-            "1 model identifier is not included [model-id-dropped]",
         ]
     );
     let model = read(&model);
     let a = &model.variables()[1];
     assert_eq!(a.display_name(), Some("Gene"));
     assert_eq!(a.annotations().links, [Annotation::new("link", "pubmed:1")]);
-    assert_eq!(a.annotations().notes, ["note", "edge"]);
+    assert_eq!(a.annotations().notes, ["note"]);
+    assert_eq!(model.regulations()[1].annotations().notes, ["edge"]);
+    let id = Property::new(["id"], "mine");
+    assert_eq!(model.annotations().properties, [id]);
+    assert_eq!(write(&model).id(), Some("mine"));
     let regulations = model.regulations().iter();
-    let regulations: Vec<_> = regulations.map(|it| (it.threshold(), it.sign())).collect();
-    let expected = [
-        (None, Sign::Unrestricted),
-        (Some(Level::ONE), Sign::Positive),
-        (Some(Level::new(2)), Sign::Negative),
-    ];
-    assert_eq!(regulations, expected);
+    let signs: Vec<_> = regulations.map(Regulation::sign).collect();
+    assert_eq!(signs, [Sign::Unrestricted, Sign::Dual]);
 }
 
 #[test]
@@ -272,61 +268,47 @@ fn conditions_get_the_edges_that_they_need() {
 }
 
 #[test]
-fn regulations_and_functions_share_edges() {
-    let regulation = |level: Option<u32>, sign| {
-        let regulation = Regulation::new(name("a"), name("b")).with_sign(sign);
-        match level {
-            Some(level) => regulation.with_threshold(Level::new(level)),
-            None => regulation,
-        }
-    };
-    let convert = |level: u32, regulations: Vec<Regulation>| {
-        let mut model = regulated(&[(1, at_least("a", level))], 0);
-        model.regulations = regulations;
+fn edges_have_the_sign_of_the_regulation() {
+    let convert = |condition: Condition, sign| {
+        let mut model = regulated(&[(1, condition)], 0);
+        let mut regulation = Regulation::new(name("a"), name("b")).with_sign(sign);
+        regulation.annotations_mut().notes.push("note".to_owned());
+        model.add_regulation(regulation).unwrap();
+        // Some of the functions also depend on `b`.
+        add_regulation(&mut model, "b", "b");
         let written = from_logical(&model, &ConversionOptions::default()).unwrap();
-        assert_same_behavior(&model, &read(written.value()));
-        let codes = codes(written.report()).join(" ");
-        (edges(written.value()).join(", "), codes)
+        assert_eq!(written.report(), []);
+        let again = to_logical(written.value()).unwrap();
+        assert_eq!(again.value().regulations(), model.regulations());
+        assert!(!codes(again.report()).contains(&"thresholds-dropped"));
+        let mut edges = edges(written.value());
+        assert_eq!(edges.pop().unwrap(), "b:b - - Unknown");
+        edges.join(", ")
     };
-    let expect = |edges: &str, codes: &str| (edges.to_owned(), codes.to_owned());
-    // A model without thresholds stays the same.
-    let general = regulation(None, Sign::Positive);
+    let positive = Sign::Positive;
+    assert_eq!(convert(at_least("a", 1), positive), "a:b - - Positive");
+    assert_eq!(convert(at_least("a", 2), positive), "a:b 2 - Positive");
+    assert_eq!(convert(at_least("b", 1), positive), "a:b - - Positive");
+    // The signs of the edges follow from the function.
     assert_eq!(
-        convert(1, vec![general.clone()]),
-        expect("a:b - - Positive", "")
+        convert(equal("a", 1), Sign::Dual),
+        "a:b:1 1 1 Positive, a:b:2 2 - Negative"
+    );
+    let depends = Condition::and([equal("a", 1), at_least("b", 1)]);
+    let other = Condition::and([!at_least("a", 1), !at_least("b", 1)]);
+    assert_eq!(
+        convert(Condition::or([depends, other]), Sign::Dual),
+        "a:b:1 1 1 Dual, a:b:2 2 - Negative"
     );
     assert_eq!(
-        convert(2, vec![general.clone()]),
-        expect("a:b 2 - Positive", "thresholds-changed")
+        convert(equal("a", 1), Sign::Unrestricted),
+        "a:b:1 1 1 Unknown, a:b:2 2 - Unknown"
     );
+    // This regulation does not agree with the function.
+    let increasing = [equal("a", 1), at_least("a", 2)];
     assert_eq!(
-        convert(2, vec![general.clone(), general.clone()]),
-        expect("a:b 2 - Positive", "regulations-merged thresholds-changed")
-    );
-    assert_eq!(
-        convert(1, vec![general.clone(), regulation(None, Sign::Negative)]),
-        expect("a:b - - Unknown", "regulations-merged")
-    );
-    let high = regulation(Some(3), Sign::Negative);
-    assert_eq!(
-        convert(1, vec![high.clone()]),
-        expect("a:b:1 1 2 Unknown, a:b:2 3 - Negative", "regulations-added")
-    );
-    assert_eq!(
-        convert(1, vec![high.clone(), general]),
-        expect(
-            "a:b:1 1 2 Positive, a:b:2 3 - Negative",
-            "regulations-merged thresholds-changed"
-        )
-    );
-    assert_eq!(
-        convert(3, vec![high, regulation(Some(3), Sign::Dual)]),
-        expect("a:b 3 - Unknown", "regulations-merged")
-    );
-    // An edge at the level 0 is always active.
-    assert_eq!(
-        convert(2, vec![regulation(Some(0), Sign::Dual)]),
-        expect("a:b:1 0 1 Dual, a:b:2 2 - Unknown", "regulations-added")
+        convert(Condition::or(increasing), Sign::Dual),
+        "a:b:1 1 1 Dual, a:b:2 2 - Dual"
     );
 }
 
@@ -412,7 +394,7 @@ fn inputs_have_no_edges() {
     let unknown = model(&[("a", 1, None)]);
     let written = from_logical(&unknown, &ConversionOptions::default()).unwrap();
     assert_eq!(codes(written.report()), ["unknown-constant-as-input"]);
-    assert!(read(written.value()).is_input(&name("a")));
+    assert!(read(written.value()).variables()[0].is_input());
 }
 
 #[test]
@@ -422,8 +404,10 @@ fn losses_of_writing_are_reported() {
         ("b", 1, None),
     ]);
     let regulation = Regulation::new(name("a"), name("b"));
+    let mut itself = Regulation::new(name("a"), name("a"));
+    itself.annotations_mut().notes.push("lost".to_owned());
     original.regulations = vec![
-        Regulation::new(name("a"), name("a")),
+        itself,
         regulation.with_essentiality(Essentiality::Essential),
     ];
     let variable = &mut original.variables[0];
@@ -434,14 +418,22 @@ fn losses_of_writing_are_reported() {
     let annotations = original.annotations_mut();
     annotations.links = vec![Annotation::new("link", "y")];
     annotations.notes = vec!["\u{1}".to_owned()];
-    annotations.creators = vec![Person::default()];
-    annotations.created = Some("2020".to_owned());
+    let properties = [("id", "a b"), ("key", "value")];
+    annotations.properties = properties
+        .map(|(key, value)| Property::new([key], value))
+        .to_vec();
+    original.set_name(Some("Name".to_owned()));
+    original.history_mut().creators = vec![Person::default()];
+    original.history_mut().created = Some("2020".to_owned());
     let written = from_logical(&original, &ConversionOptions::default());
     assert_eq!(
         report(written),
         [
+            "1 annotation is not included [annotations-dropped]",
             "`b`: the variable has no update function, so GINsim keeps it at the level 0 \
              [missing-update-function]",
+            "the name of the model is not included: `Name` [model-name-dropped]",
+            "2 history items are not included [history-dropped]",
             "1 essentiality statement is not included [essentiality-dropped]",
             "4 annotations are not included [annotations-dropped]",
             "1 display name is not included [display-names-dropped]",

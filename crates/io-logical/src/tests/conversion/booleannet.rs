@@ -1,5 +1,5 @@
 use super::super::random::Random;
-use super::super::{call, equal, model, name};
+use super::super::{call, equal, find, model};
 use super::{
     add_descriptions, add_regulation, assert_same_behavior, check_common_errors,
     check_missing_functions, deepest_function, permissive, reasons, report,
@@ -41,7 +41,7 @@ fn the_order_and_the_initial_values_are_kept() {
         variables,
         expected.map(|(name, level)| (name.to_owned(), level))
     );
-    assert!(model.is_input(&name("c")) && model.is_input(&name("e")));
+    assert!(find(&model, "c").is_input() && find(&model, "e").is_input());
 
     let written = from_logical(&model, &ConversionOptions::default()).unwrap();
     let expected = "c = True\nb = False\nc* = c\nb* = a\nd* = d\na* = e\ne* = e\n";
@@ -68,7 +68,7 @@ fn reports_describe_what_is_different() {
     add_descriptions(&mut model);
     add_regulation(&mut model, "not", "a+b");
     let written = from_logical(&model, &permissive()).unwrap();
-    let expected = "_not = True\n_not* = _not\na+b* = not _not\n";
+    let expected = "#!name:Model\n#!key:value\n_not = True\n_not* = _not\na+b* = not _not\n";
     assert_eq!(written.value().to_string(), expected);
     assert_eq!(
         report(Ok(written)),
@@ -78,7 +78,8 @@ fn reports_describe_what_is_different() {
              it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
-            "4 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }

@@ -1,13 +1,14 @@
 use super::super::random::Random;
 use super::super::{at_least, call, equal, function, model, name};
 use super::{
-    add_regulation, assert_same_behavior, check_level_expressions, permissive, reasons, report,
+    add_regulation, assert_same_behavior, check_level_expressions, model_with_overlaps, permissive,
+    reasons, report,
 };
 use crate::ComparisonOperator::{Greater, Less, LessOrEqual};
 use crate::sbml::{from_logical, to_logical};
 use crate::{
     Annotation, Annotations, Condition, ConversionOptions, Essentiality, Level, LogicalModel,
-    Person, Regulation, Sign, Term, UpdateFunction,
+    ModelHistory, Person, Property, Regulation, Sign, Term, UpdateFunction,
 };
 use biodivine_lib_sbml::Sbml;
 
@@ -133,6 +134,11 @@ fn everything_is_kept() {
             Annotation::new("is", "pubmed:18508746"),
         ],
         notes: vec!["One <1>.".to_owned(), "Two\nlines.".to_owned()],
+        properties: ["created", "modified"]
+            .map(|it| Property::new([it], "2020"))
+            .to_vec(),
+    };
+    let history = ModelHistory {
         creators: vec![person(Some("Family"), Some("Given")), person(None, None)],
         contributors: vec![person(Some("Family"), None)],
         created: Some("2020-01-01T00:00:00Z".to_owned()),
@@ -140,22 +146,29 @@ fn everything_is_kept() {
     };
     let c = function(&[(2, at_least("a", 2)), (1, equal("a", 1))], 0);
     let mut model = model(&[("a", 3, None), ("b", 1, None), ("c", 2, Some(c))]);
-    *model.annotations_mut() = annotations.clone();
+    *model.annotations_mut() = Annotations {
+        properties: [("id", "model"), ("version", "2")]
+            .map(|(key, value)| Property::new([key], value))
+            .to_vec(),
+        ..annotations.clone()
+    };
+    *model.history_mut() = history;
+    model.set_name(Some("A <model>".to_owned()));
     let variable = &mut model.variables[0];
-    *variable.annotations_mut() = annotations;
+    *variable.annotations_mut() = annotations.clone();
     let identity = variable.identity();
     variable.set_update_function(Some(identity)).unwrap();
     variable.set_display_name(Some("Gene\n\t\"A\" &amp;".to_owned()));
     variable.set_initial_level(Some(Level::new(2))).unwrap();
-    let mut add = |source, target, sign, threshold| {
-        let regulation = Regulation::new(name(source), name(target)).with_sign(sign);
-        let regulation = regulation.with_threshold(Level::new(threshold));
+    let mut add = |source, target, sign| {
+        let mut regulation = Regulation::new(name(source), name(target)).with_sign(sign);
+        *regulation.annotations_mut() = annotations.clone();
         model.add_regulation(regulation).unwrap();
     };
-    add("a", "b", Sign::Dual, 1);
-    add("a", "c", Sign::Positive, 1);
-    add("a", "c", Sign::Negative, 2);
-    add("b", "c", Sign::Unrestricted, 1);
+    add("a", "b", Sign::Dual);
+    add("b", "b", Sign::Negative);
+    add("a", "c", Sign::Positive);
+    add("b", "c", Sign::Unrestricted);
     assert_eq!(convert(&model), model);
     let expected = "`b`: the variable has no update function, so its transition has no terms, \
                     which the format requires; some tools cannot read this [transition-without-terms]";
@@ -301,14 +314,21 @@ fn transitions_are_translated() {
     }
     let first = Regulation::new(name("a"), name("b"))
         .with_sign(Sign::Negative)
-        .with_threshold(Level::new(2))
         .with_essentiality(Essentiality::Essential);
     let second = Regulation::new(name("b"), name("b"));
     assert_eq!(model.regulations()[..2], [first, second]);
     assert_eq!(model.regulations().len(), 4);
     let expected = "`b`: the transition has no default term, so the default level is 0 \
                     [default-level-assumed]";
-    assert_eq!(report(Ok(converted)), [expected]);
+    // The function does not depend on `a`.
+    let threshold = |target: &str| {
+        format!(
+            "`{target}`: the threshold of the input `a` is not a level that the update function \
+             uses, so it is not included [thresholds-dropped]"
+        )
+    };
+    let expected = [expected.to_owned(), threshold("b"), threshold("c")];
+    assert_eq!(report(Ok(converted)), expected);
 }
 
 #[test]
@@ -366,7 +386,7 @@ fn reports_describe_what_is_not_read() {
             "1 `qualitativeSpecies sboTerm` attribute is not included [attributes-dropped]",
             "the formatting of notes is not included (elements with notes: 1) \
              [formatting-dropped]",
-            "the variables have the annotations of their transitions, inputs, outputs and terms \
+            "the variables have the annotations of their transitions, outputs and terms \
              (count: 1) [annotations-moved]",
             "1 comment is not included [comments-dropped]",
         ]
@@ -395,18 +415,22 @@ fn annotations_in_other_vocabularies_are_read() {
         </rdf:Description></rdf:RDF></annotation>"##;
     let converted = to_logical(&document(rdf)).unwrap();
     let text = |text: &str| Some(text.to_owned());
-    let expected = Annotations {
+    let annotations = Annotations {
         links: ["one", "two"].map(|it| Annotation::new("is", it)).to_vec(),
         notes: vec!["Text.More.".to_owned()],
+        properties: Vec::new(),
+    };
+    let history = ModelHistory {
         creators: vec![Person {
             family: text("F"),
             given: text("G"),
             organization: text("O"),
             email: text("E"),
         }],
-        ..Annotations::new()
+        ..ModelHistory::default()
     };
-    assert_eq!(converted.value().annotations(), &expected);
+    assert_eq!(converted.value().annotations(), &annotations);
+    assert_eq!(converted.value().history(), &history);
     assert_eq!(
         report(Ok(converted)),
         [
@@ -481,7 +505,7 @@ fn invalid_documents_are_errors() {
     let twice = document(&self::species().replace("\"b\"", "\"a\""));
     assert_eq!(
         message(&twice),
-        ["`a`: there is more than one variable `a` [duplicate-variable]"]
+        ["there is more than one species `a` [invalid-document]"]
     );
     // Without a valid output, there is no variable that the errors of the terms belong to.
     let output = transition("", "").replace("\"c\"", "\"u\"");
@@ -558,17 +582,12 @@ fn errors_describe_what_cannot_be_written() {
         ["`c`: the update function of `c` uses `u`, which is not in the model [unknown-variable]"]
     );
     // Each of the terms can hold together with the ones before it.
-    let part = Condition::Or(vec![at_least("a", 1); 20]);
-    let with_terms = |level: fn(u32) -> u32| {
-        let terms: Vec<_> = (0..500).map(|it| (level(it), part.clone())).collect();
-        model(&[("a", 1, None), ("c", 1, Some(function(&terms, 0)))])
-    };
     // Terms that have the same level can be merged.
-    let merged = convert(&with_terms(|_| 1));
-    let merged = merged.variables()[1].update_function().unwrap();
+    let merged = convert(&model_with_overlaps(|_| 1));
+    let merged = merged.variables()[0].update_function().unwrap();
     assert_eq!(merged.terms().len(), 1);
-    let large = with_terms(|index| index % 2);
-    let expected = "`c`: the terms of the update function can hold at the same time, and the \
+    let large = model_with_overlaps(|index| index % 2);
+    let expected = "`a`: the terms of the update function can hold at the same time, and the \
                     function is too large to change this [function-too-large]";
     assert_eq!(reasons(from_logical(&large, &strict)), [expected]);
 }
@@ -675,13 +694,14 @@ fn dates_and_formulas_without_a_place_are_reported() {
     let text = format!("{species}<$listOfTransitions>{transition}</$listOfTransitions>");
     let converted = to_logical(&document(&text)).unwrap();
     let annotations = converted.value().variables()[2].annotations();
-    assert_eq!(annotations.created.as_deref(), Some("1"));
-    assert_eq!(annotations.modified.as_deref(), Some("2"));
+    let expected = [("created", "1"), ("modified", "2")];
+    let expected = expected.map(|(key, value)| Property::new([key], value));
+    assert_eq!(annotations.properties, expected);
     assert_eq!(
         report(Ok(converted)),
         [
             "1 `math` element is not included [elements-dropped]",
-            "the variables have the annotations of their transitions, inputs, outputs and terms \
+            "the variables have the annotations of their transitions, outputs and terms \
              (count: 2) [annotations-moved]",
             "1 transition date is not included [annotations-dropped]",
         ]
@@ -691,4 +711,50 @@ fn dates_and_formulas_without_a_place_are_reported() {
 #[test]
 fn levels_of_functions_and_conditions_are_written_if_possible() {
     check_level_expressions(from_logical);
+}
+
+#[test]
+fn inputs_of_the_same_species_are_one_regulation() {
+    let input = |sign: &str, threshold: u32| {
+        format!(
+            r#"<$input $qualitativeSpecies="a" $transitionEffect="none" $sign="{sign}"
+                $thresholdLevel="{threshold}">
+                <notes><p xmlns="http://www.w3.org/1999/xhtml">{sign}</p></notes></$input>"#
+        )
+    };
+    let formula = term("<apply><eq/><ci>a</ci><cn>1</cn></apply>");
+    let read = |last: u32| {
+        let inputs = [input("positive", 1), input("negative", last)].concat();
+        to_logical(&with_transitions(&transition(&inputs, &formula))).unwrap()
+    };
+    let converted = read(2);
+    let [regulation] = converted.value().regulations() else {
+        panic!("there is one regulation")
+    };
+    assert_eq!(regulation.sign(), Sign::Dual);
+    assert_eq!(regulation.annotations().notes, ["positive", "negative"]);
+    let merged = "`c`: several regulations by `a` are one regulation [regulations-merged]";
+    assert_eq!(report(Ok(converted)), [merged]);
+    // The function changes only at the levels 1 and 2.
+    let expected = "`c`: the threshold of the input `a` is not a level that the update function \
+                    uses, so it is not included [thresholds-dropped]";
+    assert_eq!(report(Ok(read(3))), [merged, expected]);
+}
+
+#[test]
+fn properties_without_a_place_are_reported() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None)]);
+    // The first two are not valid identifiers of the model.
+    let properties = [("id", "a"), ("id", "1 2"), ("version", " "), ("key", "x")];
+    let properties = properties.map(|(key, value)| Property::new([key], value));
+    model.annotations_mut().properties = properties.to_vec();
+    let of_variable = &mut model.variables[0].annotations_mut().properties;
+    of_variable.extend(["1", "2"].map(|it| Property::new(["modified"], it)));
+    let written = from_logical(&model, &permissive()).unwrap();
+    let again = to_logical(written.value()).unwrap().into_value();
+    assert_eq!(again.annotations(), &Annotations::new());
+    let modified = Property::new(["modified"], "1");
+    assert_eq!(again.variables()[0].annotations().properties, [modified]);
+    let expected = "5 annotations are not included [annotations-dropped]";
+    assert_eq!(report(Ok(written)).last().unwrap(), expected);
 }

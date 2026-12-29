@@ -32,23 +32,20 @@
 //!
 //! ```
 //! use biodivine_lib_io_logical::{
-//!     ComparisonOperator, Condition, Level, LogicalModel, Term, UpdateFunction, Variable,
-//!     VariableName,
+//!     LogicalModel, Term, UpdateFunction, Variable, condition, variable_name,
 //! };
 //!
-//! let [a, b] = ["a", "b"].map(|name| VariableName::new(name).expect("not empty"));
 //! let mut model = LogicalModel::new();
 //!
-//! let mut variable = Variable::new(a.clone());
-//! variable.set_max_level(Level::new(2)).expect("valid");
-//! let no_b = Condition::comparison(b.clone(), ComparisonOperator::Equal, Level::ZERO);
-//! let function = UpdateFunction::new(vec![Term::new(Level::new(2), no_b)], Level::ZERO);
+//! let mut variable = Variable::new(variable_name!("a"));
+//! variable.set_max_level(2).expect("valid");
+//! let function = UpdateFunction::new(vec![Term::new(2, condition!(!"b"))], 0);
 //! variable.set_update_function(Some(function)).expect("valid");
 //! model.add_variable(variable).expect("a new name");
 //!
-//! let mut variable = Variable::new(b);
-//! let low_a = Condition::comparison(a, ComparisonOperator::Less, Level::new(2));
-//! variable.set_update_function(Some(UpdateFunction::boolean(low_a))).expect("valid");
+//! let mut variable = Variable::new(variable_name!("b"));
+//! let function = UpdateFunction::boolean(condition!("a" < 2));
+//! variable.set_update_function(Some(function)).expect("valid");
 //! model.add_variable(variable).expect("a new name");
 //!
 //! // The model has no problems, and it can be turned into a Boolean one.
@@ -80,16 +77,24 @@
 //! - [`Regulation`] says that one variable influences another one, with a [`Sign`] and an
 //!   [`Essentiality`].
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
-//!   whose values the model does not know.
-//! - [`Annotations`] are links to databases, notes, and the authors of the model.
+//!   whose values the model does not know. It is identified by a [`FunctionName`].
+//! - [`Annotations`] are links to databases ([`Annotation`]), notes, and any other values
+//!   ([`Property`]). The model, variables, regulations and function symbols have them.
+//! - [`ModelHistory`] says who created the model, and when. The authors are [`Person`]s.
+//!
+//! The macros [`condition!`], [`variable_name!`] and [`function_name!`] make models that are written in
+//! code shorter.
 //!
 //! Operations on models:
 //!
 //! - [`LogicalModel::validate`] finds problems, such as an update function that uses a missing
-//!   variable. Each one is a [`ValidationIssue`], which has the list of their codes.
+//!   variable, or a regulation with an incorrect sign. Each one is a [`ValidationIssue`], which has
+//!   the list of their codes.
 //! - [`LogicalModel::boolean_encoding`] replaces multi-valued variables by Boolean ones.
 //! - [`LogicalModel::make_terms_disjoint`] changes update functions so that at most one term holds
 //!   in each state.
+//! - [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] explains how the time of these two operations is limited.
+//!   Both have a variant with another limit.
 //! - [`LogicalModel::turn_unknown_functions_into_symbols`] gives variables without an update function
 //!   a new uninterpreted function of their regulators.
 //! - [`LogicalModel::turn_unknown_constants_into_inputs`] and
@@ -116,7 +121,9 @@
 //!
 //! Conditions can also use *uninterpreted functions* ([`LevelExpression::Call`]), of which only the
 //! name and the arguments are known. The model has a list of them, and a variable that uses one is
-//! also partially specified.
+//! also partially specified. Use [`Variable::is_fully_specified`] and
+//! [`LogicalModel::is_fully_specified`] to find out if something is not known, and
+//! [`Variable::is_input`] to recognize inputs.
 
 pub mod aeon;
 mod annotations;
@@ -125,8 +132,6 @@ pub mod bnet;
 pub mod booleannet;
 mod condition;
 mod conversion;
-mod disjoint;
-mod encoding;
 mod error;
 mod function_symbol;
 pub mod ginsim;
@@ -134,21 +139,19 @@ mod level;
 mod level_expression;
 mod logical_model;
 pub mod maboss;
+mod macros;
 mod model_format;
+mod model_history;
 mod name;
 mod regulation;
 pub mod sbml;
-mod search;
 pub mod tabular_qual;
 #[cfg(test)]
 mod tests;
-mod unique_names;
-mod unknown_functions;
 mod update_function;
-mod validation;
 mod variable;
 
-pub use crate::annotations::{Annotation, Annotations, Person};
+pub use crate::annotations::{Annotation, Annotations, Property};
 pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::conversion::{
     Conversion, ConversionError, ConversionOptions, Dynamics, Renaming, ReportEntry,
@@ -157,11 +160,11 @@ pub use crate::error::{LevelKind, ModelError};
 pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::level_expression::LevelExpression;
-pub use crate::logical_model::LogicalModel;
+pub use crate::logical_model::{LogicalModel, ValidationIssue};
 pub use crate::model_format::ModelFormat;
-pub use crate::name::VariableName;
+pub use crate::model_history::{ModelHistory, Person};
+pub use crate::name::{FunctionName, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::update_function::{Term, UpdateFunction};
-pub use crate::validation::ValidationIssue;
 pub use crate::variable::Variable;
 pub use biodivine_lib_io_core::Severity;
