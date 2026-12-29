@@ -69,7 +69,8 @@
 //!   is one rule with this level, or with `FALSE`.
 //! - An input has no rules, and neither does a regulated variable without an update function. A
 //!   variable without both is written as an input, because the format cannot express that its function
-//!   is not known. See [`LogicalModel::turn_unknown_constants_into_inputs`].
+//!   is not known. See [`LogicalModel::turn_unknown_constants_into_inputs`]. A regulation of an input
+//!   by itself is not included, because an input always keeps its level.
 //! - Links with the qualifier `isDerivedFrom` are written to `Origin_publication`.
 //!
 //! # Codes

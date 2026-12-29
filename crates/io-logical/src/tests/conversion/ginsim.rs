@@ -313,6 +313,48 @@ fn edges_have_the_sign_of_the_regulation() {
 }
 
 #[test]
+fn regulations_without_an_effect_get_an_edge() {
+    let mut model = model(&[
+        ("a", 1, None),
+        ("b", 1, Some(function(&[(1, !at_least("a", 2))], 0))),
+    ]);
+    add_regulation(&mut model, "a", "b");
+    let written = from_logical(&model, &permissive()).unwrap();
+    assert_eq!(edges(written.value()), ["a:b - - Unknown"]);
+    let again = to_logical(written.value()).unwrap();
+    assert_eq!(again.value().regulations(), model.regulations());
+    assert!(!codes(again.report()).contains(&"thresholds-dropped"));
+}
+
+#[test]
+fn the_default_identifier_is_not_a_property() {
+    let mut model = model(&[]);
+    let id = Property::new(["id"], "default_name");
+    model.annotations_mut().properties.push(id);
+    let expected = "1 annotation is not included [annotations-dropped]";
+    assert_eq!(report(from_logical(&model, &permissive())), [expected]);
+}
+
+#[test]
+fn different_initial_levels_of_a_variable_are_reported() {
+    let state = |level: u32| {
+        [biodivine_lib_io_ginsim::InitialState::new("", [("a", vec![level])]).unwrap()]
+    };
+    let read = |level: u32| {
+        let mut file = parse(r#"<node id="a" maxvalue="1" input="true"/>"#);
+        file.set_initial_states(state(0)).unwrap();
+        file.set_initial_input_states(state(level)).unwrap();
+        let converted = to_logical(&file).unwrap();
+        let initial = converted.value().variables()[0].initial_level();
+        assert_eq!(initial, Some(Level::new(level)));
+        report(Ok(converted))
+    };
+    assert!(read(0).is_empty());
+    let expected = "1 initial level is not included [initial-levels-dropped]";
+    assert_eq!(read(1), [expected]);
+}
+
+#[test]
 fn functions_are_changed_for_the_format() {
     let written = |terms: &[(u32, Condition)], default| {
         let model = regulated(terms, default);
