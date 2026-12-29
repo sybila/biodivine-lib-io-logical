@@ -241,10 +241,7 @@ levels in section 8. A conversion to a Boolean format does this only when an opt
 - Edition 2024 and `rust-version = "1.95"` in every crate. The verification script builds with
   1.95, so the floor is checked, not just declared.
 - Parsers are hand-written.
-- The only third-party crates are `thiserror` (errors), `cancel-this` (cancelling a long analysis,
-  as in the other Biodivine libraries), `csv` (CSV), `calamine` (read) and
-  `rust_xlsxwriter` (write) for XLSX, `zip` for archives, and `biodivine-lib-xml-dom` for XML. A
-  new dependency needs a reason in the commit message.
+- There are few dependencies. A new one needs a reason in the commit message.
 - Nothing contacts the network at run time.
 
 ## Current state
