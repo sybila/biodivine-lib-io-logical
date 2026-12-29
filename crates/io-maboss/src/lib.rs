@@ -52,7 +52,8 @@
 //! - [`MaBoSSModel`] reads and writes all files of a model together.
 //! - [`BndModel::derive_functions`] computes the Boolean functions of the nodes, and
 //!   [`RunConfigModel::parameter_values`] the values of the parameters. The result is a list of
-//!   [`DerivedNode`], or a [`DerivationError`].
+//!   [`DerivedNode`], or a [`DerivationError`]. It has an
+//!   [`AttributeProblem`] when an attribute of a node is not valid.
 //! - [`evaluate`] computes the value of one expression.
 //! - [`dialect`] and [`config_dialect`] give the rules for the expressions of the two files. Use
 //!   them to parse or print a single expression.
@@ -147,7 +148,9 @@ pub use crate::config::{
     IStateGroup, IStateTerm, NodeAttribute, NodeSchedule, ParameterAssignment, RunConfigElement,
     RunConfigModel, RunSetting, ScheduleEntry,
 };
-pub use crate::derive::{DerivationError, DerivedNode, DynamicsSource, LogicComparison};
+pub use crate::derive::{
+    AttributeProblem, DerivationError, DerivedNode, DynamicsSource, LogicComparison,
+};
 pub use crate::dialect::{config_dialect, dialect};
 pub use crate::error::ModelError;
 pub use crate::evaluate::{EvaluationError, evaluate};
