@@ -37,15 +37,23 @@
 //! BooleanNet itself does not allow two names that only differ in the letter case. This is not
 //! checked.
 //!
+//! # Annotations
+//!
+//! A comment that starts with `#!` is an annotation, as in an `.aeon` file. The module
+//! [`aeon`](crate::aeon) describes how annotations are read and written.
+//!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no annotations |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
+//! | `model-name-dropped` | report | the name of the model has several lines |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `ranks-dropped` | report | the common model has no ranks of update rules |
 //! | `regulations-dropped` | report | the format has no regulations |
@@ -65,6 +73,7 @@
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
+use crate::conversion::annotations;
 use crate::conversion::boolean::{self, Syntax, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
@@ -143,7 +152,7 @@ pub fn to_logical(model: &BooleannetModel) -> Result<Conversion<LogicalModel>, C
     );
     let ranks = model.rules().filter(|rule| rule.rank().is_some()).count();
     log.dropped("ranks-dropped", ranks, "rank");
-    log.dropped("comments-dropped", model.comments().count(), "comment");
+    annotations::read_comments(model.comments(), &mut result, &mut log);
     log.finish(result)
 }
 
@@ -227,7 +236,7 @@ pub fn from_logical(
     let unknown = UnknownFunctions::Forbid;
     let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
-    log.dropped_descriptions(&model);
+    let comments = annotations::write_comments(&model, &mut log);
 
     let target = |variable: &Variable| {
         let name = format::VariableName::new(variable.name().as_str());
@@ -241,6 +250,10 @@ pub fn from_logical(
         function_name: &|_| None,
     };
     let mut result = BooleannetModel::new();
+    for comment in comments {
+        let added = result.add_comment(comment);
+        added.expect("an annotation has one line");
+    }
     for variable in model.variables() {
         if let Some(level) = variable.initial_level() {
             let value = match level {

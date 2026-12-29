@@ -1,7 +1,4 @@
-use crate::{
-    Annotations, ComparisonOperator, Condition, Level, LevelKind, ModelError, Term, UpdateFunction,
-    VariableName,
-};
+use crate::{Annotations, Condition, Level, LevelKind, ModelError, UpdateFunction, VariableName};
 
 /// A variable of a [`LogicalModel`](crate::LogicalModel).
 ///
@@ -9,13 +6,13 @@ use crate::{
 /// the initial level and the levels of the update function are never higher than the maximum level.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{Level, Variable, VariableName};
+/// use biodivine_lib_io_logical::{Level, Variable, variable_name};
 ///
-/// let mut variable = Variable::new(VariableName::new("cI").expect("not empty"));
+/// let mut variable = Variable::new(variable_name!("cI"));
 /// assert_eq!(variable.max_level(), Level::ONE);
 /// assert!(variable.set_initial_level(Some(Level::new(2))).is_err());
 ///
-/// variable.set_max_level(Level::new(2)).expect("valid");
+/// variable.set_max_level(2).expect("valid");
 /// variable.set_initial_level(Some(Level::new(2))).expect("valid");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -79,7 +76,8 @@ impl Variable {
     ///
     /// Returns [`ModelError::LevelTooHigh`] when the initial level or a level of the update
     /// function is higher, or when the level is higher than [`Variable::HIGHEST_MAX_LEVEL`].
-    pub fn set_max_level(&mut self, max_level: Level) -> Result<(), ModelError> {
+    pub fn set_max_level(&mut self, max_level: impl Into<Level>) -> Result<(), ModelError> {
+        let max_level = max_level.into();
         LevelKind::Maximum.check(max_level, Self::HIGHEST_MAX_LEVEL)?;
         if let Some(initial) = self.initial_level {
             LevelKind::Initial.check(initial, max_level)?;
@@ -153,19 +151,41 @@ impl Variable {
             .map(|it| it.map_conditions(map));
     }
 
+    /// Whether the model fully describes how the variable changes: it has an update function, and the
+    /// function does not use uninterpreted functions. Otherwise, the variable is *partially
+    /// specified*.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{UpdateFunction, Variable, condition, variable_name};
+    ///
+    /// let mut variable = Variable::new(variable_name!("a"));
+    /// assert!(!variable.is_fully_specified());
+    ///
+    /// variable.set_update_function(Some(UpdateFunction::boolean(condition!("b")))).expect("valid");
+    /// assert!(variable.is_fully_specified());
+    /// ```
+    pub fn is_fully_specified(&self) -> bool {
+        self.update_function.as_ref().is_some_and(|function| {
+            let mut terms = function.terms().iter();
+            !terms.any(|it| it.condition().has_calls())
+        })
+    }
+
+    /// Whether the variable is an *input*: its update function always selects its current level, so
+    /// the level never changes.
+    ///
+    /// This only recognizes the form of the function that
+    /// [`LogicalModel::turn_unknown_constants_into_inputs`](crate::LogicalModel::turn_unknown_constants_into_inputs)
+    /// creates.
+    /// The function has a term for each level, so an input whose maximum level changes is not an
+    /// input anymore.
+    pub fn is_input(&self) -> bool {
+        self.update_function.as_ref() == Some(&self.identity())
+    }
+
     /// The function that keeps the level of this variable unchanged. At most one of its terms holds in
     /// each state.
     pub(crate) fn identity(&self) -> UpdateFunction {
-        let levels = self.max_level.up_from_one().rev();
-        let terms = levels.map(|level| {
-            let operator = if level == self.max_level {
-                ComparisonOperator::GreaterOrEqual
-            } else {
-                ComparisonOperator::Equal
-            };
-            let condition = Condition::comparison(self.name.clone(), operator, level);
-            Term::new(level, condition)
-        });
-        UpdateFunction::new(terms.collect(), Level::ZERO)
+        UpdateFunction::always(self.name.clone(), self.max_level)
     }
 }
