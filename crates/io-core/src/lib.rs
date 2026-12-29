@@ -20,6 +20,8 @@
 //! - [`ParseError`] is the failure of a parse and holds **all** diagnostics found, never just
 //!   the first; it can never be empty. [`Parsed`] is the success type and carries the
 //!   warnings of a parse that succeeded with complaints.
+//! - [`Annotation`] is a line such as `#!layout:a:10,20`, which stores additional data in the text
+//!   formats whose comments start with `#`.
 //!
 //! # Expressions
 //!
@@ -127,6 +129,7 @@
 //! Each format crate defines its own codes for its own problems and lists them in its crate
 //! documentation, as the workspace guidelines require.
 
+mod annotation;
 mod diagnostic;
 mod dialect;
 mod expression;
@@ -138,6 +141,7 @@ mod printer;
 mod span;
 mod tokenizer;
 
+pub use crate::annotation::{Annotation, InvalidAnnotation};
 pub use crate::diagnostic::{Diagnostic, Severity};
 pub use crate::dialect::{
     Associativity, CallSpec, CharClass, Dialect, DialectBuilder, DialectError, FunctionSpec,

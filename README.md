@@ -16,7 +16,7 @@ The crates are added one at a time. Available now:
 
 | crate | content |
 | --- | --- |
-| [`biodivine-lib-io-core`](crates/io-core) | shared building blocks: diagnostics, spans, expression parsing |
+| [`biodivine-lib-io-core`](crates/io-core) | shared building blocks: diagnostics, spans, annotations, expression parsing |
 | [`biodivine-lib-io-bnet`](crates/io-bnet) | the `.bnet` format |
 | [`biodivine-lib-io-aeon`](crates/io-aeon) | the `.aeon` format |
 | [`biodivine-lib-io-logical`](crates/io-logical) | the common model; the conversions will follow |
