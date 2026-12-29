@@ -10,7 +10,7 @@ on:
       - '**/chore/*'
   pull_request:
     branches:
-      - '*'
+      - '**'
 
 jobs:
   validate:
