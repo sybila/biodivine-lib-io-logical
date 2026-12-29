@@ -34,7 +34,7 @@ impl<T> Parsed<T> {
     }
 
     /// The result of a parse that found `diagnostics`: a failure with all of them if at least one
-    /// is an error, and otherwise the value with all of them as warnings.
+    /// is an error, and otherwise the value with the non-error diagnostics.
     ///
     /// ```
     /// use biodivine_lib_io_core::{Diagnostic, Parsed, Severity, Span, TextInput};
@@ -67,7 +67,8 @@ impl<T> Parsed<T> {
         self.value
     }
 
-    /// The warnings of the parse, in the order they were found. Empty for a clean parse.
+    /// The non-error diagnostics of the parse, in the order they were found. Empty for a clean
+    /// parse.
     pub fn warnings(&self) -> &[Diagnostic] {
         &self.warnings
     }
