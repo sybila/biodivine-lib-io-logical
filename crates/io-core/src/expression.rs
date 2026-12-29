@@ -94,9 +94,8 @@ pub enum Expression {
     /// A conditional expression: `condition ? on_true : on_false`. The value is `on_true` when
     /// `condition` holds and `on_false` otherwise.
     ///
-    /// [`parse_expression`](crate::parse_expression) never builds this variant, because a
-    /// [`Dialect`](crate::Dialect) has no conditional operator. A format that has one parses it
-    /// with its own parser.
+    /// The parser builds this variant when the dialect has the operator, see
+    /// [`DialectBuilder::with_conditional`](crate::DialectBuilder::with_conditional).
     ///
     /// A conditional binds looser than every operator, so the printer puts it in parentheses when
     /// it is an operand, or the `condition` of another conditional.

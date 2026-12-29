@@ -40,7 +40,7 @@ impl Printer<'_> {
                 // `--a` when there is an operator `--`. An operator that is a word always has the
                 // space, because `not (a)` is easier to read than `not(a)`.
                 if self.dialect.identifier().matches(operator)
-                    || self.dialect.operator_at(&out[start..]) != Some(operator)
+                    || self.dialect.operator_length_at(&out[start..]) != Some(operator.len())
                 {
                     out.insert(start + operator.len(), ' ');
                 }
