@@ -2,7 +2,7 @@ use crate::logical_model::declarations::Declarations;
 use crate::logical_model::unique_names::UniqueNames;
 use crate::{
     Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
-    UpdateFunction, VariableName,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::HashMap;
 
@@ -42,6 +42,11 @@ impl LogicalModel {
     /// assert_eq!(function.max_level(), Level::new(2));
     /// ```
     pub fn turn_unknown_functions_into_symbols(&mut self) {
+        self.turn_into_symbols(|_| true);
+    }
+
+    /// The same as [`LogicalModel::turn_unknown_functions_into_symbols`], but only for some variables.
+    pub(crate) fn turn_into_symbols(&mut self, is_selected: impl Fn(&Variable) -> bool) {
         let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
         for regulation in &self.regulations {
             let of_target = regulations.entry(regulation.target()).or_default();
@@ -56,7 +61,7 @@ impl LogicalModel {
 
         let mut changes = Vec::new();
         for (index, variable) in self.variables.iter().enumerate() {
-            if variable.update_function().is_some() {
+            if variable.update_function().is_some() || !is_selected(variable) {
                 continue;
             }
             let regulations = regulations.get(variable.name());

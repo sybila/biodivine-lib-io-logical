@@ -1,0 +1,444 @@
+//! Conversions between [`LogicalModel`] and the `.aeon` format, which is supported by the crate
+//! `biodivine-lib-io-aeon`.
+//!
+//! # Example
+//!
+//! This example reads a partially specified network, and then writes it again.
+//!
+//! ```
+//! use biodivine_lib_io_aeon::AeonModel;
+//! use biodivine_lib_io_logical::{ConversionOptions, Sign, aeon};
+//!
+//! let file = "a -> b\nc -|? b\n$b: a & f(c)\n";
+//! let file: AeonModel = file.parse().expect("valid");
+//! let model = aeon::to_logical(&file).expect("the functions are small").into_value();
+//! assert_eq!(model.regulations()[1].sign(), Sign::Negative);
+//!
+//! let options = ConversionOptions::default();
+//! let written = aeon::from_logical(&model, &options).expect("the model is Boolean");
+//! assert_eq!(written.value(), &file);
+//! ```
+//!
+//! # From `.aeon`
+//!
+//! Every variable is Boolean. An essential regulation is [`Essentiality::Essential`], and the
+//! other ones are [`Essentiality::Unrestricted`]. Each name in an update function that is not a
+//! variable is an uninterpreted function, and the model gets a [`FunctionSymbol`] for it. The
+//! operators `^`, `=>` and `<=>` are written with "and", "or" and "not".
+//!
+//! # To `.aeon`
+//!
+//! - A regulation is essential if it is [`Essentiality::Essential`]. The format cannot express
+//!   [`Sign::Dual`] and [`Essentiality::Inessential`], so they are written as unrestricted.
+//! - AEON needs a regulation for every variable that an update function uses. The missing ones are
+//!   added, with an unrestricted sign and essentiality (`a -?? b`).
+//! - An input regulates itself, because its update function keeps its level (`$a: a`). AEON then
+//!   treats it as a part of the state. Often, an unknown constant is more useful, because AEON
+//!   considers all of its values at once. See
+//!   [`LogicalModel::turn_inputs_into_unknown_constants`].
+//! - A missing update function is also missing in the file, with two exceptions. A variable that no
+//!   regulation mentions gets a new uninterpreted function (`$a: f_a`), because it would not be in the
+//!   file otherwise. In a multi-valued model, all missing functions are replaced in this way, because
+//!   several Boolean variables can depend on the same one. See
+//!   [`LogicalModel::turn_unknown_functions_into_symbols`].
+//! - The order of the variables follows from the order of the regulations, so it can change.
+//!
+//! # Annotations
+//!
+//! The annotations of the file (`#!layout:color:red`) are [`Property`](crate::Property) values. They
+//! belong to the model, unless their path starts with another object: `variable:a:...`,
+//! `regulation:a:b:...` or `function:f:...`. The object is then not a part of the property. When it is
+//! not in the model, the annotation is not included. The annotation `#!name:...` is the name of the
+//! model.
+//!
+//! They are written in the same way. A value with several lines is written as one annotation for each
+//! line. Links, notes and the history of the model are not included. The same holds for properties of
+//! the model whose path starts with `variable`, `regulation` or `function`, because they would be read
+//! as properties of another object.
+//!
+//! # Codes
+//!
+//! | code | kind | meaning |
+//! | --- | --- | --- |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the path of a property |
+//! | `annotations-split` | report | a property has several lines, so it is written as several ones |
+//! | `boolean-encoding` | report | Boolean variables or functions replace a multi-valued one, as in [`LogicalModel::boolean_encoding`] |
+//! | `comments-dropped` | report | the common model has no comments |
+//! | `display-names-dropped` | report | the format has no display names |
+//! | `essentiality-changed` | report | an inessential regulation is written as an unrestricted one |
+//! | `function-added` | report | a new uninterpreted function replaces a missing update function |
+//! | `function-renamed` | report | the format does not allow the name of an uninterpreted function |
+//! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
+//! | `initial-levels-dropped` | report | the format has no initial levels |
+//! | `model-name-dropped` | report | the name of the model has several lines |
+//! | `operators-replaced` | report | a function has operators that the common model does not have |
+//! | `regulations-added` | report | an update function uses variables without a regulation |
+//! | `renamed` | report | the format does not allow a name |
+//! | `sign-changed` | report | a dual sign is written as an unrestricted one |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
+//! | `function-not-expressible` | error | the format cannot express an update function |
+//! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
+//! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
+//! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
+//!
+//! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
+//!
+//! [`Renaming::Allow`]: crate::Renaming::Allow
+//! [`Dynamics::Change`]: crate::Dynamics::Change
+
+use crate::conversion::annotations;
+use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, no_span};
+use crate::conversion::log::Log;
+use crate::conversion::names::rename_functions;
+use crate::{
+    ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions, Essentiality,
+    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
+    UpdateFunction, Variable, VariableName,
+};
+use biodivine_lib_io_aeon as format;
+use biodivine_lib_io_aeon::AeonModel;
+use biodivine_lib_io_core::Expression;
+use std::collections::{HashMap, HashSet};
+
+/// Converts an `.aeon` file to the common model. See the [module](self) for the details.
+///
+/// # Errors
+///
+/// Returns a [`ConversionError`] when an update function is too large.
+pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, ConversionError> {
+    let mut log = Log::default();
+    let mut result = LogicalModel::new();
+    let mut functions = HashMap::new();
+    for function in model.update_functions() {
+        functions.insert(function.target(), function.function());
+    }
+    let names: HashSet<&str> = model
+        .variables()
+        .map(format::VariableName::as_str)
+        .collect();
+    let mut expansion = Expansion::new();
+    let mut declared = HashSet::new();
+    for target in model.variables() {
+        let mut variable = Variable::new(name(target.as_str()));
+        if let Some(function) = functions.get(target) {
+            let mut reader = Reader {
+                variables: &names,
+                expansion: &mut expansion,
+                functions: &mut result.functions,
+                declared: &mut declared,
+                is_changed: false,
+            };
+            match reader.read(function) {
+                Ok(condition) => variable
+                    .set_update_function(Some(UpdateFunction::boolean(condition)))
+                    .expect("the variable is Boolean"),
+                Err(TooLarge) => {
+                    log.error(TooLarge::CODE, Some(variable.name()), TooLarge::MESSAGE);
+                }
+            }
+            if reader.is_changed {
+                let message = "`and`, `or` and `not` replace the other operators";
+                log.report("operators-replaced", Some(variable.name()), message);
+            }
+        }
+        result.variables.push(variable);
+    }
+    for regulation in model.regulations() {
+        let [source, target] = [regulation.source(), regulation.target()];
+        let sign = match regulation.sign() {
+            format::Sign::Positive => Sign::Positive,
+            format::Sign::Negative => Sign::Negative,
+            format::Sign::Unknown => Sign::Unrestricted,
+        };
+        let essentiality = if regulation.is_essential() {
+            Essentiality::Essential
+        } else {
+            Essentiality::Unrestricted
+        };
+        let regulation = Regulation::new(name(source.as_str()), name(target.as_str()))
+            .with_sign(sign)
+            .with_essentiality(essentiality);
+        result.regulations.push(regulation);
+    }
+    log.dropped("comments-dropped", model.comments().count(), "comment");
+    annotations::read(model.annotations().cloned(), &mut result, &mut log);
+    log.finish(result)
+}
+
+fn name(name: &str) -> VariableName {
+    VariableName::new(name).expect("names in the format are not empty")
+}
+
+fn function_name(name: &str) -> FunctionName {
+    FunctionName::new(name).expect("names in the format are not empty")
+}
+
+/// The condition that a Boolean function has the value 1.
+fn call(function: FunctionName, arguments: Vec<Condition>) -> Condition {
+    let arguments = arguments.into_iter().map(LevelExpression::from_boolean);
+    let call = LevelExpression::call(function, arguments);
+    Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
+}
+
+struct Reader<'a> {
+    variables: &'a HashSet<&'a str>,
+    expansion: &'a mut Expansion,
+    /// The uninterpreted functions that were found, in the order of their first use.
+    functions: &'a mut Vec<FunctionSymbol>,
+    /// The names of `functions`.
+    declared: &'a mut HashSet<String>,
+    /// Whether the function has operators that the common model does not have.
+    is_changed: bool,
+}
+
+impl Reader<'_> {
+    /// This is recursive, so the parts that need more memory are in separate functions.
+    fn read(&mut self, expression: &Expression) -> Result<Condition, TooLarge> {
+        match expression {
+            Expression::Identifier { name, .. } => Ok(self.read_name(name)),
+            Expression::Call {
+                name, arguments, ..
+            } => {
+                self.declare(name, arguments.len());
+                Ok(call(function_name(name), self.read_all(arguments)?))
+            }
+            Expression::Prefix { operand, .. } => Ok(!self.read(operand)?),
+            Expression::Nary { operator, operands } => self.read_nary(operator, operands),
+            Expression::Infix {
+                left,
+                operator,
+                right,
+            } => self.read_infix(left, operator, right),
+            Expression::Literal { .. } | Expression::Conditional { .. } => {
+                unreachable!("the format has no such expression")
+            }
+        }
+    }
+
+    fn read_all(&mut self, expressions: &[Expression]) -> Result<Vec<Condition>, TooLarge> {
+        let mut result = Vec::with_capacity(expressions.len());
+        for expression in expressions {
+            result.push(self.read(expression)?);
+        }
+        Ok(result)
+    }
+
+    /// Adds an uninterpreted function to the model. The format ensures that the number of arguments
+    /// is always the same.
+    fn declare(&mut self, name: &str, arity: usize) {
+        if self.declared.insert(name.to_owned()) {
+            let function = FunctionSymbol::boolean(function_name(name), arity);
+            self.functions.push(function);
+        }
+    }
+
+    fn read_name(&mut self, name: &str) -> Condition {
+        match name {
+            "true" | "True" | "1" => Condition::True,
+            "false" | "False" | "0" => Condition::False,
+            name if self.variables.contains(name) => {
+                Condition::at_least(&self::name(name), Level::ONE)
+            }
+            name => {
+                self.declare(name, 0);
+                call(function_name(name), Vec::new())
+            }
+        }
+    }
+
+    fn read_nary(
+        &mut self,
+        operator: &str,
+        operands: &[Expression],
+    ) -> Result<Condition, TooLarge> {
+        let operands = self.read_all(operands)?;
+        Ok(if operator == "&" {
+            Condition::and(operands)
+        } else {
+            Condition::or(operands)
+        })
+    }
+
+    fn read_infix(
+        &mut self,
+        left: &Expression,
+        operator: &str,
+        right: &Expression,
+    ) -> Result<Condition, TooLarge> {
+        self.is_changed = true;
+        let left = self.read(left)?;
+        let right = self.read(right)?;
+        match operator {
+            "^" => self.expansion.exclusive_or(left, right),
+            "=>" => Ok(Condition::implies(left, right)),
+            _ => self.expansion.equivalence(left, right),
+        }
+    }
+}
+
+/// Converts the common model to an `.aeon` file. See the [module](self) for the details.
+///
+/// # Errors
+///
+/// Returns a [`ConversionError`] when the format cannot express the model, and the options do not
+/// allow the necessary changes.
+pub fn from_logical(
+    model: &LogicalModel,
+    options: &ConversionOptions,
+) -> Result<Conversion<AeonModel>, ConversionError> {
+    let mut log = Log::default();
+    let original = model;
+    let replace_missing = replace_missing_functions;
+    let mut model = boolean::prepare(original, options, is_valid_name, replace_missing, &mut log)?;
+    // The Boolean encoding can remove the only use of a function.
+    model.remove_unused_functions();
+    rename_functions(&mut model, options.renaming(), is_valid_name, &mut log);
+    log.check()?;
+    log.dropped_initial_levels(&model);
+
+    for regulation in model.regulations() {
+        if regulation.sign() == Sign::Dual {
+            let source = regulation.source();
+            let message =
+                format!("the sign of the regulation by `{source}` is written as unrestricted");
+            log.report("sign-changed", Some(regulation.target()), message);
+        }
+        if regulation.essentiality() == Essentiality::Inessential {
+            let source = regulation.source();
+            let message =
+                format!("the inessential regulation by `{source}` is written as unrestricted");
+            log.report("essentiality-changed", Some(regulation.target()), message);
+        }
+    }
+    model.regulations = add_missing_regulations(&model, &mut log);
+    // The added regulations are important here, because the path of an annotation can mention them.
+    let annotations = annotations::write(&model, original, false, &mut log);
+    let mut result = AeonModel::new();
+    for annotation in annotations {
+        result.add_annotation(annotation);
+    }
+    for regulation in model.regulations() {
+        result
+            .add_regulation(write_regulation(regulation))
+            .expect("the regulations are unique");
+    }
+
+    let syntax = Syntax {
+        not: "!",
+        and: "&",
+        or: "|",
+        constant: |value| Expression::identifier(if value { "true" } else { "false" }, no_span()),
+        has_functions: true,
+    };
+    for variable in model.variables() {
+        let Some(function) = variable.update_function() else {
+            continue;
+        };
+        let written = syntax.write(function).map_err(|it| it.message());
+        let added = written.and_then(|function| {
+            let added = result.add_update_function(write_name(variable.name()), function);
+            added.map_err(|error| error.to_string())
+        });
+        if let Err(message) = added {
+            log.error("function-not-expressible", Some(variable.name()), message);
+        }
+    }
+    log.finish(result)
+}
+
+/// Replaces the missing update functions that cannot be missing in the file.
+fn replace_missing_functions(model: &mut LogicalModel, log: &mut Log) {
+    // The Boolean encoding needs all functions.
+    let replace_all = !boolean::is_boolean(model);
+    let mentioned = find_mentioned(model);
+    let is_replaced = |it: &Variable| replace_all || !mentioned.contains(it.name());
+    for variable in &mut model.variables {
+        if variable.update_function().is_some() {
+            continue;
+        }
+        if variable.max_level() == Level::ZERO {
+            // The format has no variables with a single level, so they need a constant function.
+            variable
+                .set_update_function(Some(variable.identity()))
+                .expect("the function selects only levels of the variable");
+        } else if is_replaced(variable) {
+            let reason = if replace_all {
+                ""
+            } else {
+                "no regulation mentions the variable, so "
+            };
+            let message = format!(
+                "{reason}a new uninterpreted function replaces the missing update function"
+            );
+            log.report("function-added", Some(variable.name()), message);
+        }
+    }
+    model.turn_into_symbols(is_replaced);
+}
+
+/// The variables that will be in a regulation of the file.
+fn find_mentioned(model: &LogicalModel) -> HashSet<VariableName> {
+    let mut mentioned = Vec::new();
+    for regulation in model.regulations() {
+        mentioned.extend([regulation.source(), regulation.target()]);
+    }
+    let functions = model.variables().iter();
+    let functions = functions.filter_map(Variable::update_function);
+    for term in functions.flat_map(UpdateFunction::terms) {
+        term.condition().find_variables(&mut mentioned);
+    }
+    mentioned.into_iter().cloned().collect()
+}
+
+fn is_valid_name(name: &str) -> bool {
+    format::VariableName::new(name).is_ok()
+}
+
+fn write_name(name: &VariableName) -> format::VariableName {
+    format::VariableName::new(name.as_str()).expect("invalid names were changed")
+}
+
+fn write_regulation(regulation: &Regulation) -> format::Regulation {
+    let is_essential = regulation.essentiality() == Essentiality::Essential;
+    let sign = match regulation.sign() {
+        Sign::Positive => format::Sign::Positive,
+        Sign::Negative => format::Sign::Negative,
+        Sign::Dual | Sign::Unrestricted => format::Sign::Unknown,
+    };
+    let [source, target] = [regulation.source(), regulation.target()].map(write_name);
+    format::Regulation::new(source, target, sign).with_essential(is_essential)
+}
+
+/// The regulations of the model, and one for each variable that is used in an update function without
+/// a regulation.
+fn add_missing_regulations(model: &LogicalModel, log: &mut Log) -> Vec<Regulation> {
+    let mut regulations = model.regulations().to_vec();
+    let mut known: HashSet<(VariableName, VariableName)> = HashSet::new();
+    for regulation in &regulations {
+        known.insert((regulation.source().clone(), regulation.target().clone()));
+    }
+    for variable in model.variables() {
+        let mut used = Vec::new();
+        for term in variable
+            .update_function()
+            .into_iter()
+            .flat_map(|it| it.terms())
+        {
+            term.condition().find_variables(&mut used);
+        }
+        let mut sources = Vec::new();
+        for source in used {
+            if known.insert((source.clone(), variable.name().clone())) {
+                sources.push(format!("`{source}`"));
+                regulations.push(Regulation::new(source.clone(), variable.name().clone()));
+            }
+        }
+        if !sources.is_empty() {
+            let sources = sources.join(", ");
+            let message = format!("the update function uses {sources} without a regulation");
+            log.report("regulations-added", Some(variable.name()), message);
+        }
+    }
+    regulations
+}

@@ -34,7 +34,7 @@ impl FromStr for BnetModel { /* parses, without the warnings */ }
 
   ```rust
   pub fn to_logical(model: &FormatModel) -> Result<Conversion<LogicalModel>, ConversionError>;
-  pub fn from_logical(model: &LogicalModel, options: &Options) -> Result<Conversion<FormatModel>, ConversionError>;
+  pub fn from_logical(model: &LogicalModel, options: &ConversionOptions) -> Result<Conversion<FormatModel>, ConversionError>;
   ```
 
   No other function is public in a format module of that crate.

@@ -1,4 +1,4 @@
-use crate::{Condition, FunctionName, VariableName};
+use crate::{ComparisonOperator, Condition, FunctionName, Level, VariableName};
 
 /// An expression whose value is a level: a variable, or the result of an uninterpreted function.
 ///
@@ -61,21 +61,49 @@ impl LevelExpression {
         }
     }
 
-    /// Changes the names of all variables.
-    pub(crate) fn rename_variables(
+    /// The value of a condition in a model in which all variables and functions are Boolean. This
+    /// is the preferred form: the level of `x` instead of the condition `x >= 1`.
+    pub(crate) fn from_boolean(condition: Condition) -> Self {
+        match condition {
+            Condition::Comparison {
+                expression,
+                operator: ComparisonOperator::GreaterOrEqual,
+                level: Level::ONE,
+            } => expression,
+            other => other.into(),
+        }
+    }
+
+    /// The number of expressions and conditions in this one, including itself.
+    pub(crate) fn size(&self) -> usize {
+        1 + match self {
+            LevelExpression::Variable(_) => 0,
+            LevelExpression::Call { arguments, .. } => {
+                arguments.iter().map(LevelExpression::size).sum()
+            }
+            LevelExpression::Condition(condition) => condition.size(),
+        }
+    }
+
+    /// Changes the names of all variables and uninterpreted functions.
+    pub(crate) fn rename(
         &self,
-        rename: &impl Fn(&VariableName) -> VariableName,
+        rename_variable: &impl Fn(&VariableName) -> VariableName,
+        rename_function: &impl Fn(&FunctionName) -> FunctionName,
     ) -> LevelExpression {
         match self {
-            LevelExpression::Variable(name) => LevelExpression::Variable(rename(name)),
+            LevelExpression::Variable(name) => LevelExpression::Variable(rename_variable(name)),
             LevelExpression::Call {
                 function,
                 arguments,
             } => {
-                let arguments = arguments.iter().map(|it| it.rename_variables(rename));
-                LevelExpression::call(function.clone(), arguments)
+                let arguments = arguments.iter();
+                let arguments = arguments.map(|it| it.rename(rename_variable, rename_function));
+                LevelExpression::call(rename_function(function), arguments)
             }
-            LevelExpression::Condition(condition) => condition.rename_variables(rename).into(),
+            LevelExpression::Condition(condition) => {
+                condition.rename(rename_variable, rename_function).into()
+            }
         }
     }
 }

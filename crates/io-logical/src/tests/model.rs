@@ -93,9 +93,30 @@ fn a_function_is_expressed_as_conditions() {
     }
     let [a, b, c] = ["a", "b", "c"].map(|name| at_least(name, 1));
     let function = function(&[(1, a.clone()), (0, b.clone()), (0, c.clone())], 1);
-    let otherwise = Condition::and([!b, !c]);
+    let otherwise = !Condition::or([b, c]);
     let expected = Condition::or([a, otherwise]);
     assert_eq!(function.selects_at_least(Level::ONE), expected);
+}
+
+#[test]
+fn functions_with_many_terms_are_not_deep() {
+    fn depth(condition: &Condition) -> usize {
+        1 + condition.children().iter().map(depth).max().unwrap_or(0)
+    }
+    // The first term for the level of `x` gives the parity of the level.
+    let terms: Vec<_> = (0..1000)
+        .map(|level| (level % 2, equal("x", level)))
+        .collect();
+    let function = function(&terms, 1);
+    let condition = function.selects_at_least(Level::ONE);
+    assert!(depth(&condition) < 60);
+    for level in 0..=1000 {
+        let state = [(name("x"), Level::new(level))].into();
+        assert_eq!(
+            evaluate(&condition, &state),
+            level % 2 == 1 || level == 1000
+        );
+    }
 }
 
 #[test]
@@ -230,6 +251,29 @@ fn variables_are_renamed_everywhere() {
         .add_regulation(Regulation::new(name("b"), name("a")))
         .unwrap();
     assert_eq!(model, expected);
+}
+
+#[test]
+fn functions_are_renamed_everywhere() {
+    let create = |f: &str, g: &str| {
+        // The variable `f` is not a function.
+        let function = UpdateFunction::boolean(!call(f, &[call(g, &[]), at_least("f", 1)]));
+        model(&[("f", 1, Some(function))])
+    };
+    let names = |pairs: &[(&str, &str)]| -> BTreeMap<_, _> {
+        let pairs = pairs.iter();
+        let pairs = pairs.map(|(old, new)| (function_name(old), function_name(new)));
+        pairs.collect()
+    };
+    let mut model = create("f", "g");
+    let error = model.rename_functions(&names(&[("f", "g")])).unwrap_err();
+    let name = function_name("g");
+    assert_eq!(error, ModelError::DuplicateFunction { name });
+    assert_eq!(model, create("f", "g"));
+    model
+        .rename_functions(&names(&[("f", "g"), ("g", "f")]))
+        .unwrap();
+    assert_eq!(model, create("g", "f"));
 }
 
 #[test]

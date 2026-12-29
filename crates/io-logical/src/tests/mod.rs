@@ -3,6 +3,7 @@
 
 mod boolean_encoding;
 mod condition;
+mod conversion;
 mod disjoint_terms;
 mod encoded_regulations;
 mod macros;
@@ -27,6 +28,11 @@ pub(crate) fn name(name: &str) -> VariableName {
 
 pub(crate) fn function_name(name: &str) -> FunctionName {
     FunctionName::new(name).expect("not empty")
+}
+
+/// The variable with the given name, which must exist.
+pub(crate) fn find<'a>(model: &'a LogicalModel, variable: &str) -> &'a Variable {
+    model.find_variable(&name(variable)).expect("it exists")
 }
 
 pub(crate) fn at_least(variable: &str, level: u32) -> Condition {

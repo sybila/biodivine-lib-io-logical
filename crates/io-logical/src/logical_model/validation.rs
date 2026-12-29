@@ -323,25 +323,7 @@ impl LogicalModel {
         let mut issues = Vec::new();
         for variable in self.variables() {
             let count = issues.len();
-            let mut unknown = Vec::new();
-            visit_expressions(variable, &mut |expression| {
-                if let LevelExpression::Variable(name) = expression
-                    && declarations.level_of_variable(name).is_none()
-                {
-                    unknown.push(name);
-                }
-            });
-            let mut reported = HashSet::new();
-            unknown.retain(|name| reported.insert(*name));
-            issues.extend(
-                unknown
-                    .into_iter()
-                    .map(|unknown| ValidationIssue::UnknownVariable {
-                        variable: variable.name().clone(),
-                        unknown: unknown.clone(),
-                    }),
-            );
-            validate_calls(variable, &declarations, &mut issues);
+            validate_names(variable, &declarations, &mut issues);
             // When a variable or call is not valid, the result of the analysis would only be confusing.
             if issues.len() == count
                 && let Some(function) = variable.update_function()
@@ -368,6 +350,38 @@ impl LogicalModel {
         }
         Ok(issues)
     }
+
+    /// Finds all problems with [`Severity::Error`]. This is fast for every model.
+    pub(crate) fn validate_structure(&self) -> Vec<ValidationIssue> {
+        let declarations = Declarations::new(self);
+        let mut issues = Vec::new();
+        for variable in self.variables() {
+            validate_names(variable, &declarations, &mut issues);
+        }
+        issues
+    }
+}
+
+/// Finds variables and uninterpreted functions that are not in the model, or not used in the declared
+/// way. These are all problems with [`Severity::Error`].
+fn validate_names(
+    variable: &Variable,
+    declarations: &Declarations<'_>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let mut unknown = HashSet::new();
+    visit_expressions(variable, &mut |expression| {
+        if let LevelExpression::Variable(name) = expression
+            && declarations.level_of_variable(name).is_none()
+            && unknown.insert(name)
+        {
+            issues.push(ValidationIssue::UnknownVariable {
+                variable: variable.name().clone(),
+                unknown: name.clone(),
+            });
+        }
+    });
+    validate_calls(variable, declarations, issues);
 }
 
 /// Finds the problems of an update function whose variables are all in the model, and of the

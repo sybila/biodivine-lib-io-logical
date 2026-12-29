@@ -1,4 +1,4 @@
-use crate::{Level, LevelExpression, VariableName};
+use crate::{FunctionName, Level, LevelExpression, VariableName};
 use std::fmt::{self, Display};
 use std::ops::Not;
 
@@ -263,6 +263,24 @@ impl Condition {
         }
     }
 
+    /// The number of conditions and level expressions in this one, including itself.
+    pub(crate) fn size(&self) -> usize {
+        let own = match self {
+            Condition::Comparison { expression, .. } => expression.size(),
+            _ => 0,
+        };
+        1 + own + self.children().iter().map(Condition::size).sum::<usize>()
+    }
+
+    /// Finds the variables that are used, in the order of the condition. They can repeat.
+    pub(crate) fn find_variables<'a>(&'a self, variables: &mut Vec<&'a VariableName>) {
+        self.visit(&mut |expression| {
+            if let LevelExpression::Variable(name) = expression {
+                variables.push(name);
+            }
+        });
+    }
+
     /// Replaces every comparison with the result of `replace`.
     pub(crate) fn map_comparisons(
         &self,
@@ -286,13 +304,15 @@ impl Condition {
         }
     }
 
-    /// Changes the names of all variables.
-    pub(crate) fn rename_variables(
+    /// Changes the names of all variables and uninterpreted functions.
+    pub(crate) fn rename(
         &self,
-        rename: &impl Fn(&VariableName) -> VariableName,
+        rename_variable: &impl Fn(&VariableName) -> VariableName,
+        rename_function: &impl Fn(&FunctionName) -> FunctionName,
     ) -> Condition {
         self.map_comparisons(&|expression, operator, level| {
-            Condition::comparison(expression.rename_variables(rename), operator, level)
+            let expression = expression.rename(rename_variable, rename_function);
+            Condition::comparison(expression, operator, level)
         })
     }
 }

@@ -8,9 +8,9 @@ pub struct InvalidAnnotation;
 /// An annotation: a value with a path that says what the value describes.
 ///
 /// Annotations are lines that start with `#!`. They are a part of the `.aeon` format. In other text
-/// formats in which `#` starts a comment, they can be written as comments. The path is a list of keys, from the most general one
-/// to the most specific one. It can be empty. The meaning of the keys depends on the tool that uses
-/// them.
+/// formats in which `#` starts a comment, they can be written as comments. The path is a list of keys,
+/// from the most general one to the most specific one. It can be empty. The meaning of the keys
+/// depends on the tool that uses them.
 ///
 /// Each annotation is one line. A longer text is written as several annotations with the same path,
 /// one for each line of the text.

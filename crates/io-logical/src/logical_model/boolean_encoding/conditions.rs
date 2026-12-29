@@ -107,7 +107,7 @@ impl<'a> Encoder<'a> {
             for level in max_level.up_from_one() {
                 let operator = ComparisonOperator::GreaterOrEqual;
                 let condition = self.encode_comparison(argument, operator, level);
-                result.push(shortest_form(condition));
+                result.push(LevelExpression::from_boolean(condition));
             }
         }
         result
@@ -127,17 +127,5 @@ fn all_active(bits: &[LevelExpression], level: Level) -> Condition {
             Condition::and(bits.iter().map(is_active))
         }
         None => Condition::False,
-    }
-}
-
-/// The value of the condition. In a Boolean model, `x >= 1` is the same as the level of `x`.
-fn shortest_form(condition: Condition) -> LevelExpression {
-    match condition {
-        Condition::Comparison {
-            expression,
-            operator: ComparisonOperator::GreaterOrEqual,
-            level: Level::ONE,
-        } => expression,
-        other => other.into(),
     }
 }

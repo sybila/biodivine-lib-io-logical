@@ -47,7 +47,7 @@ review.
 | `crates/io-bnet` | the `.bnet` format |
 | `crates/io-aeon` | the `.aeon` format |
 | `crates/io-booleannet` | the BooleanNet format |
-| `crates/io-logical` | the common model of all formats |
+| `crates/io-logical` | the common model of all formats, and the conversions to and from it |
 | `docs/` | API guidelines, design decisions |
 | `scripts/verify.sh` | the verification gates |
 

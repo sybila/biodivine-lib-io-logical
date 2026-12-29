@@ -2,15 +2,15 @@ mod boolean_encoding;
 mod declarations;
 mod disjoint_terms;
 mod state_set;
-mod unique_names;
+pub(crate) mod unique_names;
 mod unknown_functions;
 mod validation;
 
 pub use self::validation::ValidationIssue;
 
 use crate::{
-    Annotations, Essentiality, FunctionName, FunctionSymbol, Level, ModelError, ModelHistory,
-    Regulation, UpdateFunction, Variable, VariableName,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, ModelError,
+    ModelHistory, Regulation, UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -49,9 +49,10 @@ use std::collections::{BTreeMap, HashSet};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct LogicalModel {
     name: Option<String>,
-    variables: Vec<Variable>,
-    regulations: Vec<Regulation>,
-    functions: Vec<FunctionSymbol>,
+    // The conversions add many items at once, and their names are already unique.
+    pub(crate) variables: Vec<Variable>,
+    pub(crate) regulations: Vec<Regulation>,
+    pub(crate) functions: Vec<FunctionSymbol>,
     history: ModelHistory,
     annotations: Annotations,
 }
@@ -180,7 +181,7 @@ impl LogicalModel {
         }
         for variable in &mut self.variables {
             variable.set_name(rename(variable.name()));
-            variable.map_conditions(|condition| condition.rename_variables(&rename));
+            variable.map_conditions(|condition| condition.rename(&rename, &FunctionName::clone));
         }
         for regulation in &mut self.regulations {
             regulation.rename(rename);
@@ -394,6 +395,61 @@ impl LogicalModel {
     pub fn remove_function(&mut self, name: &FunctionName) -> Option<FunctionSymbol> {
         let index = self.functions.iter().position(|it| it.name() == name)?;
         Some(self.functions.remove(index))
+    }
+
+    /// Changes the names of uninterpreted functions, in the whole model. `names` gives the new name
+    /// for each old one; the other names stay.
+    ///
+    /// All names are changed at once, so two functions can also exchange their names.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::DuplicateFunction`] when two functions would have the same name. The
+    /// model is not changed in this case.
+    pub fn rename_functions(
+        &mut self,
+        names: &BTreeMap<FunctionName, FunctionName>,
+    ) -> Result<(), ModelError> {
+        let rename = |name: &FunctionName| names.get(name).unwrap_or(name).clone();
+        let mut used = HashSet::new();
+        for function in &self.functions {
+            let name = rename(function.name());
+            if !used.insert(name.clone()) {
+                return Err(ModelError::DuplicateFunction { name });
+            }
+        }
+        for function in &mut self.functions {
+            function.set_name(rename(function.name()));
+        }
+        for variable in &mut self.variables {
+            variable.map_conditions(|condition| condition.rename(&VariableName::clone, &rename));
+        }
+        Ok(())
+    }
+
+    /// The names of all uninterpreted functions that are used.
+    pub(crate) fn used_functions(&self) -> HashSet<&FunctionName> {
+        let mut result = HashSet::new();
+        for function in self.variables.iter().filter_map(Variable::update_function) {
+            function.visit(&mut |expression| {
+                if let LevelExpression::Call { function, .. } = expression {
+                    result.insert(function);
+                }
+            });
+        }
+        result
+    }
+
+    /// Removes the uninterpreted functions that are declared, but not used.
+    pub(crate) fn remove_unused_functions(&mut self) {
+        let used = self.used_functions();
+        let is_used: Vec<bool> = self
+            .functions
+            .iter()
+            .map(|it| used.contains(it.name()))
+            .collect();
+        let mut is_used = is_used.into_iter();
+        self.functions.retain(|_| is_used.next() == Some(true));
     }
 
     /// Whether all variables are [fully specified](Variable::is_fully_specified). The model is

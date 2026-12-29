@@ -76,11 +76,21 @@ means writing two converters, and every existing pair of formats starts working 
 
 ## 5. Conversions never lose information silently
 
-A conversion returns a `Conversion<T>`: the converted value together with a `ConversionReport`.
-Each report entry has a stable kebab-case code, the affected variable, and a message. If the
+A conversion returns a `Conversion<T>`: the converted value together with a report. Each report
+entry has a stable kebab-case code, the affected variable if there is a single one, and a message.
+Content that a format cannot express at all, such as comments, has one entry with the number of
+items, so that the report stays readable. If the
 *dynamics* of the model would change, the conversion is an error unless an option explicitly asks
 for it. Everything else that is dropped or rewritten — a comment, a layout position, a renamed
 variable — is a report entry, never a silent loss.
+
+The properties and the name of a model have the same form in all text formats whose comments start
+with `#`: the annotations of `.aeon` files, such as `#!name:Toggle` or `#!variable:a:color:red`. For
+other tools, they are only comments. The path of a property starts with the object that it belongs
+to, and the conversion removes this part, so it is still correct after a variable is renamed. The
+keys `variable`, `regulation` and `function` are reserved for this. An annotation of an object that is
+not in the model is reported and not included. As a property of the model, it would look like it
+describes something, and its meaning would change when the object is added later.
 
 ## 6. Parsers report problems from the whole file, with positions
 
