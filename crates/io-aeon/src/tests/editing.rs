@@ -12,7 +12,7 @@ fn a_model_can_be_built() {
     let mut model = AeonModel::new();
     let regulation = Regulation::new(name("a"), name("b"), Sign::Positive);
     model.add_regulation(regulation).expect("valid");
-    let regulation = Regulation::unobservable(name("b"), name("c"), Sign::Negative);
+    let regulation = Regulation::new(name("b"), name("c"), Sign::Negative).with_essential(false);
     model.add_regulation(regulation).expect("valid");
     model
         .add_update_function(name("a"), function("b & !f(c)"))
