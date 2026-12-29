@@ -12,7 +12,7 @@ parsed = io.AeonModel.parse(text)
 model = parsed.value
 assert parsed.warnings == []
 assert model.variables == ["a", "b"]
-assert [(it.source, it.target, it.sign, it.is_observable) for it in model.regulations] == [
+assert [(it.source, it.target, it.sign, it.is_essential) for it in model.regulations] == [
     ("a", "b", io.AeonSign.Positive, True), ("b", "a", io.AeonSign.Negative, False)]
 assert model.find_update_function("a").function == "!b"
 assert model.find_update_function("b") is None
@@ -26,7 +26,7 @@ built.add_annotation(io.AeonAnnotation(["version"], "1"))
 assert io.AeonAnnotation.parse("version: 1") == io.AeonAnnotation(["version"], "1")
 built.add_comment(model.comments[0])
 built.add_regulation(io.AeonRegulation("a", "b", io.AeonSign.Positive))
-built.add_regulation(io.AeonRegulation.unobservable("b", "a", io.AeonSign.Negative))
+built.add_regulation(io.AeonRegulation("b", "a", io.AeonSign.Negative).with_essential(False))
 built.add_update_function("a", "b")
 built.set_update_function("a", "!b")
 assert built == model

@@ -33,19 +33,18 @@ class! {
         target: &str = |it| it.target().as_str();
         sign: PyAeonSign;
         /// Whether the source must have an influence on the target.
-        is_observable: bool;
+        is_essential: bool;
     }
 
-    /// Creates an observable regulation.
+    /// Creates an essential regulation.
     #[new]
     fn new(source: &str, target: &str, sign: PyAeonSign) -> PyResult<Self> {
         Ok(Regulation::new(name(source)?, name(target)?, sign.into()).into())
     }
 
-    /// Creates a regulation that does not have to be observable.
-    #[staticmethod]
-    fn unobservable(source: &str, target: &str, sign: PyAeonSign) -> PyResult<Self> {
-        Ok(Regulation::unobservable(name(source)?, name(target)?, sign.into()).into())
+    /// Returns a copy that says whether the source must have an influence on the target.
+    fn with_essential(&self, is_essential: bool) -> Self {
+        self.inner.clone().with_essential(is_essential).into()
     }
 
     fn __str__(&self) -> String {

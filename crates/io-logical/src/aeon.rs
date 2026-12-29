@@ -21,14 +21,14 @@
 //!
 //! # From `.aeon`
 //!
-//! Every variable is Boolean. An observable regulation is [`Essentiality::Essential`], and the
+//! Every variable is Boolean. An essential regulation is [`Essentiality::Essential`], and the
 //! other ones are [`Essentiality::Unrestricted`]. Each name in an update function that is not a
 //! variable is an uninterpreted function, and the model gets a [`FunctionSymbol`] for it. The
 //! operators `^`, `=>` and `<=>` are written with "and", "or" and "not".
 //!
 //! # To `.aeon`
 //!
-//! - A regulation is observable if it is essential. The format cannot express
+//! - A regulation is essential if it is [`Essentiality::Essential`]. The format cannot express
 //!   [`Sign::Dual`] and [`Essentiality::Inessential`], so they are written as unrestricted.
 //! - AEON needs a regulation for every variable that an update function uses. The missing ones are
 //!   added, with an unrestricted sign and essentiality (`a -?? b`).
@@ -148,7 +148,7 @@ pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, Convers
             format::Sign::Negative => Sign::Negative,
             format::Sign::Unknown => Sign::Unrestricted,
         };
-        let essentiality = if regulation.is_observable() {
+        let essentiality = if regulation.is_essential() {
             Essentiality::Essential
         } else {
             Essentiality::Unrestricted
@@ -383,17 +383,14 @@ fn write_name(name: &VariableName) -> format::VariableName {
 }
 
 fn write_regulation(regulation: &Regulation) -> format::Regulation {
-    let new = match regulation.essentiality() {
-        Essentiality::Essential => format::Regulation::new,
-        Essentiality::Inessential | Essentiality::Unrestricted => format::Regulation::unobservable,
-    };
+    let is_essential = regulation.essentiality() == Essentiality::Essential;
     let sign = match regulation.sign() {
         Sign::Positive => format::Sign::Positive,
         Sign::Negative => format::Sign::Negative,
         Sign::Dual | Sign::Unrestricted => format::Sign::Unknown,
     };
     let [source, target] = [regulation.source(), regulation.target()].map(write_name);
-    new(source, target, sign)
+    format::Regulation::new(source, target, sign).with_essential(is_essential)
 }
 
 /// Chooses the names that are written for the uninterpreted functions. They have to be valid, and
