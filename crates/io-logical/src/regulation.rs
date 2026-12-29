@@ -40,8 +40,8 @@ pub enum Essentiality {
 /// by the update functions. The [`Sign`] and the [`Essentiality`] are requirements for the update
 /// function of the target. When the function is known, it either meets them or not. When the
 /// function is missing or has uninterpreted functions, they restrict which functions are possible.
-/// [`LogicalModel::validate`](crate::LogicalModel::validate) reports the known functions that do not
-/// meet them.
+/// [`LogicalModel::validate`](crate::LogicalModel::validate) reports the requirements that a known
+/// function does not meet, and that an unknown one cannot meet.
 ///
 /// The requirements are about all levels of the source together. The levels at which the source has an
 /// effect (its *thresholds*) are only in the update function.

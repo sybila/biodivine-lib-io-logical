@@ -1,7 +1,4 @@
-use crate::{
-    Annotations, ComparisonOperator, Condition, Level, LevelKind, ModelError, Term, UpdateFunction,
-    VariableName,
-};
+use crate::{Annotations, Condition, Level, LevelKind, ModelError, UpdateFunction, VariableName};
 
 /// A variable of a [`LogicalModel`](crate::LogicalModel).
 ///
@@ -180,6 +177,8 @@ impl Variable {
     /// This only recognizes the form of the function that
     /// [`LogicalModel::turn_unknown_constants_into_inputs`](crate::LogicalModel::turn_unknown_constants_into_inputs)
     /// creates.
+    /// The function has a term for each level, so an input whose maximum level changes is not an
+    /// input anymore.
     pub fn is_input(&self) -> bool {
         self.update_function.as_ref() == Some(&self.identity())
     }
@@ -187,16 +186,6 @@ impl Variable {
     /// The function that keeps the level of this variable unchanged. At most one of its terms holds in
     /// each state.
     pub(crate) fn identity(&self) -> UpdateFunction {
-        let levels = self.max_level.up_from_one().rev();
-        let terms = levels.map(|level| {
-            let operator = if level == self.max_level {
-                ComparisonOperator::GreaterOrEqual
-            } else {
-                ComparisonOperator::Equal
-            };
-            let condition = Condition::comparison(self.name.clone(), operator, level);
-            Term::new(level, condition)
-        });
-        UpdateFunction::new(terms.collect(), Level::ZERO)
+        UpdateFunction::always(self.name.clone(), self.max_level)
     }
 }

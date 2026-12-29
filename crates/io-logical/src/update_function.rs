@@ -90,7 +90,9 @@ impl UpdateFunction {
         Ok(Self::always(expression, max_level))
     }
 
-    fn always(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
+    /// The same as [`UpdateFunction::from_expression`] for a level that was already checked. At most one
+    /// of the terms holds in each state.
+    pub(crate) fn always(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
         let expression = expression.into();
         let terms = max_level.up_from_one().rev().map(|level| {
             let operator = if level == max_level {
