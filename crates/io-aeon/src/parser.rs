@@ -91,19 +91,15 @@ impl<'a> Parser<'a> {
             self.error("invalid-regulation", arrow, message);
             return None;
         };
-        let is_observable = !text[1..].starts_with('?');
-        let arrow_length = if is_observable { 1 } else { 2 };
+        let is_essential = !text[1..].starts_with('?');
+        let arrow_length = if is_essential { 1 } else { 2 };
         let target = Span::new(arrow.start() + arrow_length, arrow.end());
 
         // Both names are checked, even if there is an error in the first one.
         let source = self.parse_name(source);
         let target = self.parse_name(target);
-        let new = if is_observable {
-            Regulation::new
-        } else {
-            Regulation::unobservable
-        };
-        Some(new(source?, target?, sign))
+        let regulation = Regulation::new(source?, target?, sign);
+        Some(regulation.with_essential(is_essential))
     }
 
     /// Reads a line `$target: function`. Returns `None` when it has an error.
