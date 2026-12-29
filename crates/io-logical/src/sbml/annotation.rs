@@ -169,7 +169,7 @@ fn read_property(
     let name = property.tag_name();
     if url == BIOLOGY.1 || url == MODEL.1 {
         let mut resources = Vec::from_iter(property.get_attribute("resource"));
-        for item in items(property) {
+        for item in items(property, losses) {
             match item.get_attribute("resource") {
                 Some(resource) => {
                     resources.push(resource);
@@ -199,15 +199,22 @@ fn read_property(
 }
 
 /// The items of the lists in an RDF property.
-fn items(property: &XmlElement) -> Vec<XmlElement> {
-    let lists = property.child_elements().into_iter();
-    lists.flat_map(|list| list.child_elements()).collect()
+fn items(property: &XmlElement, losses: &mut Losses) -> Vec<XmlElement> {
+    let mut result = Vec::new();
+    for list in property.child_elements() {
+        let items = list.child_elements();
+        if items.is_empty() && !["Bag", "Seq", "Alt"].contains(&list.tag_name().as_str()) {
+            losses.drop_element(&list);
+        }
+        result.extend(items);
+    }
+    result
 }
 
 /// Reads people in the version 3 or 4 of vCard.
 fn read_people(property: &XmlElement, losses: &mut Losses) -> Vec<Person> {
     let mut people = Vec::new();
-    for item in items(property) {
+    for item in items(property, losses) {
         let mut person = Person::default();
         for field in item.recursive_child_elements() {
             if field.get_child_at(0).is_some() {

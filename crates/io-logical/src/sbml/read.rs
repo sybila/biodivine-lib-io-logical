@@ -252,7 +252,8 @@ impl Reader {
         let id = attribute("id").map(|id| Property::new([ID], id));
         annotations.properties.extend(id);
         let version = |note: &String| Some(note.strip_prefix(VERSION_NOTE)?.trim().to_owned());
-        let mut notes = annotations.notes.iter().enumerate();
+        // The version is written as the last note.
+        let mut notes = annotations.notes.iter().enumerate().rev();
         if let Some((index, version)) = notes.find_map(|(index, it)| Some((index, version(it)?))) {
             annotations.notes.remove(index);
             let version = Property::new([VERSION], version);
@@ -436,7 +437,7 @@ impl Reader {
         let mut targets = Vec::new();
         for (index, output) in outputs.iter().enumerate() {
             let described = format!("{} of {described}", describe(output, index));
-            targets.extend(self.read_output(output, &described, &mut constants, &mut description));
+            targets.extend(self.read_output(output, &described, &mut constants));
         }
         let Some(first) = targets.first() else {
             return;
@@ -519,12 +520,12 @@ impl Reader {
         output: &XmlElement,
         described: &str,
         constants: &mut HashMap<String, Option<Level>>,
-        description: &mut Description,
     ) -> Option<usize> {
         let known = ["qualitativeSpecies", "transitionEffect", "outputLevel"];
         self.losses.drop_attributes(output, &known);
+        let mut description = Description::default();
         for child in output.child_elements() {
-            self.read_annotations(&child, Subject::Variable, description);
+            self.read_annotations(&child, Subject::Variable, &mut description);
         }
         let level = self.level(output, "outputLevel", described);
         if let Some(id) = output.get_attribute("id") {
@@ -538,7 +539,12 @@ impl Reader {
             );
             self.log.error("effect-not-supported", None, message);
         }
-        self.referenced_species(output, described)
+        let target = self.referenced_species(output, described)?;
+        let annotations = description.into_annotations(&mut self.losses);
+        self.losses.moved_annotations += count_items(&annotations);
+        let of_variable = self.model.variables[target].annotations_mut();
+        self.losses.dates += add_annotations(of_variable, annotations);
+        Some(target)
     }
 
     /// The position of the variable that an input or an output refers to.

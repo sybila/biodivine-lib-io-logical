@@ -56,6 +56,7 @@
 //!
 //! - The document has Level 3 Version 1, and one compartment for all species.
 //! - An input is a `constant` species without a transition. Every other variable has a transition.
+//!   A regulation of an input by itself is not included, because an input always keeps its level.
 //! - A variable without regulators and without an update function is written as an input, because the
 //!   format cannot express that its function is not known. See
 //!   [`LogicalModel::turn_unknown_constants_into_inputs`].

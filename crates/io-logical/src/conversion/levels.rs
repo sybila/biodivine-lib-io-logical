@@ -350,6 +350,7 @@ pub(crate) fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Com
 }
 
 /// The levels of each regulator at which the conditions of the update function can change their value.
+/// A regulator is not included when there is no such level.
 pub(crate) fn find_starts<'a>(
     variable: &'a Variable,
     max_levels: &HashMap<VariableName, Level>,
@@ -368,8 +369,9 @@ pub(crate) fn find_starts<'a>(
         if let Some(levels) = selected_levels(operator, level, maximum) {
             let (first, last) = levels.into_inner();
             let starts = [first, last + 1].into_iter();
-            let starts = starts.filter(|it| (1..=maximum.value()).contains(it));
-            result.entry(source).or_default().extend(starts);
+            for start in starts.filter(|it| (1..=maximum.value()).contains(it)) {
+                result.entry(source).or_default().insert(start);
+            }
         }
     }
     result

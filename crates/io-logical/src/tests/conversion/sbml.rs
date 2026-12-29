@@ -249,6 +249,18 @@ fn unsupported_formulas_are_errors() {
         ),
         ("<apply><not/></apply>", "`not` cannot have 0 arguments"),
         (
+            "<apply><and><true/></and><true/></apply>",
+            "the operator `and` has content",
+        ),
+        (
+            "<apply><and/><apply><and><true/></and><true/></apply></apply>",
+            "the operator `and` has content",
+        ),
+        (
+            &format!("<apply>{comparison}<ci>b<sep/></ci></apply>"),
+            "the element `ci` is not supported in a comparison",
+        ),
+        (
             "<apply><eq/><true/><true/></apply>",
             "the element `true` is not supported in a comparison",
         ),
@@ -411,6 +423,7 @@ fn annotations_in_other_vocabularies_are_read() {
           </rdf:li></rdf:Bag></dc:creator>
           <dc:title>Title</dc:title>
           <bqbiol:is rdf:resource="one"/>
+          <bqbiol:is><y/></bqbiol:is>
           <bqbiol:is><rdf:Bag><rdf:li rdf:resource="two"><x/></rdf:li><rdf:li/></rdf:Bag></bqbiol:is>
         </rdf:Description></rdf:RDF></annotation>"##;
     let converted = to_logical(&document(rdf)).unwrap();
@@ -441,6 +454,7 @@ fn annotations_in_other_vocabularies_are_read() {
             "1 `v:hasEmail` element is not included [elements-dropped]",
             "1 `v:title` element is not included [elements-dropped]",
             "1 `x` element is not included [elements-dropped]",
+            "1 `y` element is not included [elements-dropped]",
             "the formatting of notes is not included (elements with notes: 1) \
              [formatting-dropped]",
             "the common model does not distinguish the qualifiers of models and of biology \
@@ -757,4 +771,32 @@ fn properties_without_a_place_are_reported() {
     assert_eq!(again.variables()[0].annotations().properties, [modified]);
     let expected = "5 annotations are not included [annotations-dropped]";
     assert_eq!(report(Ok(written)).last().unwrap(), expected);
+}
+
+#[test]
+fn annotations_of_outputs_belong_to_their_variables() {
+    let output = |id: &str| {
+        format!(
+            r#"<$output $qualitativeSpecies="{id}" $transitionEffect="assignmentLevel">
+                <notes><p xmlns="http://www.w3.org/1999/xhtml">{id}</p></notes></$output>"#
+        )
+    };
+    let outputs = [output("a"), output("b")].concat();
+    let terms = r#"<$defaultTerm $resultLevel="0"/>"#;
+    let text = transition("", terms).replace("<$output ", &format!("{outputs}<$output "));
+    let converted = to_logical(&with_transitions(&text)).unwrap();
+    let variables = converted.value().variables().iter();
+    let notes: Vec<_> = variables
+        .map(|it| it.annotations().notes.concat())
+        .collect();
+    assert_eq!(notes, ["a", "b", ""]);
+}
+
+#[test]
+fn the_last_note_with_a_version_is_the_version() {
+    let mut model = model(&[]);
+    let annotations = model.annotations_mut();
+    annotations.notes = vec!["Version: 1".to_owned(), "Text".to_owned()];
+    annotations.properties = vec![Property::new(["version"], "2")];
+    assert_eq!(convert(&model).annotations(), model.annotations());
 }

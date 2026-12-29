@@ -69,6 +69,10 @@ impl FormulaReader<'_> {
         depth: usize,
     ) -> Result<Condition, FormulaError> {
         let (operator, arguments) = split_apply(element);
+        let first = element.child_elements().into_iter().next();
+        if first.is_some_and(|it| !it.child_elements().is_empty()) {
+            return not_supported(format!("the operator `{operator}` has content"));
+        }
         match (operator.as_str(), arguments.as_slice()) {
             ("and" | "or", _) => self.read_nary(&operator, arguments, depth),
             ("xor", _) => self.read_exclusive_or(&arguments, depth),
@@ -106,7 +110,8 @@ impl FormulaReader<'_> {
         while let Some(element) = remaining.pop() {
             if element_name(&element) == "apply" {
                 let (inner, arguments) = split_apply(&element);
-                if inner == operator {
+                let is_empty = |it: &XmlElement| it.child_elements().is_empty();
+                if inner == operator && element.child_elements().first().is_some_and(is_empty) {
                     remaining.extend(arguments.into_iter().rev());
                     continue;
                 }
@@ -170,20 +175,22 @@ impl FormulaReader<'_> {
                 Ok(level) => Ok(Operand::Level(Level::new(level))),
                 Err(_) => not_supported(format!("the number `{text}` is not a level")),
             },
-            "ci" => match (self.species.get(text), self.constants.get(text)) {
-                (Some(_), _) => {
-                    let name = VariableName::new(text).expect("species have an identifier");
-                    Ok(Operand::Variable(name))
+            "ci" if element.child_elements().is_empty() => {
+                match (self.species.get(text), self.constants.get(text)) {
+                    (Some(_), _) => {
+                        let name = VariableName::new(text).expect("species have an identifier");
+                        Ok(Operand::Variable(name))
+                    }
+                    (None, Some(Some(level))) => Ok(Operand::Level(*level)),
+                    (None, Some(None)) => not_supported(format!(
+                        "`{text}` stands for the level of an input or an output, but that has none"
+                    )),
+                    (None, None) => {
+                        let message = format!("`{text}` is not a species, an input or an output");
+                        Err(FormulaError("unknown-variable", message))
+                    }
                 }
-                (None, Some(Some(level))) => Ok(Operand::Level(*level)),
-                (None, Some(None)) => not_supported(format!(
-                    "`{text}` stands for the level of an input or an output, but that has none"
-                )),
-                (None, None) => {
-                    let message = format!("`{text}` is not a species, an input or an output");
-                    Err(FormulaError("unknown-variable", message))
-                }
-            },
+            }
             name => not_supported(format!(
                 "the element `{name}` is not supported in a comparison"
             )),
