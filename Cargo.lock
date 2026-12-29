@@ -91,6 +91,7 @@ dependencies = [
  "calamine",
  "rust_xlsxwriter",
  "thiserror",
+ "zip",
 ]
 
 [[package]]

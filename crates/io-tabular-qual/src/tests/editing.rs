@@ -30,7 +30,7 @@ fn a_model_that_uses_everything_can_be_read_again() {
     info.set_field(" Name ", " Test, \"1\"\n2 ").expect("valid");
     assert!(info.field(" Name ").is_some());
     info.set_field("Lab", "L").expect("valid");
-    info.set_field("=== X.csv", "=== Y.csv").expect("valid");
+    info.set_field("\u{feff}X", "\u{feff}Y").expect("valid");
     info.add_creator("Last, First");
     info.add_contributor("Last, First");
     info.add_note("a");
@@ -49,7 +49,7 @@ fn a_model_that_uses_everything_can_be_read_again() {
     species.add_annotation("", "a:3");
     species.add_note("\r");
     species.add_note("a\r\nb");
-    species.set_comments("=== Species.csv");
+    species.set_comments("a\n\"b\"");
     species.set_other_cell("Lab", "L").expect("valid");
     assert_eq!(species.annotations().len(), 3);
     assert_eq!(species.notes().collect::<Vec<_>>(), ["a\r\nb"]);
