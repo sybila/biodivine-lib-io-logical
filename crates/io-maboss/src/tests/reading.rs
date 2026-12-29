@@ -136,6 +136,14 @@ fn comments_are_kept_after_the_part_that_contains_them() {
 }
 
 #[test]
+fn both_forms_of_an_annotation_are_the_same_comment() {
+    let expected = "//#!name:A\nnode A {\n  //#!variable:A:key:value\n}\n//#!\n//!text\n";
+    let text = "#!name:A\nnode A {\n#!variable:A:key:value\n}\n#!\n//!text";
+    assert_eq!(network(text).to_string(), expected);
+    assert_eq!(network(text), network(expected));
+}
+
+#[test]
 fn a_config_has_all_declarations() {
     let text = "$a = 1;\nmax_time = $a * 1e2;\nA.istate = -1;\nA.schedule = 20: 0.1, .5: $a ? 1 : 0;\n\
                 [A, B].istate = 0.5 [0, 1], (1 - $a) [($a), 1];\n// end\n";
