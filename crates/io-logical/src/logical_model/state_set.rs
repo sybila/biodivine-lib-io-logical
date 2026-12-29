@@ -125,12 +125,18 @@ impl StateSet {
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_false()
     }
+
+    /// The states that are not in the set. This takes no steps, because the result is as large as the
+    /// set, whose steps were already counted.
+    pub(crate) fn complement(&self) -> Self {
+        Self(self.0.not())
+    }
 }
 
 /// Creates and compares the sets of states for the conditions of one update function.
 ///
-/// Every operation takes some *steps*, which limit its time and also the size of its result. When
-/// all operations together need more steps than the limit, the result is
+/// Every operation of the manager takes some *steps*, which limit its time and also the size of its
+/// result. When all operations together need more steps than the limit, the result is
 /// [`Interrupted::TooLarge`]. This does not depend on the speed of the computer.
 pub(crate) struct StateSetManager<'a> {
     levels: &'a MaxLevels<'a>,
@@ -209,10 +215,7 @@ impl<'a> StateSetManager<'a> {
                 let combined = self.combine(parts, Self::union)?;
                 Ok(combined.unwrap_or_else(StateSet::empty))
             }
-            Condition::Not(inner) => {
-                let inner = self.satisfying(inner)?;
-                self.complement(&inner)
-            }
+            Condition::Not(inner) => Ok(self.satisfying(inner)?.complement()),
         }
     }
 
@@ -227,10 +230,7 @@ impl<'a> StateSetManager<'a> {
             return match holds {
                 [false, false] => Ok(StateSet::empty()),
                 [false, true] => self.satisfying(condition),
-                [true, false] => {
-                    let set = self.satisfying(condition)?;
-                    self.complement(&set)
-                }
+                [true, false] => Ok(self.satisfying(condition)?.complement()),
                 [true, true] => Ok(StateSet::full()),
             };
         }
@@ -295,12 +295,6 @@ impl<'a> StateSetManager<'a> {
             &second.0,
             op_function::and,
         )?))
-    }
-
-    /// The states that are not in the set.
-    pub(crate) fn complement(&mut self, set: &StateSet) -> Result<StateSet, Interrupted> {
-        self.use_steps(set.0.size())?;
-        Ok(StateSet(set.0.not()))
     }
 
     /// The states that are in the first set, but not in the second one.

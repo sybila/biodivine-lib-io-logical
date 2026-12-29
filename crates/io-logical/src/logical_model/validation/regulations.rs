@@ -99,7 +99,7 @@ fn find_selected(
         };
         by_level.insert(term.level(), same_level);
     }
-    let default = manager.complement(&covered)?;
+    let default = covered.complement();
     let default = match by_level.get(&function.default_level()) {
         Some(others) => manager.union(others, &default)?,
         None => default,
