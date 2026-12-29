@@ -321,7 +321,11 @@ fn models_and_their_parts_have_annotations() {
     assert_eq!(model.name(), None);
     model.set_name(Some("A model".to_owned()));
     assert_eq!(model.name(), Some("A model"));
-    model.annotations_mut().created = Some("2020-01-01".to_owned());
+    assert!(model.history().is_empty());
+    model.history_mut().created = Some("2020-01-01".to_owned());
+    assert!(!model.history().is_empty());
+    assert!(model.annotations().is_empty());
+    model.annotations_mut().notes.push("note".to_owned());
     assert!(!model.annotations().is_empty());
     let variable = model.find_variable_mut(&name("x")).unwrap();
     variable.annotations_mut().notes.push("note".to_owned());

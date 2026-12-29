@@ -8,7 +8,7 @@ mod validation;
 pub use self::validation::ValidationIssue;
 
 use crate::{
-    Annotations, Essentiality, FunctionName, FunctionSymbol, ModelError, Regulation,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, ModelError, ModelHistory, Regulation,
     UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashSet};
 /// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], and a list
 /// of [`Regulation`]s. When update functions use uninterpreted functions, the model has a
 /// [`FunctionSymbol`] for each of them. All lists keep the order in which their items were added. The
-/// model as a whole can have a name and [`Annotations`].
+/// model as a whole can have a name, a [`ModelHistory`] and [`Annotations`].
 ///
 /// # Example
 ///
@@ -51,6 +51,7 @@ pub struct LogicalModel {
     variables: Vec<Variable>,
     regulations: Vec<Regulation>,
     functions: Vec<FunctionSymbol>,
+    history: ModelHistory,
     annotations: Annotations,
 }
 
@@ -86,6 +87,16 @@ impl LogicalModel {
     /// Sets or removes the name of the model.
     pub fn set_name(&mut self, name: Option<String>) {
         self.name = name;
+    }
+
+    /// Who created the model, and when.
+    pub fn history(&self) -> &ModelHistory {
+        &self.history
+    }
+
+    /// Who created the model, and when, for changing it.
+    pub fn history_mut(&mut self) -> &mut ModelHistory {
+        &mut self.history
     }
 
     /// The annotations of the model as a whole.

@@ -72,6 +72,7 @@ fn a_model_with_boolean_variables_is_not_changed() {
     let variable = model.find_variable_mut(&name("a")).unwrap();
     variable.set_display_name(Some("A".to_owned()));
     model.annotations_mut().notes.push("note".to_owned());
+    model.history_mut().created = Some("2020-01-01".to_owned());
     model.turn_unknown_constants_into_inputs();
     assert_eq!(model.boolean_encoding(), model);
 }

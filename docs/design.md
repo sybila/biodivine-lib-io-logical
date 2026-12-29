@@ -171,9 +171,11 @@ format crate and conversion.
 - The model, its variables, its regulations and its function symbols have annotations. Those of
   regulations are common in SBML and GINsim files, where they describe the mechanism of an
   interaction.
-- The fields for links, notes, people and dates follow SBML, which has the most detailed annotations of
-  the supported formats. All other annotations are *properties*: a path of keys and a value, as in
-  the annotations of `.aeon` files. The model does not interpret them, so tools can store their own
+- Only the model has a history: its creators, contributors and dates. Published models do not have
+  creators of single variables, and a date of one can be stored as a property.
+- The fields for links, notes and the history follow SBML, which has the most detailed annotations
+  of the supported formats. All other annotations are *properties*: a path of keys and a value, as
+  in the annotations of `.aeon` files. The model does not interpret them, so tools can store their own
   data without a change of the model. The cost is that a variable name inside of a property does not
   follow when the variable is renamed.
 - Variables keep the order of the source file.

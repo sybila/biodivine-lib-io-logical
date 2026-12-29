@@ -78,31 +78,11 @@ impl Property {
     }
 }
 
-/// A person who created a model or contributed to it.
-///
-/// ```
-/// use biodivine_lib_io_logical::Person;
-///
-/// let person = Person { family: Some("Thomas".to_owned()), ..Person::default() };
-/// assert_eq!(person.given, None);
-/// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct Person {
-    /// The family name.
-    pub family: Option<String>,
-    /// The given name.
-    pub given: Option<String>,
-    /// The organization that the person belongs to.
-    pub organization: Option<String>,
-    /// The email address.
-    pub email: Option<String>,
-}
-
 /// The annotations of a model, or of one of its variables, regulations and uninterpreted functions.
 /// All lists keep the order of the source.
 ///
-/// Only models have creators, contributors and dates. The other annotations can hold them, but no file
-/// format can write them.
+/// The people and dates of a model are not annotations, but its
+/// [`ModelHistory`](crate::ModelHistory).
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Annotation, Annotations, Property};
@@ -119,14 +99,6 @@ pub struct Annotations {
     pub links: Vec<Annotation>,
     /// Notes as free text.
     pub notes: Vec<String>,
-    /// The people who created the model.
-    pub creators: Vec<Person>,
-    /// The people who contributed to the model.
-    pub contributors: Vec<Person>,
-    /// The date when the model was created, in the form used by the source.
-    pub created: Option<String>,
-    /// The date of the last change of the model, in the form used by the source.
-    pub modified: Option<String>,
     /// Everything that has no field of its own. Several properties can have the same path.
     pub properties: Vec<Property>,
 }

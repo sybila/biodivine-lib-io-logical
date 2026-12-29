@@ -47,8 +47,9 @@
 //!   [`Essentiality`].
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
 //!   whose values the model does not know. It is identified by a [`FunctionName`].
-//! - [`Annotations`] are links to databases, notes, the authors of the model, and any other values
+//! - [`Annotations`] are links to databases ([`Annotation`]), notes, and any other values
 //!   ([`Property`]). The model, variables, regulations and function symbols have them.
+//! - [`ModelHistory`] says who created the model, and when. The authors are [`Person`]s.
 //!
 //! The macros [`condition!`], [`variable_name!`] and [`function_name!`] make models that are written in
 //! code shorter.
@@ -101,6 +102,7 @@ mod level;
 mod level_expression;
 mod logical_model;
 mod macros;
+mod model_history;
 mod name;
 mod regulation;
 #[cfg(test)]
@@ -108,13 +110,14 @@ mod tests;
 mod update_function;
 mod variable;
 
-pub use crate::annotations::{Annotation, Annotations, Person, Property};
+pub use crate::annotations::{Annotation, Annotations, Property};
 pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::error::{LevelKind, ModelError};
 pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::level_expression::LevelExpression;
 pub use crate::logical_model::{LogicalModel, ValidationIssue};
+pub use crate::model_history::{ModelHistory, Person};
 pub use crate::name::{FunctionName, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};
 pub use crate::update_function::{Term, UpdateFunction};
