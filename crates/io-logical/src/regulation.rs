@@ -44,7 +44,8 @@ pub enum Essentiality {
 /// meet them.
 ///
 /// With a threshold, the requirements are about the difference between the threshold and the level
-/// before it. Without a threshold, they are about all levels of the source together.
+/// before it. Without a threshold, they are about all levels of the source together. A model can have
+/// several regulations with the same source and target, but each needs a different threshold.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, variable_name};

@@ -156,8 +156,10 @@ fn variables_are_added_and_removed() {
     let describe = |it: &Regulation| format!("{} -> {}", it.source(), it.target());
     let regulations: Vec<_> = model.regulations().iter().map(describe).collect();
     assert_eq!(regulations, ["b -> c", "c -> b"]);
-    assert_eq!(model.remove_regulation(2), None);
-    assert!(model.remove_regulation(0).is_some());
+    let (b, c) = (name("b"), name("c"));
+    assert_eq!(model.remove_regulation(&b, &c, Some(Level::ONE)), None);
+    assert!(model.remove_regulation(&b, &c, None).is_some());
+    assert_eq!(model.remove_regulation(&b, &c, None), None);
     assert_eq!(model.regulations_of(&name("b")).count(), 1);
     assert_eq!(model.regulations_of(&name("c")).count(), 0);
     let error = model.set_update_function(&name("a"), None).unwrap_err();
@@ -184,10 +186,41 @@ fn regulations_are_checked() {
         .with_sign(Sign::Dual)
         .with_essentiality(Essentiality::Essential);
     model.add_regulation(valid.clone()).unwrap();
-    model.add_regulation(valid.clone()).unwrap();
-    assert_eq!(model.regulations(), [valid.clone(), valid.clone()]);
+    assert_eq!(model.regulations(), std::slice::from_ref(&valid));
     assert_eq!(valid.sign(), Sign::Dual);
     assert_eq!(valid.essentiality(), Essentiality::Essential);
+}
+
+#[test]
+fn regulations_have_different_thresholds() {
+    let mut model = model(&[("a", 2, None), ("b", 1, None)]);
+    let (a, b) = (name("a"), name("b"));
+    let plain = Regulation::new(a.clone(), b.clone());
+    let one = plain.clone().with_threshold(1).with_sign(Sign::Positive);
+    let two = plain.clone().with_threshold(2).with_sign(Sign::Negative);
+    for regulation in [&one, &two, &plain] {
+        model.add_regulation(regulation.clone()).unwrap();
+    }
+    let all = [one.clone(), two.clone(), plain.clone()];
+    assert_eq!(model.regulations(), all);
+
+    // The sign is not important, and the threshold 0 is the same as none.
+    let again = one.clone().with_sign(Sign::Negative);
+    let error = model.add_regulation(again).unwrap_err();
+    let message = "the model already has a regulation of `b` by `a` with the threshold 1";
+    assert_eq!(error.to_string(), message);
+    let zero = plain.clone().with_threshold(0);
+    let error = model.add_regulation(zero).unwrap_err();
+    let message = "the model already has a regulation of `b` by `a` without a threshold";
+    assert_eq!(error.to_string(), message);
+    assert_eq!(model.regulations(), all);
+
+    let find = |threshold| model.find_regulation(&a, &b, threshold);
+    assert_eq!(find(None), Some(&plain));
+    assert_eq!(find(Some(Level::ZERO)), Some(&plain));
+    assert_eq!(find(Some(Level::new(2))), Some(&two));
+    assert_eq!(find(Some(Level::new(3))), None);
+    assert_eq!(model.find_regulation(&b, &a, None), None);
 }
 
 #[test]
@@ -329,9 +362,11 @@ fn models_and_their_parts_have_annotations() {
 
     let regulation = Regulation::new(name("x"), name("x"));
     model.add_regulation(regulation).unwrap();
-    let annotations = model.regulation_annotations_mut(0).unwrap();
+    let x = name("x");
+    let annotations = model.regulation_annotations_mut(&x, &x, None).unwrap();
     annotations.notes.push("binds the promoter".to_owned());
-    assert_eq!(model.regulation_annotations_mut(1), None);
+    let one = Some(Level::ONE);
+    assert_eq!(model.regulation_annotations_mut(&x, &x, one), None);
     let new_names = BTreeMap::from([(name("x"), name("y"))]);
     model.rename_variables(&new_names).unwrap();
     let regulation = &model.regulations()[0];

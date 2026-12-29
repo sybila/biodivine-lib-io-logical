@@ -11,17 +11,37 @@ impl LogicalModel {
     /// Such a variable depends on its regulators in an unknown way. The new function says the same
     /// explicitly, so other operations can work with its arguments and its result. For a variable `x`,
     /// the function symbol is `f_x` (or `f_x_2`, ..., if this name is already used), and `x` always
-    /// tends to the value of `f_x`. Its arguments are the regulators:
+    /// tends to the value of `f_x`. The regulations are not changed, and their other requirements still
+    /// apply to the function.
     ///
-    /// - Normally, the argument is the level of the regulator.
-    /// - When all regulations of a regulator have a threshold, there is one argument for each
-    ///   threshold `t`: the condition that the level is at least `t`. If there is a threshold for every
-    ///   level, this is the same as the level itself, which is then the only argument.
-    /// - A regulator is left out when all of its regulations are
-    ///   [inessential](Essentiality::Inessential). Without other regulators, the function has no
-    ///   arguments, so it is an unknown constant.
+    /// # Arguments
     ///
-    /// The regulations are not changed. Their other requirements still apply to the function.
+    /// The arguments contain what the function can know about each regulator. This depends on the
+    /// thresholds of its regulations:
+    ///
+    /// - A regulation without a threshold says that every level can have a different effect. The
+    ///   argument is then the level of the regulator, even if other regulations have a threshold.
+    /// - A regulation with the threshold `t` only says that there can be a difference between the
+    ///   levels below `t` and the other ones. If all regulations of a regulator have a threshold, the
+    ///   function must not distinguish any other levels. There is then one argument for each threshold:
+    ///   the condition that the level is at least `t`.
+    /// - If there is a threshold for every level above 0, the function can distinguish all levels, so
+    ///   the only argument is again the level of the regulator.
+    /// - [Inessential](Essentiality::Inessential) regulations have no effect, so they are skipped. If a
+    ///   variable has no other regulations, the function has no arguments. It is then an unknown
+    ///   constant.
+    ///
+    /// For example, these are the possible functions of a variable `x` with a single regulator `a`,
+    /// which has the levels 0 to 3:
+    ///
+    /// | thresholds of the regulations | function | levels of `a` that can have different effects |
+    /// | --- | --- | --- |
+    /// | none | `f_x(a)` | 0, 1, 2, 3 |
+    /// | 2 | `f_x(a >= 2)` | 0-1, 2-3 |
+    /// | 1 and 3 | `f_x(a >= 1, a >= 3)` | 0, 1-2, 3 |
+    /// | 1, 2 and 3 | `f_x(a)` | 0, 1, 2, 3 |
+    /// | 2, and another regulation without a threshold | `f_x(a)` | 0, 1, 2, 3 |
+    /// | 1, and an inessential regulation with 3 | `f_x(a >= 1)` | 0, 1-3 |
     ///
     /// # Example
     ///

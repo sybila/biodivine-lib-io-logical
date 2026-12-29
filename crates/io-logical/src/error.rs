@@ -40,6 +40,13 @@ impl Display for LevelKind {
     }
 }
 
+fn describe_threshold(threshold: Option<Level>) -> String {
+    match threshold {
+        Some(threshold) => format!("with the threshold {threshold}"),
+        None => "without a threshold".to_owned(),
+    }
+}
+
 /// Why a [`LogicalModel`](crate::LogicalModel) or one of its parts cannot have the given content.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -58,6 +65,19 @@ pub enum ModelError {
     DuplicateFunction {
         /// The name of the function.
         name: FunctionName,
+    },
+    /// The model already has a regulation with this source, target and threshold.
+    #[error(
+        "the model already has a regulation of `{target}` by `{source_name}` {}",
+        describe_threshold(*threshold)
+    )]
+    DuplicateRegulation {
+        /// The source of the regulation.
+        source_name: VariableName,
+        /// The target of the regulation.
+        target: VariableName,
+        /// The threshold of the regulation, if it has one.
+        threshold: Option<Level>,
     },
     /// The model has no variable with this name.
     #[error("the model has no variable `{name}`")]

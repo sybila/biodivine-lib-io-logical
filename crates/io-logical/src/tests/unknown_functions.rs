@@ -47,7 +47,22 @@ fn arguments_have_only_the_information_of_the_regulations() {
     assert_eq!(arguments(3, &[Some(2)]), conditions(&[2]));
     assert_eq!(arguments(3, &[Some(3), Some(1)]), conditions(&[1, 3]));
     assert_eq!(arguments(2, &[Some(2), Some(1)]), level(2));
+    assert_eq!(arguments(3, &[Some(1), Some(2), Some(3)]), level(3));
     assert_eq!(arguments(1, &[Some(1)]), level(1));
+}
+
+#[test]
+fn thresholds_of_inessential_regulations_are_skipped() {
+    let mut model = model(&[("a", 3, None), ("x", 1, None)]);
+    regulate(&mut model, "a", "x", Some(1));
+    let inessential = Regulation::new(name("a"), name("x"))
+        .with_threshold(3)
+        .with_essentiality(Essentiality::Inessential);
+    model.add_regulation(inessential).unwrap();
+    model.turn_unknown_functions_into_symbols();
+    let call = LevelExpression::call(function_name("f_x"), [at_least("a", 1).into()]);
+    let expected = UpdateFunction::from_expression(call, 1).unwrap();
+    assert_eq!(model.variables()[1].update_function(), Some(&expected));
 }
 
 #[test]
