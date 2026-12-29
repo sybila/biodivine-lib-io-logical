@@ -78,6 +78,7 @@ pub fn config_dialect() -> &'static Dialect {
             .with_conditional()
             .with_identifier_spec(names())
             .with_numbers(NumberSpec::Real)
+            .with_constants(["TRUE", "FALSE"])
             .with_calls(CallSpec::any())
             .build()
             .expect("the dialect is valid")
