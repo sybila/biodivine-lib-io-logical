@@ -26,13 +26,27 @@ pub enum ComparisonOperator {
 
 impl ComparisonOperator {
     /// The result of the comparison `left operator right`.
-    pub fn holds(self, left: Level, right: Level) -> bool {
+    pub fn holds(self, left: impl Into<Level>, right: impl Into<Level>) -> bool {
+        let (left, right) = (left.into(), right.into());
         match self {
             ComparisonOperator::Less => left < right,
             ComparisonOperator::LessOrEqual => left <= right,
             ComparisonOperator::Equal => left == right,
             ComparisonOperator::GreaterOrEqual => left >= right,
             ComparisonOperator::Greater => left > right,
+        }
+    }
+
+    /// The levels for which the comparison with `level` holds: the ones that are at least the first
+    /// result, but not at least the second one.
+    pub(crate) fn range(self, level: Level) -> (Level, Option<Level>) {
+        let next = Level::new(level.value().saturating_add(1));
+        match self {
+            ComparisonOperator::Less => (Level::ZERO, Some(level)),
+            ComparisonOperator::LessOrEqual => (Level::ZERO, Some(next)),
+            ComparisonOperator::Equal => (level, Some(next)),
+            ComparisonOperator::GreaterOrEqual => (level, None),
+            ComparisonOperator::Greater => (next, None),
         }
     }
 }
@@ -51,9 +65,14 @@ impl Display for ComparisonOperator {
 
 /// A condition on the levels of variables, which is either true or false in each state.
 ///
-/// Conditions are usually created with [`Condition::comparison`], [`Condition::and`],
-/// [`Condition::or`] and the operator `!`. These keep the condition simple: nested "and" and "or"
-/// are merged, constants are evaluated, and a double negation is removed.
+/// The macro [`condition!`](crate::condition!) creates short conditions. In other code, conditions
+/// are created with [`Condition::comparison`], [`Condition::and`], [`Condition::or`] and the
+/// operator `!`. These keep the condition simple: nested "and" and "or" are merged, constants are
+/// evaluated, and a double negation is removed.
+///
+/// There are no variants for other operators, so code that reads a condition only has to handle a
+/// few cases. [`Condition::implies`], [`Condition::iff`] and [`Condition::xor`] create them from
+/// "and", "or" and "not".
 ///
 /// All methods of this type are recursive, so code that nests conditions in a loop must take care
 /// of the depth. Conditions that are created from files are never too deep, because the parsers
@@ -63,17 +82,12 @@ impl Display for ComparisonOperator {
 /// with a fixed level.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{ComparisonOperator, Condition, Level, VariableName};
+/// use biodivine_lib_io_logical::{Condition, condition};
 ///
-/// let is_active = |name: &str| {
-///     let name = VariableName::new(name).expect("not empty");
-///     Condition::comparison(name, ComparisonOperator::GreaterOrEqual, Level::ONE)
-/// };
-/// let condition = Condition::and([is_active("a"), !is_active("b")]);
-/// let Condition::And(parts) = condition else {
+/// let Condition::And(parts) = condition!("a" & !"b") else {
 ///     panic!("the condition has two parts");
 /// };
-/// assert_eq!(parts[0], is_active("a"));
+/// assert_eq!(parts[0], condition!("a" >= 1));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Condition {
@@ -106,8 +120,9 @@ impl Condition {
     pub fn comparison(
         expression: impl Into<LevelExpression>,
         operator: ComparisonOperator,
-        level: Level,
+        level: impl Into<Level>,
     ) -> Self {
+        let level = level.into();
         match expression.into() {
             LevelExpression::Condition(condition) => {
                 let results = [Level::ZERO, Level::ONE].map(|it| operator.holds(it, level));
@@ -190,6 +205,52 @@ impl Condition {
             1 => parts.remove(0),
             _ => Condition::Or(parts),
         }
+    }
+
+    /// True when `conclusion` is true, or `premise` is false. The result is `!premise | conclusion`.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let implication = Condition::implies(condition!("a"), condition!("b"));
+    /// assert_eq!(implication, condition!(!"a" | "b"));
+    /// ```
+    pub fn implies(premise: Condition, conclusion: Condition) -> Self {
+        Self::or([!premise, conclusion])
+    }
+
+    /// True when both conditions are true, or both are false ("if and only if"). The result is
+    /// `(first & second) | (!first & !second)`.
+    ///
+    /// The result has two copies of both conditions, so its size doubles with each level when these
+    /// operations are nested. Avoid it for long chains.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let equivalence = Condition::iff(condition!("a"), condition!("b"));
+    /// assert_eq!(equivalence, condition!(("a" & "b") | (!"a" & !"b")));
+    /// ```
+    pub fn iff(first: Condition, second: Condition) -> Self {
+        let both = Self::and([first.clone(), second.clone()]);
+        Self::or([both, Self::and([!first, !second])])
+    }
+
+    /// True when exactly one of the conditions is true ("exclusive or"). The result is
+    /// `(first & !second) | (!first & second)`.
+    ///
+    /// The result has two copies of both conditions, so its size doubles with each level when these
+    /// operations are nested. Avoid it for long chains.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let exclusive = Condition::xor(condition!("a"), condition!("b"));
+    /// assert_eq!(exclusive, condition!(("a" & !"b") | (!"a" & "b")));
+    /// ```
+    pub fn xor(first: Condition, second: Condition) -> Self {
+        let only_first = Self::and([first.clone(), !second.clone()]);
+        Self::or([only_first, Self::and([!first, second])])
     }
 
     /// The conditions that this one directly consists of: the parts of "and", "or" and "not". A
