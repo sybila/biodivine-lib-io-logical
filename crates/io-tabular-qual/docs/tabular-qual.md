@@ -68,8 +68,7 @@ The columns `Relation1` and `Identifier1` belong together, and so do the columns
 | `(A) >= 2` | | An error. | The same as `A >= 2`. |
 | `A:` | | The same as `A:1`. | An error. |
 | `A >= B` | | An error. | An error. |
-| `TRUE`, `True`, `true` | Only `TRUE`. | All forms. | These three forms. Writes `TRUE`. |
-| `tRuE` | | A constant. | A name of a species. |
+| `TRUE`, `True`, `tRuE` | Only `TRUE`. | All forms. | All forms. Writes `TRUE`. |
 | `2` | "Fixed at that level". | True, like every number except `0`. | A constant with the text `2`. |
 | `"A B"` | A name in quotes. | Removes the space and looks for `AB`. | The species with the name `A B`. |
 | `A B` | | Removes the space and looks for `AB`. | An error. |

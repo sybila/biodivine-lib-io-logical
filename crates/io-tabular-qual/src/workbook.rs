@@ -245,38 +245,11 @@ fn cell_text(value: &DataRef<'_>) -> String {
 /// The sum of the sizes of all files in a ZIP archive after unpacking, as the archive declares
 /// them. Returns `None` when the archive is damaged.
 fn unpacked_size(bytes: &[u8]) -> Option<u64> {
-    const END: &[u8] = b"PK\x05\x06";
-    const ENTRY: &[u8] = b"PK\x01\x02";
-    let number = |start: usize, length: usize| -> Option<usize> {
-        let digits = bytes.get(start..start.checked_add(length)?)?;
-        digits.iter().rev().try_fold(0usize, |value, digit| {
-            value.checked_mul(256)?.checked_add(usize::from(*digit))
-        })
-    };
-    // The comment at the end of the archive can contain the same bytes as the mark of the end record.
-    let mut ends = (0..bytes.len())
-        .rev()
-        .filter(|&at| bytes[at..].starts_with(END));
-    let last = ends.next()?;
-    let has_whole_comment =
-        |at: &usize| number(at + 20, 2).is_some_and(|length| at + 22 + length == bytes.len());
-    let end = std::iter::once(last)
-        .chain(ends)
-        .find(has_whole_comment)
-        .unwrap_or(last);
-    let count = number(end + 10, 2)?;
-    let mut entry = number(end + 16, 4)?;
-    let mut sum = 0u64;
-    for _ in 0..count {
-        if !bytes.get(entry..)?.starts_with(ENTRY) {
-            return None;
-        }
-        // An archive with files above 4 GiB has the largest possible number here.
-        sum += u64::try_from(number(entry + 24, 4)?).ok()?;
-        let variable = number(entry + 28, 2)? + number(entry + 30, 2)? + number(entry + 32, 2)?;
-        entry += 46 + variable;
-    }
-    Some(sum)
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut files = 0..archive.len();
+    files.try_fold(0u64, |sum, index| {
+        sum.checked_add(archive.by_index_raw(index).ok()?.size())
+    })
 }
 
 fn write(model: &TabularQualModel) -> Result<Vec<u8>, WriteError> {

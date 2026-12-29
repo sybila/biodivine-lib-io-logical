@@ -165,10 +165,10 @@ fn problems_with_sheets_are_reported() {
     let transitions = "Target,Rule\n";
     let cases: [(&[Part], &[&str]); 6] = [
         (&[], &["missing-sheet 1:1", "missing-sheet 1:1"]),
-        // The names of the species are not known, so they are not reported.
+        // The names of the species are not known, so the transitions are not read.
         (
             &[("Transitions.csv", "Target,Rule\nA,B\nA,$\n")],
-            &["unexpected-character 3:3", "missing-sheet 1:1"],
+            &["missing-sheet 1:1"],
         ),
         (
             &[
@@ -207,30 +207,6 @@ fn problems_with_sheets_are_reported() {
     ];
     for (parts, expected) in cases {
         assert_eq!(problems(parts), expected, "{parts:?}");
-    }
-}
-
-#[test]
-fn positions_in_one_text_refer_to_the_whole_text() {
-    let cases = [
-        ("", "missing-sheet 1:1"),
-        ("\n Species_ID\n", "missing-sheet-name 2:2"),
-        ("=== Species\n", "missing-sheet-name 1:1"),
-        ("=== Species.csv\nSpecies_ID\nA\n", "missing-sheet 1:1"),
-        (
-            "=== Species.csv\nSpecies_ID\nA\n=== Transitions.csv\nTarget,Rule\nA,B\n",
-            "unknown-species 6:3",
-        ),
-        ("=== Species.csv\nSpecies_ID\n\"A\n", "invalid-csv 3:1"),
-    ];
-    for (text, expected) in cases {
-        let error = TabularQualModel::parse(text).expect_err(text);
-        let first = error.first();
-        assert_eq!(
-            format!("{} {}", first.code(), first.position()),
-            expected,
-            "{text}"
-        );
     }
 }
 

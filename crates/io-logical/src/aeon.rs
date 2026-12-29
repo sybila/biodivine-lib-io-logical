@@ -46,18 +46,21 @@
 //! # Annotations
 //!
 //! The annotations of the file (`#!layout:color:red`) are [`Property`](crate::Property) values. They
-//! belong to the model, unless their path starts with an object that exists: `variable:a:...`,
-//! `regulation:a:b:...` or `function:f:...`. The object is then not a part of the property. The
-//! annotation `#!name:...` is the name of the model.
+//! belong to the model, unless their path starts with another object: `variable:a:...`,
+//! `regulation:a:b:...` or `function:f:...`. The object is then not a part of the property. When it is
+//! not in the model, the annotation is not included. The annotation `#!name:...` is the name of the
+//! model.
 //!
 //! They are written in the same way. A value with several lines is written as one annotation for each
-//! line. Links, notes and the history of the model are not included.
+//! line. Links, notes and the history of the model are not included. The same holds for properties of
+//! the model whose path starts with `variable`, `regulation` or `function`, because they would be read
+//! as properties of another object.
 //!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the path of a property |
 //! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables or functions replace a multi-valued one, as in [`LogicalModel::boolean_encoding`] |
 //! | `comments-dropped` | report | the common model has no comments |
@@ -73,6 +76,7 @@
 //! | `regulations-added` | report | an update function uses variables without a regulation |
 //! | `renamed` | report | the format does not allow a name |
 //! | `sign-changed` | report | a dual sign is written as an unrestricted one |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
@@ -80,16 +84,16 @@
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!
+//! [`Renaming::Allow`]: crate::Renaming::Allow
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
 use crate::conversion::annotations;
-use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, UnknownFunctions, no_span};
+use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, no_span};
 use crate::conversion::log::Log;
-use crate::conversion::names::make_valid;
-use crate::logical_model::unique_names::UniqueNames;
+use crate::conversion::names::rename_functions;
 use crate::{
     ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions, Essentiality,
-    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Renaming, Sign,
+    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
     UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_aeon as format;
@@ -158,7 +162,7 @@ pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, Convers
         result.regulations.push(regulation);
     }
     log.dropped("comments-dropped", model.comments().count(), "comment");
-    annotations::read(model.annotations().cloned(), &mut result);
+    annotations::read(model.annotations().cloned(), &mut result, &mut log);
     log.finish(result)
 }
 
@@ -284,13 +288,14 @@ pub fn from_logical(
     options: &ConversionOptions,
 ) -> Result<Conversion<AeonModel>, ConversionError> {
     let mut log = Log::default();
-    let unknown = UnknownFunctions::TurnIntoSymbols;
-    let mut model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
-    write_unmentioned(&mut model, &mut log);
-    let function_names = rename_functions(&model, options.renaming(), &mut log);
+    let original = model;
+    let replace_missing = replace_missing_functions;
+    let mut model = boolean::prepare(original, options, is_valid_name, replace_missing, &mut log)?;
+    // The Boolean encoding can remove the only use of a function.
+    model.remove_unused_functions();
+    rename_functions(&mut model, options.renaming(), is_valid_name, &mut log);
     log.check()?;
     log.dropped_initial_levels(&model);
-    let function_name = |name: &FunctionName| function_names.get(name).cloned();
 
     for regulation in model.regulations() {
         if regulation.sign() == Sign::Dual {
@@ -308,7 +313,7 @@ pub fn from_logical(
     }
     model.regulations = add_missing_regulations(&model, &mut log);
     // The added regulations are important here, because the path of an annotation can mention them.
-    let annotations = annotations::write(&model, true, &function_name, &mut log);
+    let annotations = annotations::write(&model, original, false, &mut log);
     let mut result = AeonModel::new();
     for annotation in annotations {
         result.add_annotation(annotation);
@@ -324,7 +329,7 @@ pub fn from_logical(
         and: "&",
         or: "|",
         constant: |value| Expression::identifier(if value { "true" } else { "false" }, no_span()),
-        function_name: &function_name,
+        has_functions: true,
     };
     for variable in model.variables() {
         let Some(function) = variable.update_function() else {
@@ -342,20 +347,12 @@ pub fn from_logical(
     log.finish(result)
 }
 
-/// Gives a function to the variables without one that would not be in the file.
-fn write_unmentioned(model: &mut LogicalModel, log: &mut Log) {
-    let mut mentioned = Vec::new();
-    for regulation in model.regulations() {
-        mentioned.extend([regulation.source(), regulation.target()]);
-    }
-    let functions = model
-        .variables()
-        .iter()
-        .filter_map(Variable::update_function);
-    for term in functions.flat_map(UpdateFunction::terms) {
-        term.condition().find_variables(&mut mentioned);
-    }
-    let mentioned: HashSet<VariableName> = mentioned.into_iter().cloned().collect();
+/// Replaces the missing update functions that cannot be missing in the file.
+fn replace_missing_functions(model: &mut LogicalModel, log: &mut Log) {
+    // The Boolean encoding needs all functions.
+    let replace_all = !boolean::is_boolean(model);
+    let mentioned = find_mentioned(model);
+    let is_replaced = |it: &Variable| replace_all || !mentioned.contains(it.name());
     for variable in &mut model.variables {
         if variable.update_function().is_some() {
             continue;
@@ -365,13 +362,33 @@ fn write_unmentioned(model: &mut LogicalModel, log: &mut Log) {
             variable
                 .set_update_function(Some(variable.identity()))
                 .expect("the function selects only levels of the variable");
-        } else if !mentioned.contains(variable.name()) {
-            let message = "no regulation mentions the variable, so a new uninterpreted function \
-                           replaces the missing update function";
+        } else if is_replaced(variable) {
+            let reason = if replace_all {
+                ""
+            } else {
+                "no regulation mentions the variable, so "
+            };
+            let message = format!(
+                "{reason}a new uninterpreted function replaces the missing update function"
+            );
             log.report("function-added", Some(variable.name()), message);
         }
     }
-    model.turn_into_symbols(|it| !mentioned.contains(it.name()));
+    model.turn_into_symbols(is_replaced);
+}
+
+/// The variables that will be in a regulation of the file.
+fn find_mentioned(model: &LogicalModel) -> HashSet<VariableName> {
+    let mut mentioned = Vec::new();
+    for regulation in model.regulations() {
+        mentioned.extend([regulation.source(), regulation.target()]);
+    }
+    let functions = model.variables().iter();
+    let functions = functions.filter_map(Variable::update_function);
+    for term in functions.flat_map(UpdateFunction::terms) {
+        term.condition().find_variables(&mut mentioned);
+    }
+    mentioned.into_iter().cloned().collect()
 }
 
 fn is_valid_name(name: &str) -> bool {
@@ -391,50 +408,6 @@ fn write_regulation(regulation: &Regulation) -> format::Regulation {
     };
     let [source, target] = [regulation.source(), regulation.target()].map(write_name);
     format::Regulation::new(source, target, sign).with_essential(is_essential)
-}
-
-/// Chooses the names that are written for the uninterpreted functions. They have to be valid, and
-/// different from the names of variables.
-fn rename_functions(
-    model: &LogicalModel,
-    renaming: Renaming,
-    log: &mut Log,
-) -> HashMap<FunctionName, String> {
-    let used = model.used_functions();
-    let functions = model.functions().iter().map(FunctionSymbol::name);
-    let variables: Vec<&str> = model
-        .variables()
-        .iter()
-        .map(|it| it.name().as_str())
-        .collect();
-    let is_variable: HashSet<&str> = variables.iter().copied().collect();
-    let (valid, invalid): (Vec<&FunctionName>, Vec<&FunctionName>) = functions
-        .filter(|name| used.contains(name))
-        .partition(|name| is_valid_name(name.as_str()) && !is_variable.contains(name.as_str()));
-    let mut unique = UniqueNames::new(
-        variables
-            .into_iter()
-            .chain(valid.iter().map(|it| it.as_str())),
-    );
-    let mut names = HashMap::new();
-    for name in valid {
-        names.insert(name.clone(), name.to_string());
-    }
-    for name in invalid {
-        if renaming == Renaming::Forbid {
-            let message = format!(
-                "the format does not allow the name `{name}` of an uninterpreted function, or it \
-                 is also the name of a variable"
-            );
-            log.error("invalid-name", None, message);
-        } else {
-            let new = unique.create(&make_valid(name.as_str(), is_valid_name));
-            let message = format!("the new name of the uninterpreted function `{name}` is `{new}`");
-            log.report("function-renamed", None, message);
-            names.insert(name.clone(), new);
-        }
-    }
-    names
 }
 
 /// The regulations of the model, and one for each variable that is used in an update function without

@@ -73,9 +73,9 @@ fn reports_describe_what_is_different() {
     assert_eq!(
         report(Ok(written)),
         [
-            "`not`: the new name is `_not` [renamed]",
-            "`_not`: the variable is an unknown constant, which the format cannot express, so \
+            "`not`: the variable is an unknown constant, which the format cannot express, so \
              it is written as an input [unknown-constant-as-input]",
+            "`not`: the new name is `_not` [renamed]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "2 history items are not included [history-dropped]",
@@ -112,13 +112,10 @@ fn errors_describe_what_is_not_possible() {
     check_common_errors(from_logical);
     check_missing_functions(from_logical);
     let f = UpdateFunction::boolean(call("f", &[]));
-    let mut model = model(&[("a", 1, Some(f)), ("b", 1, None)]);
-    add_regulation(&mut model, "a", "b");
+    let model = model(&[("a", 1, Some(f)), ("b", 1, None)]);
     assert_eq!(
         reasons(from_logical(&model, &ConversionOptions::default())),
         [
-            "`b`: the variable is regulated, but it has no update function \
-             [missing-update-function]",
             "`a`: the format has no uninterpreted functions, such as `f` \
              [function-not-expressible]",
         ]

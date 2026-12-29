@@ -91,7 +91,8 @@ impl<'a> Reader<'a> {
         // The mark `#` starts a comment only at the beginning of a line.
         let is_line_start = start == 0 || text[..start].ends_with(['\n', '\r']);
         let mark = if self.kind == FileKind::Network && is_line_start && rest.starts_with('#') {
-            1
+            // The text of an annotation is the same as in the comment `//#!`.
+            usize::from(!rest.starts_with("#!"))
         } else if rest.starts_with("//") {
             2
         } else {

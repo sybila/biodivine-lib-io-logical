@@ -208,7 +208,7 @@ mod tests {
             (r#""a" & a"#, "a & a"),
             (r#"not "a (b), c" & "β""#, r#"not "a (b), c" & "β""#),
             (r#""not" & "notch""#, r#""not" & notch"#),
-            (r#"true & "true""#, r#"true & "true""#),
+            (r#"TRUE & "True""#, r#"TRUE & "True""#),
             ("\" a\n\" & \"1\"", "\" a\n\" & \"1\""),
         ];
         for (text, expected) in cases {
