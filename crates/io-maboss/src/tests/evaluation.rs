@@ -1,6 +1,6 @@
 //! Tests of the values of expressions.
 
-use super::{config_expression, expression};
+use super::expression;
 use crate::{EvaluationError, Expression, Span, evaluate};
 
 fn value(expression: &Expression) -> Result<f64, EvaluationError> {
@@ -40,21 +40,7 @@ fn values_are_the_same_as_in_maboss() {
 }
 
 #[test]
-fn a_config_has_hexadecimal_numbers() {
-    for (text, expected) in [
-        ("0x1.8p3", 12.0),
-        ("0xFFp0", 255.0),
-        ("0x.1P+4", 1.0),
-        ("0x1.p-1", 0.5),
-    ] {
-        assert_eq!(value(&config_expression(text)), Ok(expected), "{text}");
-    }
-    let long = format!("0x1.{}p0", "0".repeat(300));
-    assert_eq!(value(&config_expression(&long)), Ok(1.0));
-    for text in ["0xp3", "0x.p3"] {
-        let literal = Expression::literal(text, Span::new(0, 0));
-        assert!(value(&literal).is_err(), "{text}");
-    }
+fn words_can_be_numbers() {
     let words = ["TRUE", "false"].map(|word| Expression::literal(word, Span::new(0, 0)));
     assert_eq!(words.map(|word| value(&word)), [Ok(1.0), Ok(0.0)]);
 }
@@ -86,8 +72,7 @@ fn unknown_parts_are_reported() {
         invalid("inf"),
         invalid("-1"),
         invalid("0x1"),
-        invalid("0xgp1"),
-        invalid("0x1p99999999999"),
+        invalid("0x1p3"),
     ] {
         let result = value(&expression);
         assert!(matches!(result, Err(EvaluationError::UnknownSymbol { .. })));

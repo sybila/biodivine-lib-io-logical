@@ -52,8 +52,8 @@ pub fn dialect() -> &'static Dialect {
 
 /// The rules for expressions in a `.cfg` file.
 ///
-/// They have fewer operators than the [`dialect`] of `.bnd` files, and they also have hexadecimal
-/// numbers such as `0x1.8p3`.
+/// They have fewer operators than the [`dialect`] of `.bnd` files. MaBoSS also accepts hexadecimal
+/// fractions such as `0x1.8p3` in this file, but this crate does not support them.
 ///
 /// ```
 /// use biodivine_lib_io_core::parse_expression;
@@ -77,7 +77,7 @@ pub fn config_dialect() -> &'static Dialect {
             .with_operator(Operator::prefix("+", 8))
             .with_conditional()
             .with_identifier_spec(names())
-            .with_numbers(NumberSpec::RealOrHexadecimal)
+            .with_numbers(NumberSpec::Real)
             .with_calls(CallSpec::any())
             .build()
             .expect("the dialect is valid")
