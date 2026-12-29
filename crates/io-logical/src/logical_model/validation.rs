@@ -20,8 +20,7 @@ use std::collections::{HashMap, HashSet};
 ///
 /// | code | severity | problem |
 /// | --- | --- | --- |
-/// | `duplicate-variable` | error | two variables have the same name |
-/// | `unknown-variable` | error | an update function or a regulation uses a variable that does not exist |
+/// | `unknown-variable` | error | an update function uses a variable that does not exist |
 /// | `unknown-function` | error | an update function uses an uninterpreted function that is not declared |
 /// | `wrong-argument-count` | error | an uninterpreted function has another number of arguments than its declaration |
 /// | `argument-level-too-high` | error | the level of an argument can be higher than the declaration of the function allows |
@@ -40,15 +39,9 @@ use std::collections::{HashMap, HashSet};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
 #[non_exhaustive]
 pub enum ValidationIssue {
-    /// Two variables have the same name.
-    #[error("there is more than one variable `{variable}`")]
-    DuplicateVariable {
-        /// The name that is not unique.
-        variable: VariableName,
-    },
     /// An update function uses a variable that does not exist.
     #[error("the update function of `{variable}` uses `{unknown}`, which is not in the model")]
-    UnknownVariableInFunction {
+    UnknownVariable {
         /// The variable with the update function.
         variable: VariableName,
         /// The name that is not in the model.
@@ -96,16 +89,6 @@ pub enum ValidationIssue {
         found: Level,
         /// The highest level in the declaration.
         maximum: Level,
-    },
-    /// The source or the target of a regulation does not exist.
-    #[error(
-        "the regulation of `{target}` by `{source_name}` uses a variable that is not in the model"
-    )]
-    UnknownVariableInRegulation {
-        /// The source of the regulation.
-        source_name: VariableName,
-        /// The target of the regulation.
-        target: VariableName,
     },
     /// Two terms with different levels hold in the same state. The first one is used.
     #[error(
@@ -203,9 +186,7 @@ impl ValidationIssue {
     /// A stable identifier of the kind of this problem. Programs can use it instead of the message.
     pub fn code(&self) -> &'static str {
         match self {
-            ValidationIssue::DuplicateVariable { .. } => "duplicate-variable",
-            ValidationIssue::UnknownVariableInFunction { .. }
-            | ValidationIssue::UnknownVariableInRegulation { .. } => "unknown-variable",
+            ValidationIssue::UnknownVariable { .. } => "unknown-variable",
             ValidationIssue::UnknownFunction { .. } => "unknown-function",
             ValidationIssue::WrongArgumentCount { .. } => "wrong-argument-count",
             ValidationIssue::ArgumentLevelTooHigh { .. } => "argument-level-too-high",
@@ -224,9 +205,7 @@ impl ValidationIssue {
     /// there is a problem.
     pub fn severity(&self) -> Severity {
         match self {
-            ValidationIssue::DuplicateVariable { .. }
-            | ValidationIssue::UnknownVariableInFunction { .. }
-            | ValidationIssue::UnknownVariableInRegulation { .. }
+            ValidationIssue::UnknownVariable { .. }
             | ValidationIssue::UnknownFunction { .. }
             | ValidationIssue::WrongArgumentCount { .. }
             | ValidationIssue::ArgumentLevelTooHigh { .. } => Severity::Error,
@@ -243,8 +222,7 @@ impl ValidationIssue {
     /// The variable that has this problem. For a regulation, it is the target.
     pub fn variable(&self) -> &VariableName {
         match self {
-            ValidationIssue::DuplicateVariable { variable }
-            | ValidationIssue::UnknownVariableInFunction { variable, .. }
+            ValidationIssue::UnknownVariable { variable, .. }
             | ValidationIssue::UnknownFunction { variable, .. }
             | ValidationIssue::WrongArgumentCount { variable, .. }
             | ValidationIssue::ArgumentLevelTooHigh { variable, .. }
@@ -253,8 +231,7 @@ impl ValidationIssue {
             | ValidationIssue::NotDecidable { variable, .. }
             | ValidationIssue::RegulationsNotDecidable { variable }
             | ValidationIssue::AnalysisTooLarge { variable } => variable,
-            ValidationIssue::UnknownVariableInRegulation { target, .. }
-            | ValidationIssue::IncorrectSign { target, .. }
+            ValidationIssue::IncorrectSign { target, .. }
             | ValidationIssue::IncorrectEssentiality { target, .. } => target,
         }
     }
@@ -289,9 +266,9 @@ impl LogicalModel {
     /// list. A model with problems can still be used, but the ones with
     /// [`Severity::Error`] should be fixed.
     ///
-    /// The problems of the update functions are first, in the order of the variables. This includes the
-    /// regulations that do not agree with the function of their target. The other problems of the
-    /// regulations follow.
+    /// The problems are in the order of the variables. The ones of a regulation belong to its target.
+    /// When an update function uses something that is not in the model, or not in the declared way, its
+    /// terms and regulations are not compared.
     ///
     /// When an update function uses uninterpreted functions, a regulation is a problem only if it does
     /// not agree with the update function for any choice of them. Each regulation is compared
@@ -344,12 +321,8 @@ impl LogicalModel {
             same_target.push(regulation);
         }
         let mut issues = Vec::new();
-        let mut seen = HashSet::new();
         for variable in self.variables() {
-            if !seen.insert(variable.name()) {
-                let variable = variable.name().clone();
-                issues.push(ValidationIssue::DuplicateVariable { variable });
-            }
+            let count = issues.len();
             let mut unknown = Vec::new();
             visit_expressions(variable, &mut |expression| {
                 if let LevelExpression::Variable(name) = expression
@@ -360,17 +333,17 @@ impl LogicalModel {
             });
             let mut reported = HashSet::new();
             unknown.retain(|name| reported.insert(*name));
-            issues.extend(unknown.into_iter().map(|unknown| {
-                ValidationIssue::UnknownVariableInFunction {
-                    variable: variable.name().clone(),
-                    unknown: unknown.clone(),
-                }
-            }));
-            let count = issues.len();
+            issues.extend(
+                unknown
+                    .into_iter()
+                    .map(|unknown| ValidationIssue::UnknownVariable {
+                        variable: variable.name().clone(),
+                        unknown: unknown.clone(),
+                    }),
+            );
             validate_calls(variable, &declarations, &mut issues);
-            let calls_are_valid = issues.len() == count;
-            // When a variable is unknown, the result of the analysis would only be confusing.
-            if reported.is_empty()
+            // When a variable or call is not valid, the result of the analysis would only be confusing.
+            if issues.len() == count
                 && let Some(function) = variable.update_function()
             {
                 let regulations = regulations.get(variable.name());
@@ -379,7 +352,6 @@ impl LogicalModel {
                     variable.name(),
                     function,
                     regulations,
-                    calls_are_valid,
                     StateSetManager::new(&declarations, max_steps),
                     &declarations,
                     &mut issues,
@@ -394,15 +366,6 @@ impl LogicalModel {
                 }
             }
         }
-        for regulation in self.regulations() {
-            let is_unknown = |name| declarations.level_of_variable(name).is_none();
-            if is_unknown(regulation.source()) || is_unknown(regulation.target()) {
-                issues.push(ValidationIssue::UnknownVariableInRegulation {
-                    source_name: regulation.source().clone(),
-                    target: regulation.target().clone(),
-                });
-            }
-        }
         Ok(issues)
     }
 }
@@ -413,7 +376,6 @@ fn validate_function(
     variable: &VariableName,
     function: &UpdateFunction,
     regulations: &[&Regulation],
-    calls_are_valid: bool,
     mut manager: StateSetManager<'_>,
     declarations: &Declarations<'_>,
     issues: &mut Vec<ValidationIssue>,
@@ -424,7 +386,7 @@ fn validate_function(
     }
     let count = issues.len();
     validate_regulations(regulations, function, &used_states, &mut manager, issues)?;
-    if !manager.has_unknown() || !calls_are_valid || issues.len() > count {
+    if !manager.has_unknown() || issues.len() > count {
         return Ok(());
     }
     // No problem was found, but some are difficult to find when a function is not known.
@@ -450,9 +412,8 @@ fn has_requirement(regulation: &Regulation) -> bool {
 /// Calls `visit` for all level expressions in the update function, including the arguments of
 /// uninterpreted functions.
 fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a LevelExpression)) {
-    let terms = variable.update_function().map(UpdateFunction::terms);
-    for term in terms.into_iter().flatten() {
-        term.condition().visit(visit);
+    if let Some(function) = variable.update_function() {
+        function.visit(visit);
     }
 }
 

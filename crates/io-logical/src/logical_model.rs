@@ -9,8 +9,8 @@ mod validation;
 pub use self::validation::ValidationIssue;
 
 use crate::{
-    Annotations, Essentiality, FunctionName, FunctionSymbol, ModelError, ModelHistory, Regulation,
-    UpdateFunction, Variable, VariableName,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, Level, ModelError, ModelHistory,
+    Regulation, UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -120,9 +120,11 @@ impl LogicalModel {
         self.variables.iter().find(|it| it.name() == name)
     }
 
-    /// The variable with the given name, for changing it.
-    pub fn find_variable_mut(&mut self, name: &VariableName) -> Option<&mut Variable> {
-        self.variables.iter_mut().find(|it| it.name() == name)
+    fn find_variable_mut(&mut self, name: &VariableName) -> Result<&mut Variable, ModelError> {
+        self.variables
+            .iter_mut()
+            .find(|it| it.name() == name)
+            .ok_or_else(|| ModelError::UnknownVariable { name: name.clone() })
     }
 
     fn check_variable(&self, name: &VariableName) -> Result<&Variable, ModelError> {
@@ -186,6 +188,57 @@ impl LogicalModel {
         Ok(())
     }
 
+    /// Sets or removes the display name of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable.
+    pub fn set_display_name(
+        &mut self,
+        name: &VariableName,
+        display_name: Option<String>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?.set_display_name(display_name);
+        Ok(())
+    }
+
+    /// Sets the highest level of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable, and
+    /// [`ModelError::LevelTooHigh`] when the initial level or a level of the update function is
+    /// higher, or when the level is higher than [`Variable::HIGHEST_MAX_LEVEL`].
+    pub fn set_max_level(
+        &mut self,
+        name: &VariableName,
+        max_level: impl Into<Level>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?.set_max_level(max_level)
+    }
+
+    /// Sets or removes the initial level of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable, and
+    /// [`ModelError::LevelTooHigh`] when the level is higher than the maximum level.
+    pub fn set_initial_level(
+        &mut self,
+        name: &VariableName,
+        initial_level: Option<Level>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?
+            .set_initial_level(initial_level)
+    }
+
+    /// The annotations of the variable with the given name, for changing them. Returns `None` when
+    /// there is no such variable.
+    pub fn variable_annotations_mut(&mut self, name: &VariableName) -> Option<&mut Annotations> {
+        let variable = self.find_variable_mut(name).ok()?;
+        Some(variable.annotations_mut())
+    }
+
     /// Sets or removes the update function of a variable.
     ///
     /// # Errors
@@ -198,8 +251,7 @@ impl LogicalModel {
         name: &VariableName,
         update_function: Option<UpdateFunction>,
     ) -> Result<(), ModelError> {
-        self.find_variable_mut(name)
-            .ok_or_else(|| ModelError::UnknownVariable { name: name.clone() })?
+        self.find_variable_mut(name)?
             .set_update_function(update_function)
     }
 

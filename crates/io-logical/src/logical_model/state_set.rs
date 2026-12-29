@@ -171,9 +171,10 @@ impl<'a> StateSetManager<'a> {
         Ok(Bits { start, max_level })
     }
 
-    /// The highest level of a variable, or `None` when it is not in the model.
-    pub(crate) fn max_level(&self, variable: &VariableName) -> Option<Level> {
-        self.declarations.level_of_variable(variable)
+    /// The highest level of a variable, which must be in the model.
+    pub(crate) fn max_level(&self, variable: &VariableName) -> Level {
+        let level = self.declarations.level_of_variable(variable);
+        level.expect("the variable is in the model")
     }
 
     /// Whether the conditions use an uninterpreted function, or something that is not in the model.

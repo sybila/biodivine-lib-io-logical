@@ -73,8 +73,7 @@ impl Effects {
 /// which each term is used.
 ///
 /// A problem is only reported when no uninterpreted functions meet the requirement: otherwise, the
-/// regulation restricts which functions are possible. Regulations that use something that is not in
-/// the model are left out.
+/// regulation restricts which functions are possible.
 pub(super) fn validate_regulations(
     regulations: &[&Regulation],
     function: &UpdateFunction,
@@ -84,9 +83,7 @@ pub(super) fn validate_regulations(
 ) -> Result<(), Interrupted> {
     let selected = find_selected(function, used_states, manager)?;
     for regulation in regulations {
-        let Some(max_level) = manager.max_level(regulation.source()) else {
-            continue;
-        };
+        let max_level = manager.max_level(regulation.source());
         let effects = find_effects(&selected, regulation.source(), max_level, manager)?;
         let (sign, essentiality) = (regulation.sign(), regulation.essentiality());
         if effects.contradict_essentiality(essentiality) {
@@ -129,9 +126,7 @@ pub(super) fn can_be_met(
     let mut possible = StateSet::full();
     for regulation in regulations {
         let source = regulation.source();
-        let Some(max_level) = manager.max_level(source) else {
-            continue;
-        };
+        let max_level = manager.max_level(source);
         let [mut increases, mut decreases] = [StateSet::empty(), StateSet::empty()];
         for_each_increase(
             &selected,

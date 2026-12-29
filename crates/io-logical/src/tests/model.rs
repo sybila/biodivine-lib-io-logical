@@ -327,11 +327,29 @@ fn models_and_their_parts_have_annotations() {
     assert!(model.annotations().is_empty());
     model.annotations_mut().notes.push("note".to_owned());
     assert!(!model.annotations().is_empty());
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.annotations_mut().notes.push("note".to_owned());
+    let x = name("x");
+    let annotations = model.variable_annotations_mut(&x).unwrap();
+    annotations.notes.push("note".to_owned());
     let property = Property::new(["layout", "a"], "10,20");
-    variable.annotations_mut().properties.push(property.clone());
-    variable.set_display_name(Some("X".to_owned()));
+    annotations.properties.push(property.clone());
+    model.set_display_name(&x, Some("X".to_owned())).unwrap();
+    assert_eq!(model.variable_annotations_mut(&name("y")), None);
+    assert_eq!(
+        model.set_display_name(&name("y"), None),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    assert_eq!(
+        model.set_max_level(&name("y"), 2),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    assert_eq!(
+        model.set_initial_level(&name("y"), Some(Level::ONE)),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    model.set_max_level(&x, 2).unwrap();
+    model.set_initial_level(&x, Some(Level::new(2))).unwrap();
+    assert_eq!(model.variables()[0].max_level(), Level::new(2));
+    assert_eq!(model.variables()[0].initial_level(), Some(Level::new(2)));
     assert_eq!(model.variables()[0].annotations().notes, ["note"]);
     assert_eq!(model.variables()[0].annotations().properties, [property]);
     assert_eq!(model.variables()[0].display_name(), Some("X"));
@@ -340,9 +358,8 @@ fn models_and_their_parts_have_annotations() {
         LogicalModel::new().annotations().clone()
     );
 
-    let regulation = Regulation::new(name("x"), name("x"));
+    let regulation = Regulation::new(x.clone(), x.clone());
     model.add_regulation(regulation).unwrap();
-    let x = name("x");
     let annotations = model.regulation_annotations_mut(&x, &x).unwrap();
     annotations.notes.push("binds the promoter".to_owned());
     assert_eq!(model.regulation_annotations_mut(&x, &name("y")), None);

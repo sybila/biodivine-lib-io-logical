@@ -44,18 +44,12 @@ fn missing_variables_are_reported() {
         ],
         0,
     );
-    let mut model = model(&[("x", 1, None), ("y", 1, Some(y))]);
-    let regulation = Regulation::new(name("x"), name("y"));
-    model.add_regulation(regulation).unwrap();
-    // This makes the regulation invalid, and creates a second variable `y`.
-    *model.find_variable_mut(&name("x")).unwrap() = crate::Variable::new(name("y"));
+    let model = model(&[("x", 1, None), ("y", 1, Some(y))]);
     assert_eq!(
         problems(&model),
         [
-            "there is more than one variable `y`",
             "the update function of `y` uses `u`, which is not in the model",
             "the update function of `y` uses `v`, which is not in the model",
-            "the regulation of `y` by `x` uses a variable that is not in the model",
         ]
     );
     for issue in model.validate().unwrap() {
@@ -125,6 +119,21 @@ fn calls_have_to_agree_with_the_declarations() {
     ];
     assert_eq!(codes.collect::<Vec<_>>(), expected);
     assert!(issues.iter().all(|it| it.severity() == Severity::Error));
+}
+
+#[test]
+fn functions_with_invalid_calls_are_not_analyzed() {
+    let compare = |level| {
+        let call = LevelExpression::call(function_name("undeclared"), []);
+        Condition::comparison(call, GreaterOrEqual, Level::new(level))
+    };
+    let a = function(&[(1, compare(101))], 0);
+    let mut model = model(&[("a", 1, Some(a))]);
+    // Nothing is known about its levels, so the term must not be reported as never used.
+    model.remove_function(&function_name("undeclared"));
+    let issues = model.validate().unwrap();
+    let codes: Vec<_> = issues.iter().map(ValidationIssue::code).collect();
+    assert_eq!(codes, ["unknown-function"]);
 }
 
 #[test]

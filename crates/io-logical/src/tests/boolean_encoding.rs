@@ -69,8 +69,9 @@ fn an_earlier_term_with_a_lower_level_has_priority() {
 fn a_model_with_boolean_variables_is_not_changed() {
     let function = UpdateFunction::boolean(!at_least("a", 1));
     let mut model = model(&[("a", 1, None), ("b", 0, None), ("c", 1, Some(function))]);
-    let variable = model.find_variable_mut(&name("a")).unwrap();
-    variable.set_display_name(Some("A".to_owned()));
+    model
+        .set_display_name(&name("a"), Some("A".to_owned()))
+        .unwrap();
     model.annotations_mut().notes.push("note".to_owned());
     model.history_mut().created = Some("2020-01-01".to_owned());
     model.turn_unknown_constants_into_inputs();
@@ -122,8 +123,9 @@ fn conditions_use_the_new_variables() {
 #[test]
 fn the_initial_level_is_kept() {
     let mut model = model(&[("x", 3, None)]);
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.set_initial_level(Some(Level::new(2))).unwrap();
+    model
+        .set_initial_level(&name("x"), Some(Level::new(2)))
+        .unwrap();
     let encoded = model.boolean_encoding();
     let levels: Vec<_> = encoded
         .variables()

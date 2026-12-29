@@ -171,6 +171,14 @@ impl UpdateFunction {
         levels.fold(self.default_level, Level::max)
     }
 
+    /// Calls `visit` for all level expressions in this function, including the arguments of
+    /// uninterpreted functions.
+    pub(crate) fn visit<'a>(&'a self, visit: &mut dyn FnMut(&'a LevelExpression)) {
+        for term in &self.terms {
+            term.condition.visit(visit);
+        }
+    }
+
     /// Replaces the condition of every term.
     pub(crate) fn map_conditions(&self, map: impl Fn(&Condition) -> Condition) -> Self {
         let map_term = |term: &Term| Term::new(term.level, map(&term.condition));

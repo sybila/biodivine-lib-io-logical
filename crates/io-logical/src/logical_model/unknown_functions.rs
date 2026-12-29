@@ -48,6 +48,8 @@ impl LogicalModel {
             of_target.push(regulation);
         }
         let declarations = Declarations::new(self);
+        // Some formats do not distinguish the names of variables and functions, so the new names are
+        // different from both.
         let variables = self.variables.iter().map(|it| it.name().as_str());
         let functions = self.functions.iter().map(|it| it.name().as_str());
         let mut names = UniqueNames::new(variables.chain(functions));
@@ -88,9 +90,8 @@ fn create_arguments(
     let relevant = regulations.iter().filter(|it| !is_inessential(it));
     let create = |regulation: &&Regulation| {
         let source = regulation.source();
-        // The source can be missing when the model is not valid.
         let max_level = declarations.level_of_variable(source);
-        let max_level = max_level.unwrap_or(Level::ONE);
+        let max_level = max_level.expect("regulations use variables of the model");
         (source.clone().into(), max_level)
     };
     relevant.map(create).collect()

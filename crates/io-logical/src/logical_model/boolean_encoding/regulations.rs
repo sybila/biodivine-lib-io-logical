@@ -86,11 +86,9 @@ fn encode_own_levels(variable: &Variable, names: &Names<'_>, result: &mut Vec<Re
     let is_input = variable.is_input();
     let mut uses_itself = false;
     if let Some(function) = variable.update_function() {
-        for term in function.terms() {
-            term.condition().visit(&mut |it| {
-                uses_itself |= matches!(it, LevelExpression::Variable(it) if it == variable.name());
-            });
-        }
+        function.visit(&mut |it| {
+            uses_itself |= matches!(it, LevelExpression::Variable(it) if it == variable.name());
+        });
     }
     for (target_index, target) in bits.iter().enumerate() {
         for (source_index, source) in bits.iter().enumerate() {
