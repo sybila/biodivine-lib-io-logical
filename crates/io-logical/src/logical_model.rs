@@ -212,6 +212,14 @@ impl LogicalModel {
         (index < self.regulations.len()).then(|| self.regulations.remove(index))
     }
 
+    /// The annotations of the regulation at the given position of [`LogicalModel::regulations`], for
+    /// changing them. Returns `None` when there is no such regulation.
+    pub fn regulation_annotations_mut(&mut self, index: usize) -> Option<&mut Annotations> {
+        self.regulations
+            .get_mut(index)
+            .map(Regulation::annotations_mut)
+    }
+
     /// Whether the variable is an *input*: its update function always selects its current level, so
     /// the level never changes.
     ///
@@ -231,6 +239,15 @@ impl LogicalModel {
     /// The uninterpreted function with the given name.
     pub fn find_function(&self, name: &FunctionName) -> Option<&FunctionSymbol> {
         self.functions.iter().find(|it| it.name() == name)
+    }
+
+    /// The annotations of the uninterpreted function with the given name, for changing them. Returns
+    /// `None` when there is no such function.
+    pub fn function_annotations_mut(&mut self, name: &FunctionName) -> Option<&mut Annotations> {
+        self.functions
+            .iter_mut()
+            .find(|it| it.name() == name)
+            .map(FunctionSymbol::annotations_mut)
     }
 
     /// Declares an uninterpreted function, which conditions can then use.

@@ -38,7 +38,12 @@ impl<'a> Encoder<'a> {
         };
         match self.names.functions.get(symbol.name()) {
             Some(names) => names.iter().map(|name| create(name, Level::ONE)).collect(),
-            None => vec![create(symbol.name(), symbol.max_level())],
+            None => {
+                // Only the arguments are different.
+                let mut result = create(symbol.name(), symbol.max_level());
+                *result.annotations_mut() = symbol.annotations().clone();
+                vec![result]
+            }
         }
     }
 

@@ -69,8 +69,8 @@ impl LogicalModel {
     ///
     /// # Other data
     ///
-    /// The initial level is kept, but the display names and annotations of the replaced variables are
-    /// not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
+    /// The initial level is kept. The display names and annotations of the variables, regulations and
+    /// functions that are replaced by new ones are not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
     ///
     /// # Example
     ///

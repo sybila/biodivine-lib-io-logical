@@ -304,7 +304,7 @@ fn values_have_a_text_form() {
 }
 
 #[test]
-fn annotations_belong_to_models_and_variables() {
+fn models_and_their_parts_have_annotations() {
     let mut model = model(&[("x", 1, None)]);
     assert!(model.annotations().is_empty());
     model.annotations_mut().created = Some("2020-01-01".to_owned());
@@ -321,6 +321,26 @@ fn annotations_belong_to_models_and_variables() {
         Annotations::new(),
         LogicalModel::new().annotations().clone()
     );
+
+    let regulation = Regulation::new(name("x"), name("x"));
+    model.add_regulation(regulation).unwrap();
+    let annotations = model.regulation_annotations_mut(0).unwrap();
+    annotations.notes.push("binds the promoter".to_owned());
+    assert_eq!(model.regulation_annotations_mut(1), None);
+    let new_names = BTreeMap::from([(name("x"), name("y"))]);
+    model.rename_variables(&new_names).unwrap();
+    let regulation = &model.regulations()[0];
+    assert_eq!(regulation.source(), &name("y"));
+    assert_eq!(regulation.annotations().notes, ["binds the promoter"]);
+
+    let f = function_name("f");
+    model
+        .add_function(FunctionSymbol::boolean(f.clone(), 1))
+        .unwrap();
+    let annotations = model.function_annotations_mut(&f).unwrap();
+    annotations.notes.push("a cofactor".to_owned());
+    assert_eq!(model.functions()[0].annotations().notes, ["a cofactor"]);
+    assert_eq!(model.function_annotations_mut(&function_name("g")), None);
 }
 
 #[test]

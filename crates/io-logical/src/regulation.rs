@@ -1,4 +1,4 @@
-use crate::{Level, VariableName};
+use crate::{Annotations, Level, VariableName};
 
 /// The effect of a regulation: how the target may change when the level of the source increases.
 ///
@@ -62,6 +62,7 @@ pub struct Regulation {
     threshold: Option<Level>,
     sign: Sign,
     essentiality: Essentiality,
+    annotations: Annotations,
 }
 
 impl Regulation {
@@ -73,6 +74,7 @@ impl Regulation {
             threshold: None,
             sign: Sign::Unrestricted,
             essentiality: Essentiality::Unrestricted,
+            annotations: Annotations::new(),
         }
     }
 
@@ -122,6 +124,16 @@ impl Regulation {
     /// Whether the target depends on the source.
     pub fn essentiality(&self) -> Essentiality {
         self.essentiality
+    }
+
+    /// The annotations of the regulation.
+    pub fn annotations(&self) -> &Annotations {
+        &self.annotations
+    }
+
+    /// The annotations of the regulation, for changing them.
+    pub fn annotations_mut(&mut self) -> &mut Annotations {
+        &mut self.annotations
     }
 
     pub(crate) fn rename(&mut self, rename: impl Fn(&VariableName) -> VariableName) {

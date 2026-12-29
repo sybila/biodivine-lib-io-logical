@@ -1,4 +1,4 @@
-/// A link from a model or a variable to a resource that describes it, such as an entry in a
+/// A link from a model or one of its parts to a resource that describes it, such as an entry in a
 /// database or an article.
 ///
 /// Both parts are kept as text, because the file formats use different vocabularies.
@@ -36,7 +36,7 @@ impl Annotation {
     }
 }
 
-/// A value of any kind that belongs to a model or a variable, with a path that says what it means.
+/// A value of any kind that belongs to a model or one of its parts, with a path that says what it means.
 ///
 /// The path is a list of keys, from the most general one to the most specific one. The meaning of the
 /// keys depends on the tool that uses them, so this crate does not interpret them. In particular,
@@ -98,10 +98,11 @@ pub struct Person {
     pub email: Option<String>,
 }
 
-/// The annotations of a model or a variable. All lists keep the order of the source.
+/// The annotations of a model, or of one of its variables, regulations and uninterpreted functions.
+/// All lists keep the order of the source.
 ///
-/// Only models have creators, contributors and dates. The annotations of a variable can hold them,
-/// but no file format can write them.
+/// Only models have creators, contributors and dates. The other annotations can hold them, but no file
+/// format can write them.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Annotation, Annotations, Property};

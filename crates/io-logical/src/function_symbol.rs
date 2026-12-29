@@ -1,4 +1,4 @@
-use crate::{FunctionName, Level, LevelKind, ModelError, Variable};
+use crate::{Annotations, FunctionName, Level, LevelKind, ModelError, Variable};
 
 /// The declaration of an *uninterpreted function*: its name, and the highest levels of its arguments
 /// and its result.
@@ -28,6 +28,7 @@ pub struct FunctionSymbol {
     name: FunctionName,
     argument_levels: Vec<Level>,
     max_level: Level,
+    annotations: Annotations,
 }
 
 impl FunctionSymbol {
@@ -55,6 +56,7 @@ impl FunctionSymbol {
             name,
             argument_levels,
             max_level,
+            annotations: Annotations::new(),
         })
     }
 
@@ -64,6 +66,7 @@ impl FunctionSymbol {
             name,
             argument_levels: vec![Level::ONE; arity],
             max_level: Level::ONE,
+            annotations: Annotations::new(),
         }
     }
 
@@ -85,6 +88,16 @@ impl FunctionSymbol {
     /// The highest level of the result.
     pub fn max_level(&self) -> Level {
         self.max_level
+    }
+
+    /// The annotations of the function.
+    pub fn annotations(&self) -> &Annotations {
+        &self.annotations
+    }
+
+    /// The annotations of the function, for changing them.
+    pub fn annotations_mut(&mut self) -> &mut Annotations {
+        &mut self.annotations
     }
 
     /// Whether the result and all arguments have at most two levels.

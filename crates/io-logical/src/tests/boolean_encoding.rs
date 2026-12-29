@@ -77,6 +77,27 @@ fn a_model_with_boolean_variables_is_not_changed() {
 }
 
 #[test]
+fn annotations_of_parts_that_are_not_replaced_are_kept() {
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
+    for source in ["a", "x"] {
+        let mut regulation = Regulation::new(name(source), name("b"));
+        regulation.annotations_mut().notes.push(source.to_owned());
+        model.add_regulation(regulation).unwrap();
+    }
+    // Only the function `g` has several levels, so it is replaced by two functions.
+    for (function, maximum) in [("f", 1), ("g", 2)] {
+        let mut symbol = FunctionSymbol::new(function_name(function), [2], maximum).unwrap();
+        symbol.annotations_mut().notes.push(function.to_owned());
+        model.add_function(symbol).unwrap();
+    }
+    let encoded = model.boolean_encoding();
+    let regulations = encoded.regulations().iter().map(Regulation::annotations);
+    let functions = encoded.functions().iter().map(FunctionSymbol::annotations);
+    let notes = regulations.chain(functions).flat_map(|it| &it.notes);
+    assert_eq!(notes.collect::<Vec<_>>(), ["a", "f"]);
+}
+
+#[test]
 fn conditions_use_the_new_variables() {
     let expect = |condition: Condition, expected: Condition| {
         let function = UpdateFunction::boolean(condition);
