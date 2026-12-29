@@ -1,20 +1,23 @@
 use super::super::random::Random;
-use super::super::{at_least, model, name};
+use super::super::{at_least, find, function_name, model, name};
 use super::{
     add_descriptions, add_regulation, assert_same_behavior, check_common_errors, deepest_function,
     permissive, reasons, report,
 };
 use crate::aeon::{from_logical, to_logical};
 use crate::{
-    ComparisonOperator, Condition, ConversionOptions, Essentiality, FunctionSymbol, Level,
-    LevelExpression, LogicalModel, Regulation, Sign, UpdateFunction,
+    Annotations, ComparisonOperator, Condition, ConversionOptions, Essentiality, FunctionSymbol,
+    Level, LevelExpression, LogicalModel, Property, Regulation, Sign, UpdateFunction,
 };
 use biodivine_lib_io_aeon::AeonModel;
 
 /// A call in the form that the conversion creates: the arguments are variables where possible.
 fn call(function: &str, arguments: &[Condition]) -> Condition {
     let arguments = arguments.iter().cloned();
-    let call = LevelExpression::call(function, arguments.map(LevelExpression::from_boolean));
+    let call = LevelExpression::call(
+        function_name(function),
+        arguments.map(LevelExpression::from_boolean),
+    );
     Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::ONE)
 }
 
@@ -105,8 +108,8 @@ fn missing_regulations_are_added() {
 fn inputs_and_unknown_constants_are_different() {
     let file = "c -> b\na -?? a\n$b: c\n$a: a\n";
     let mut model = to_logical(&parse(file)).unwrap().into_value();
-    assert!(model.is_input(&name("a")) && !model.is_input(&name("c")));
-    assert!(model.is_partially_specified(&name("c")));
+    assert!(find(&model, "a").is_input() && !find(&model, "c").is_input());
+    assert!(!find(&model, "c").is_fully_specified());
     assert_eq!(write(&model), file);
 
     model.turn_unknown_constants_into_inputs();
@@ -118,54 +121,87 @@ fn inputs_and_unknown_constants_are_different() {
 }
 
 #[test]
-fn regulations_with_the_same_variables_are_merged() {
+fn unsupported_requirements_are_written_as_unrestricted() {
     let mut model = model(&[("a", 1, None), ("b", 1, None), ("c", 1, None)]);
-    let mut add = |source: &str, sign, essentiality| {
+    for (source, sign, essentiality) in [
+        ("a", Sign::Positive, Essentiality::Inessential),
+        ("b", Sign::Negative, Essentiality::Unrestricted),
+        ("c", Sign::Dual, Essentiality::Essential),
+    ] {
         let regulation = Regulation::new(name(source), name("c"))
             .with_sign(sign)
             .with_essentiality(essentiality);
         model.add_regulation(regulation).unwrap();
-    };
-    add("a", Sign::Positive, Essentiality::Unrestricted);
-    add("b", Sign::Positive, Essentiality::Essential);
-    add("a", Sign::Positive, Essentiality::Essential);
-    add("b", Sign::Negative, Essentiality::Essential);
-    add("b", Sign::Negative, Essentiality::Essential);
-    add("c", Sign::Dual, Essentiality::Essential);
-    assert_eq!(write(&model), "a -> c\nb -? c\nc -? c\n");
+    }
+    assert_eq!(write(&model), "a ->? c\nb -|? c\nc -? c\n");
     assert_eq!(
         report(from_logical(&model, &ConversionOptions::default())),
         [
-            "`c`: several regulations by `a` are written as one [regulations-merged]",
-            "`c`: several regulations by `b` are written as one [regulations-merged]",
+            "`c`: the inessential regulation by `a` is written as unrestricted \
+             [essentiality-changed]",
             "`c`: the sign of the regulation by `c` is written as unrestricted [sign-changed]",
         ]
     );
 }
 
 #[test]
-fn inessential_regulations_are_written_as_unrestricted() {
-    let mut model = model(&[("a", 1, None), ("b", 1, None), ("c", 1, None)]);
-    let mut add = |source: &str, essentiality| {
-        let regulation = Regulation::new(name(source), name("c"))
-            .with_sign(Sign::Positive)
-            .with_essentiality(essentiality);
-        model.add_regulation(regulation).unwrap();
+fn annotations_belong_to_the_objects_in_their_path() {
+    let file = "#!name:Toggle\n#!layout:a:1,2\n#!variable:c:x:1\n#!variable:a:color:red\n\
+                #!variable:a:blue\n#!regulation:a:b:source:#`doi:1`#\n#!function:f:kind:unknown\n\
+                a -> b\n$b: f(a)\n";
+    let mut model = to_logical(&parse(file)).unwrap().into_value();
+    let properties = |annotations: &Annotations| {
+        let properties = annotations.properties.iter();
+        let properties = properties.map(|it| (it.path().join("/"), it.value().to_owned()));
+        properties.collect::<Vec<_>>()
     };
-    add("a", Essentiality::Inessential);
-    add("a", Essentiality::Inessential);
-    add("b", Essentiality::Inessential);
-    add("b", Essentiality::Unrestricted);
-    add("c", Essentiality::Inessential);
-    add("c", Essentiality::Essential);
-    assert_eq!(write(&model), "a ->? c\nb ->? c\nc -> c\n");
-    let report = report(from_logical(&model, &ConversionOptions::default()));
-    let changes: Vec<_> = report.iter().filter(|it| it.contains("changed")).collect();
+    let expect = |annotations: &Annotations, expected: &[(&str, &str)]| {
+        let expected = expected
+            .iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()));
+        assert_eq!(properties(annotations), expected.collect::<Vec<_>>());
+    };
+    assert_eq!(model.name(), Some("Toggle"));
+    // There is no variable `c`.
+    let of_model = [("layout/a", "1,2"), ("variable/c/x", "1")];
+    expect(model.annotations(), &of_model);
+    let of_a = [("color", "red"), ("", "blue")];
+    expect(find(&model, "a").annotations(), &of_a);
+    expect(model.regulations()[0].annotations(), &[("source", "doi:1")]);
+    expect(model.functions()[0].annotations(), &[("kind", "unknown")]);
+    assert_eq!(write(&model), file);
+
+    let names = [(name("a"), name("d"))].into();
+    model.rename_variables(&names).unwrap();
+    let written = write(&model);
+    for line in [
+        "#!variable:d:color:red\n",
+        "#!regulation:d:b:source:#`doi:1`#\n",
+    ] {
+        assert!(written.contains(line), "{written}");
+    }
+}
+
+#[test]
+fn annotations_that_are_not_possible_are_reported() {
+    let mut model = model(&[("a", 1, Some(UpdateFunction::boolean(Condition::True)))]);
+    model.set_name(Some("two\nlines".to_owned()));
+    let properties = [
+        Property::new(["text"], "one\r\ntwo\n"),
+        Property::new(["a`b"], "1"),
+        // These would be something else after reading.
+        Property::new(["variable", "a", "color"], "red"),
+        Property::new(["name"], "x"),
+    ];
+    model.annotations_mut().properties.extend(properties);
+    assert_eq!(write(&model), "#!text:one\n#!text:two\n#!text:\n$a: true\n");
     assert_eq!(
-        changes,
+        report(from_logical(&model, &ConversionOptions::default())),
         [
-            "`c`: the inessential regulation by `a` is written as unrestricted \
-             [essentiality-changed]"
+            "the name of the model is not included: `two\nlines` [model-name-dropped]",
+            "1 annotation with several lines: each line is a separate annotation \
+             [annotations-split]",
+            "3 annotations are not included [annotations-dropped]",
         ]
     );
 }
@@ -215,7 +251,10 @@ fn unknown_functions_and_regulations_of_multi_valued_models_are_written() {
 
 #[test]
 fn functions_with_several_levels_become_boolean() {
-    let call = LevelExpression::call("m", [name("a").into(), at_least("a", 1).into()]);
+    let call = LevelExpression::call(
+        function_name("m"),
+        [name("a").into(), at_least("a", 1).into()],
+    );
     let condition = Condition::comparison(call, ComparisonOperator::Equal, Level::ONE);
     let mut model = model(&[("a", 1, Some(UpdateFunction::boolean(condition)))]);
     add_regulation(&mut model, "a", "a");
@@ -268,21 +307,24 @@ fn reports_describe_what_is_different() {
         [
             "`a`: `and`, `or` and `not` replace the other operators [operators-replaced]",
             "1 comment is not included [comments-dropped]",
-            "2 annotations are not included [annotations-dropped]",
         ]
     );
     let mut model = model(&[("a-b", 1, None), ("zero", 0, None)]);
     add_descriptions(&mut model);
     add_regulation(&mut model, "a-b", "a-b");
     let written = from_logical(&model, &permissive()).unwrap();
-    assert_eq!(written.value().to_string(), "a_b -?? a_b\n$zero: false\n");
+    assert_eq!(
+        written.value().to_string(),
+        "#!name:Model\n#!key:value\na_b -?? a_b\n$zero: false\n"
+    );
     assert_eq!(
         report(Ok(written)),
         [
             "`a-b`: the new name is `a_b` [renamed]",
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
-            "4 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }
@@ -305,12 +347,15 @@ fn functions_are_declared_in_the_order_of_their_use() {
         .parse()
         .unwrap();
     let mut model = to_logical(&file).unwrap().into_value();
-    let functions = model.functions().iter().map(|it| (it.name(), it.arity()));
+    let functions = model
+        .functions()
+        .iter()
+        .map(|it| (it.name().as_str(), it.arity()));
     let expected = [("g", 2), ("f", 1), ("h", 0), ("k", 0)];
     assert_eq!(functions.collect::<Vec<_>>(), expected);
     assert_eq!(model.validate(), Ok(vec![]));
 
-    let unused = FunctionSymbol::boolean("not valid", 3).unwrap();
+    let unused = FunctionSymbol::boolean(function_name("not valid"), 3);
     model.add_function(unused).unwrap();
     let report = report(from_logical(&model, &ConversionOptions::default()));
     let message = "1 unused uninterpreted function is not included [functions-dropped]";

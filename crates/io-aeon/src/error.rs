@@ -56,7 +56,4 @@ pub enum ModelError {
     /// annotation.
     #[error("a comment cannot have more than one line or start with `!`")]
     InvalidComment,
-    /// A part of an annotation has more than one line, or its path contains a backtick.
-    #[error("an annotation cannot have more than one line, or a backtick in its path")]
-    InvalidAnnotation,
 }

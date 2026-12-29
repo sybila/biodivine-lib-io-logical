@@ -10,7 +10,7 @@ mod maboss;
 use super::{name, selected, states};
 use crate::{
     Annotation, Condition, Conversion, ConversionError, ConversionOptions, Dynamics, Level,
-    LogicalModel, Person, Regulation, Renaming, ReportEntry,
+    LogicalModel, Person, Property, Regulation, Renaming, ReportEntry,
 };
 
 /// The options that allow every change.
@@ -56,8 +56,10 @@ fn add_descriptions(model: &mut LogicalModel) {
     variable.annotations_mut().notes.push(note.clone());
     let annotations = model.annotations_mut();
     annotations.links.push(Annotation::new("is", "x"));
-    annotations.creators.push(Person::default());
-    annotations.modified = Some(note);
+    annotations.properties.push(Property::new(["key"], "value"));
+    model.history_mut().creators.push(Person::default());
+    model.history_mut().modified = Some(note);
+    model.set_name(Some("Model".to_owned()));
 }
 
 /// Checks the errors that all Boolean formats have in common.

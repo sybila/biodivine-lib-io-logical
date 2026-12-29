@@ -1,9 +1,10 @@
-use crate::unique_names::UniqueNames;
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{
-    Condition, Essentiality, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
+    Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
     UpdateFunction, Variable, VariableName,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 impl LogicalModel {
     /// Gives every variable without an update function a function that uses a new [`FunctionSymbol`].
@@ -11,36 +12,32 @@ impl LogicalModel {
     /// Such a variable depends on its regulators in an unknown way. The new function says the same
     /// explicitly, so other operations can work with its arguments and its result. For a variable `x`,
     /// the function symbol is `f_x` (or `f_x_2`, ..., if this name is already used), and `x` always
-    /// tends to the value of `f_x`. Its arguments are the regulators:
+    /// tends to the value of `f_x`.
     ///
-    /// - Normally, the argument is the level of the regulator.
-    /// - When all regulations of a regulator have a threshold, there is one argument for each
-    ///   threshold `t`: the condition that the level is at least `t`. If there is a threshold for every
-    ///   level, this is the same as the level itself, which is then the only argument.
-    /// - A regulator is left out when all of its regulations are
-    ///   [inessential](Essentiality::Inessential). Without other regulators, the function has no
-    ///   arguments, so it is an unknown constant.
+    /// The arguments are the levels of the regulators. [Inessential](Essentiality::Inessential)
+    /// regulations have no effect, so they are skipped. If a variable has no other regulations, the
+    /// function has no arguments. It is then an unknown constant.
     ///
-    /// The regulations are not changed. Their other requirements still apply to the function.
+    /// The regulations are not changed, and their other requirements still apply to the function.
     ///
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LogicalModel, Regulation, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{Level, LogicalModel, Regulation, Variable, variable_name};
     ///
-    /// let [a, x] = ["a", "x"].map(|name| VariableName::new(name).expect("not empty"));
+    /// let [a, x] = [variable_name!("a"), variable_name!("x")];
     /// let mut model = LogicalModel::new();
     /// for name in [&a, &x] {
     ///     let mut variable = Variable::new(name.clone());
-    ///     variable.set_max_level(Level::new(2)).expect("valid");
+    ///     variable.set_max_level(2).expect("valid");
     ///     model.add_variable(variable).expect("a new name");
     /// }
     /// model.add_regulation(Regulation::new(a, x)).expect("both variables exist");
     ///
     /// model.turn_unknown_functions_into_symbols();
     /// let [constant, function] = model.functions() else { panic!("there are two functions") };
-    /// assert_eq!((constant.name(), constant.arity()), ("f_a", 0));
-    /// assert_eq!(function.name(), "f_x");
+    /// assert_eq!((constant.name().as_str(), constant.arity()), ("f_a", 0));
+    /// assert_eq!(function.name().as_str(), "f_x");
     /// assert_eq!(function.argument_levels(), [Level::new(2)]);
     /// assert_eq!(function.max_level(), Level::new(2));
     /// ```
@@ -55,10 +52,11 @@ impl LogicalModel {
             let of_target = regulations.entry(regulation.target()).or_default();
             of_target.push(regulation);
         }
-        let levels = self.variables.iter().map(|it| (it.name(), it.max_level()));
-        let max_levels: HashMap<&VariableName, Level> = levels.collect();
+        let declarations = Declarations::new(self);
+        // Some formats do not distinguish the names of variables and functions, so the new names are
+        // different from both.
         let variables = self.variables.iter().map(|it| it.name().as_str());
-        let functions = self.functions.iter().map(FunctionSymbol::name);
+        let functions = self.functions.iter().map(|it| it.name().as_str());
         let mut names = UniqueNames::new(variables.chain(functions));
 
         let mut changes = Vec::new();
@@ -68,10 +66,11 @@ impl LogicalModel {
             }
             let regulations = regulations.get(variable.name());
             let regulations = regulations.map_or(&[][..], Vec::as_slice);
-            let arguments = create_arguments(regulations, &max_levels);
+            let arguments = create_arguments(regulations, &declarations);
             let (arguments, levels): (Vec<_>, Vec<_>) = arguments.into_iter().unzip();
             let name = names.create(&format!("f_{}", variable.name()));
-            let call = LevelExpression::call(&name, arguments);
+            let name = FunctionName::new(name).expect("the name is not empty");
+            let call = LevelExpression::call(name.clone(), arguments);
             let symbol = FunctionSymbol::new(name, levels, variable.max_level());
             let function = UpdateFunction::from_expression(call, variable.max_level());
             let valid = "the level of the variable is valid";
@@ -90,32 +89,15 @@ impl LogicalModel {
 /// levels.
 fn create_arguments(
     regulations: &[&Regulation],
-    max_levels: &HashMap<&VariableName, Level>,
+    declarations: &Declarations<'_>,
 ) -> Vec<(LevelExpression, Level)> {
-    let mut sources = Vec::new();
-    let mut thresholds: HashMap<&VariableName, Vec<Option<Level>>> = HashMap::new();
-    for regulation in regulations {
-        if regulation.essentiality() == Essentiality::Inessential {
-            continue;
-        }
-        let of_source = thresholds.entry(regulation.source()).or_default();
-        if of_source.is_empty() {
-            sources.push(regulation.source());
-        }
-        of_source.push(regulation.effective_threshold());
-    }
-    let mut arguments = Vec::new();
-    for source in sources {
-        // The source can be missing when the model is not valid.
-        let max_level = max_levels.get(source).copied().unwrap_or(Level::ONE);
-        let thresholds: Option<BTreeSet<Level>> = thresholds[source].iter().copied().collect();
-        match thresholds {
-            Some(thresholds) if !max_level.up_from_one().all(|it| thresholds.contains(&it)) => {
-                let create = |level| (Condition::at_least(source, level).into(), Level::ONE);
-                arguments.extend(thresholds.into_iter().map(create));
-            }
-            _ => arguments.push((source.clone().into(), max_level)),
-        }
-    }
-    arguments
+    let is_inessential = |it: &&&Regulation| it.essentiality() == Essentiality::Inessential;
+    let relevant = regulations.iter().filter(|it| !is_inessential(it));
+    let create = |regulation: &&Regulation| {
+        let source = regulation.source();
+        let max_level = declarations.level_of_variable(source);
+        let max_level = max_level.expect("regulations use variables of the model");
+        (source.clone().into(), max_level)
+    };
+    relevant.map(create).collect()
 }

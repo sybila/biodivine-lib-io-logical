@@ -52,3 +52,24 @@ fn only_the_necessary_negations_are_added() {
         [zero.clone(), Condition::and([unknown, !zero])]
     );
 }
+
+#[test]
+fn terms_that_are_never_used_are_removed() {
+    let [low, high] = [at_least("x", 1), at_least("x", 2)];
+    let terms = [(1, low.clone()), (2, high), (2, Condition::True)];
+    let mut model = model(&[("x", 2, None), ("y", 2, Some(function(&terms, 0)))]);
+    model.make_terms_disjoint().unwrap();
+    let rest = Condition::and([Condition::True, !low.clone()]);
+    let expected = function(&[(1, low), (2, rest)], 0);
+    assert_eq!(model.variables()[1].update_function(), Some(&expected));
+}
+
+#[test]
+fn all_terms_are_changed_when_the_analysis_is_too_large() {
+    let [zero, one] = [equal("x", 0), equal("x", 1)];
+    let y = function(&[(1, zero.clone()), (2, one.clone())], 0);
+    let mut model = model(&[("x", 2, None), ("y", 2, Some(y))]);
+    model.make_terms_disjoint_with_limit(1).unwrap();
+    let expected = function(&[(1, zero.clone()), (2, Condition::and([one, !zero]))], 0);
+    assert_eq!(model.variables()[1].update_function(), Some(&expected));
+}

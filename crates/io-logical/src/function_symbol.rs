@@ -1,4 +1,4 @@
-use crate::{Level, LevelKind, ModelError, Variable};
+use crate::{Annotations, FunctionName, Level, LevelKind, ModelError, Variable};
 
 /// The declaration of an *uninterpreted function*: its name, and the highest levels of its arguments
 /// and its result.
@@ -9,46 +9,46 @@ use crate::{Level, LevelKind, ModelError, Variable};
 /// [`LevelExpression::Call`](crate::LevelExpression::Call), and
 /// [`LogicalModel::add_function`](crate::LogicalModel::add_function) adds it to a model.
 ///
-/// The names of functions and variables are independent, so both can have the same name.
-///
 /// # Example
 ///
 /// The function `f` has an argument with three levels and a Boolean one, and its result has three
 /// levels. The function `g` is Boolean, and has two arguments.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{FunctionSymbol, Level};
+/// use biodivine_lib_io_logical::{FunctionSymbol, Level, function_name};
 ///
-/// let f = FunctionSymbol::new("f", [Level::new(2), Level::ONE], Level::new(2)).expect("valid");
-/// assert_eq!((f.name(), f.arity(), f.max_level()), ("f", 2, Level::new(2)));
+/// let f = FunctionSymbol::new(function_name!("f"), [2, 1], 2).expect("valid");
+/// assert_eq!((f.name().as_str(), f.arity(), f.max_level()), ("f", 2, Level::new(2)));
 ///
-/// let g = FunctionSymbol::boolean("g", 2).expect("valid");
+/// let g = FunctionSymbol::boolean(function_name!("g"), 2);
 /// assert_eq!(g.argument_levels(), [Level::ONE, Level::ONE]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FunctionSymbol {
-    name: String,
+    name: FunctionName,
     argument_levels: Vec<Level>,
     max_level: Level,
+    annotations: Annotations,
 }
 
 impl FunctionSymbol {
     /// Creates a declaration from the name, the maximum level of each argument, and the maximum
     /// level of the result.
     ///
+    /// The arguments can be numbers, such as `[2, 1]`. Without arguments, the compiler needs to know
+    /// the type of the empty list, as in `Vec::<Level>::new()`.
+    ///
     /// # Errors
     ///
-    /// Returns [`ModelError::EmptyName`] when the name is empty, and [`ModelError::LevelTooHigh`]
-    /// when a level is higher than [`Variable::HIGHEST_MAX_LEVEL`].
+    /// Returns [`ModelError::LevelTooHigh`] when a level is higher than
+    /// [`Variable::HIGHEST_MAX_LEVEL`].
     pub fn new(
-        name: impl Into<String>,
-        argument_levels: impl Into<Vec<Level>>,
-        max_level: Level,
+        name: FunctionName,
+        argument_levels: impl IntoIterator<Item = impl Into<Level>>,
+        max_level: impl Into<Level>,
     ) -> Result<Self, ModelError> {
-        let (name, argument_levels) = (name.into(), argument_levels.into());
-        if name.is_empty() {
-            return Err(ModelError::EmptyName);
-        }
+        let argument_levels: Vec<Level> = argument_levels.into_iter().map(Into::into).collect();
+        let max_level = max_level.into();
         for level in argument_levels.iter().chain([&max_level]) {
             LevelKind::Maximum.check(*level, Variable::HIGHEST_MAX_LEVEL)?;
         }
@@ -56,20 +56,22 @@ impl FunctionSymbol {
             name,
             argument_levels,
             max_level,
+            annotations: Annotations::new(),
         })
     }
 
     /// Creates the declaration of a Boolean function with the given number of Boolean arguments.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ModelError::EmptyName`] when the name is empty.
-    pub fn boolean(name: impl Into<String>, arity: usize) -> Result<Self, ModelError> {
-        Self::new(name, vec![Level::ONE; arity], Level::ONE)
+    pub fn boolean(name: FunctionName, arity: usize) -> Self {
+        Self {
+            name,
+            argument_levels: vec![Level::ONE; arity],
+            max_level: Level::ONE,
+            annotations: Annotations::new(),
+        }
     }
 
     /// The name that conditions use for the function.
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> &FunctionName {
         &self.name
     }
 
@@ -86,6 +88,16 @@ impl FunctionSymbol {
     /// The highest level of the result.
     pub fn max_level(&self) -> Level {
         self.max_level
+    }
+
+    /// The annotations of the function.
+    pub fn annotations(&self) -> &Annotations {
+        &self.annotations
+    }
+
+    /// The annotations of the function, for changing them.
+    pub fn annotations_mut(&mut self) -> &mut Annotations {
+        &mut self.annotations
     }
 
     /// Whether the result and all arguments have at most two levels.

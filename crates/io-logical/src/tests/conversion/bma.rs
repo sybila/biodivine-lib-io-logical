@@ -300,7 +300,7 @@ fn relationships_are_regulations() {
         [
             "`c`: the relationship with `c` has the type `Other`, so its sign is unrestricted \
              [sign-changed]",
-            "`c`: several regulations by `b` are written as one [regulations-merged]",
+            "`c`: several regulations by `b` are one regulation [regulations-merged]",
         ]
     );
 }
@@ -317,7 +317,6 @@ fn missing_signs_follow_from_the_function() {
     ]);
     add_regulation(&mut model, "b", "c");
     let regulation = Regulation::new(name("a"), name("c"))
-        .with_threshold(Level::ONE)
         .with_essentiality(Essentiality::Essential)
         .with_sign(Sign::Positive);
     model.add_regulation(regulation).unwrap();
@@ -344,7 +343,6 @@ fn missing_signs_follow_from_the_function() {
     assert_eq!(
         report[3..],
         [
-            "1 threshold is not included [thresholds-dropped]",
             "1 essentiality value is not included [essentiality-dropped]",
             "`c`: the sign of the regulation by `b` is unrestricted, so it follows from the update \
              function [sign-changed]",
@@ -361,6 +359,8 @@ fn reports_describe_what_is_different() {
         .insert("version".to_owned(), "1".to_owned());
     file.layout_mut().set_zoom_level(Some(Decimal::ONE));
     let result = to_logical(&file).unwrap();
+    assert_eq!(result.value().name(), Some("Example"));
+    assert_eq!(write(result.value()).network().name(), "Example");
     let k = &result.value().variables()[1];
     assert_eq!(k.max_level(), Level::ZERO);
     assert_eq!(k.update_function(), Some(&function(&[], 0)));
@@ -371,7 +371,6 @@ fn reports_describe_what_is_different() {
             "`k`: the levels 3 to 3 become 0 to 0 [range-shifted]",
             "1 layout element is not included [layout-dropped]",
             "1 metadata field is not included [metadata-dropped]",
-            "1 name of the model is not included [model-name-dropped]",
         ]
     );
     let mut model = model(&[("a", 1, Some(function(&[], 1)))]);
@@ -381,7 +380,8 @@ fn reports_describe_what_is_different() {
         [
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
-            "3 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }
