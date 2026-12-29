@@ -283,6 +283,40 @@ fn some_requirements_are_not_decidable() {
 }
 
 #[test]
+fn regulations_without_requirements_are_always_met() {
+    let names = ["a", "b", "x"];
+    let calls = [[0, 1, 2], [1, 2, 0], [2, 0, 1]].map(|order| {
+        let arguments = order.map(|index| at_least(names[index], 1));
+        call("f", &arguments)
+    });
+    let y = calls.into_iter().reduce(Condition::xor).unwrap();
+    let y = Some(UpdateFunction::boolean(y));
+    let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 1, None), ("y", 1, y)]);
+    let limits = [10, 100, 1_000, 10_000, 100_000];
+    let codes = |model: &LogicalModel, limit| {
+        let issues = model.validate_with_limit(limit).unwrap();
+        issues.iter().map(ValidationIssue::code).collect::<Vec<_>>()
+    };
+    model
+        .add_regulation(regulation(
+            "a",
+            Sign::Unrestricted,
+            Essentiality::Unrestricted,
+        ))
+        .unwrap();
+    let without = limits.map(|limit| codes(&model, limit));
+    assert_eq!(without[0], ["analysis-too-large"]);
+    assert!(!without.concat().contains(&"regulations-not-decidable"));
+    // With a requirement, the search for a function needs more steps.
+    model
+        .add_regulation(regulation("b", Sign::Positive, Essentiality::Unrestricted))
+        .unwrap();
+    let with = limits.map(|limit| codes(&model, limit));
+    assert!(with.concat().contains(&"regulations-not-decidable"));
+    assert_eq!(with[4], [""; 0]);
+}
+
+#[test]
 fn unknown_functions_of_many_regulators_are_decided() {
     let names: Vec<String> = (0..20).map(|index| format!("x{index}")).collect();
     let variables = names.iter().map(|name| (name.as_str(), 2, None));

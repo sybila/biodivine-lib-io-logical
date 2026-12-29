@@ -81,13 +81,6 @@ pub(super) fn validate_regulations(
     manager: &mut StateSetManager<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
-    let mut regulations = regulations
-        .iter()
-        .filter(|it| has_requirement(it))
-        .peekable();
-    if regulations.peek().is_none() {
-        return Ok(());
-    }
     let selected = find_selected(function, used_states, manager)?;
     for regulation in regulations {
         let Some(max_level) = manager.max_level(regulation.source()) else {
@@ -114,11 +107,6 @@ pub(super) fn validate_regulations(
     Ok(())
 }
 
-fn has_requirement(regulation: &Regulation) -> bool {
-    regulation.sign() != Sign::Unrestricted
-        || regulation.essentiality() != Essentiality::Unrestricted
-}
-
 /// Whether some simple functions in place of the uninterpreted ones meet the requirements of all
 /// regulations of one target. If not, it is still possible that other functions do.
 ///
@@ -137,7 +125,7 @@ pub(super) fn can_be_met(
     }
     let selected = find_selected(function, &used_states, manager)?;
     let mut possible = StateSet::full();
-    for regulation in regulations.iter().filter(|it| has_requirement(it)) {
+    for regulation in regulations {
         let source = regulation.source();
         let Some(max_level) = manager.max_level(source) else {
             continue;

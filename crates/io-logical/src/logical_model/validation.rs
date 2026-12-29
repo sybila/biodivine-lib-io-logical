@@ -5,8 +5,8 @@ use self::regulations::{can_be_met, validate_regulations};
 use self::terms::validate_terms;
 use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSetManager};
 use crate::{
-    FunctionName, Level, LevelExpression, LogicalModel, Regulation, Sign, UpdateFunction, Variable,
-    VariableName,
+    Essentiality, FunctionName, Level, LevelExpression, LogicalModel, Regulation, Sign,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Severity;
 use cancel_this::Cancellable;
@@ -338,7 +338,7 @@ impl LogicalModel {
     pub fn validate_with_limit(&self, max_steps: usize) -> Cancellable<Vec<ValidationIssue>> {
         let max_levels = MaxLevels::new(self);
         let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
-        for regulation in self.regulations() {
+        for regulation in self.regulations().iter().filter(|it| has_requirement(it)) {
             let same_target = regulations.entry(regulation.target()).or_default();
             same_target.push(regulation);
         }
@@ -407,7 +407,7 @@ impl LogicalModel {
 }
 
 /// Finds the problems of an update function whose variables are all in the model, and of the
-/// regulations of its variable.
+/// regulations of its variable. `regulations` are the ones that have a requirement.
 fn validate_function(
     variable: &VariableName,
     function: &UpdateFunction,
@@ -418,6 +418,9 @@ fn validate_function(
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
     let used_states = validate_terms(variable, function, &mut manager, issues)?;
+    if regulations.is_empty() {
+        return Ok(());
+    }
     let count = issues.len();
     validate_regulations(regulations, function, &used_states, &mut manager, issues)?;
     if !manager.has_unknown() || !calls_are_valid || issues.len() > count {
@@ -435,6 +438,12 @@ fn validate_function(
         }
     }
     Ok(())
+}
+
+/// Whether the regulation says something about the update function of its target.
+fn has_requirement(regulation: &Regulation) -> bool {
+    regulation.sign() != Sign::Unrestricted
+        || regulation.essentiality() != Essentiality::Unrestricted
 }
 
 /// Calls `visit` for all level expressions in the update function, including the arguments of
