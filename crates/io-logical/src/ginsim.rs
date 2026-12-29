@@ -63,6 +63,8 @@
 //! - A regulation becomes the edges that the update function needs. When the only one begins at the
 //!   level 1, it has no `minvalue`. A variable that is used without a regulation also gets edges, with
 //!   the sign `unknown`.
+//! - An input has no edges. A regulation of an input by itself is not included, because the format
+//!   already defines that an input keeps its level.
 //! - All edges have the sign of the regulation. When it is [`Sign::Dual`] and there are several edges,
 //!   the sign of each edge follows from the update function if possible.
 //!
@@ -326,7 +328,12 @@ fn read_initial_states(
             let is_set = match (variable, levels) {
                 (Some(variable), [level]) => {
                     let level = Some(Level::new(*level));
-                    variable.set_initial_level(level).is_ok()
+                    let previous = variable.initial_level();
+                    let is_set = variable.set_initial_level(level).is_ok();
+                    // The state for inputs replaces a different level from the other state.
+                    dropped_levels +=
+                        usize::from(is_set && previous.is_some_and(|it| Some(it) != level));
+                    is_set
                 }
                 _ => false,
             };
@@ -427,7 +434,10 @@ pub fn from_logical(
     write_initial_levels(&model, &inputs, &mut result);
     let mut annotations = model.annotations().clone();
     let mut id = annotations.properties.iter();
-    let id = id.position(|it| it.path() == [ID] && result.set_id(it.value()).is_ok());
+    // The default identifier would not be read again.
+    let id = id.position(|it| {
+        it.path() == [ID] && it.value() != DEFAULT_ID && result.set_id(it.value()).is_ok()
+    });
     if let Some(id) = id {
         annotations.properties.remove(id);
     }
@@ -456,13 +466,16 @@ impl Losses {
     fn write_annotation(&mut self, annotations: &Annotations) -> format::Annotation {
         let mut result = format::Annotation::new();
         for link in &annotations.links {
-            match result.clone().with_link(link.resource()) {
-                Ok(added) => {
-                    self.qualifiers += usize::from(link.qualifier() != LINK);
-                    result = added;
-                }
-                Err(_) => self.annotations += 1,
+            if format::Annotation::new()
+                .with_link(link.resource())
+                .is_err()
+            {
+                self.annotations += 1;
+                continue;
             }
+            let added = result.with_link(link.resource());
+            result = added.expect("the link was checked");
+            self.qualifiers += usize::from(link.qualifier() != LINK);
         }
         let comment = annotations.notes.join("\n\n");
         match result.clone().with_comment(comment) {
@@ -616,7 +629,8 @@ fn connect(
 }
 
 /// The levels at which the edges to a variable must begin, by their source: the conditions of the
-/// update function change their value only at these levels.
+/// update function change their value only at these levels. A source is not included when there is no
+/// such level.
 fn find_starts<'a>(
     variable: &'a Variable,
     max_levels: &HashMap<VariableName, Level>,
@@ -635,8 +649,9 @@ fn find_starts<'a>(
         if let Some(levels) = selected_levels(operator, level, maximum) {
             let (first, last) = levels.into_inner();
             let starts = [first, last + 1].into_iter();
-            let starts = starts.filter(|it| (1..=maximum.value()).contains(it));
-            result.entry(source).or_default().extend(starts);
+            for start in starts.filter(|it| (1..=maximum.value()).contains(it)) {
+                result.entry(source).or_default().insert(start);
+            }
         }
     }
     result

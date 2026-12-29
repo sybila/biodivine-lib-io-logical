@@ -316,7 +316,12 @@ fn read_group(
             return None;
         }
         // The probability of a single state has no effect.
-        if value(term.probability())? > 0.0 || group.terms().len() == 1 {
+        let probability = value(term.probability())?;
+        let is_single = group.terms().len() == 1;
+        if probability < 0.0 && !is_single {
+            return None;
+        }
+        if probability > 0.0 || is_single {
             possible.push(states);
         }
     }
