@@ -15,10 +15,10 @@ use std::collections::{BTreeMap, HashSet};
 
 /// A network of variables that regulate each other.
 ///
-/// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], a list
-/// of [`Regulation`]s, and [`Annotations`] of the model as a whole. When update functions use
-/// uninterpreted functions, the model has a [`FunctionSymbol`] for each of them. All lists keep the
-/// order in which their items were added.
+/// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], and a list
+/// of [`Regulation`]s. When update functions use uninterpreted functions, the model has a
+/// [`FunctionSymbol`] for each of them. All lists keep the order in which their items were added. The
+/// model as a whole can have a name and [`Annotations`].
 ///
 /// # Example
 ///
@@ -45,6 +45,7 @@ use std::collections::{BTreeMap, HashSet};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct LogicalModel {
+    name: Option<String>,
     variables: Vec<Variable>,
     regulations: Vec<Regulation>,
     functions: Vec<FunctionSymbol>,
@@ -72,6 +73,17 @@ impl LogicalModel {
     /// Creates an empty model.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The name of the model, as text for the reader. It can be any text, and it does not identify the
+    /// model.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Sets or removes the name of the model.
+    pub fn set_name(&mut self, name: Option<String>) {
+        self.name = name;
     }
 
     /// The annotations of the model as a whole.

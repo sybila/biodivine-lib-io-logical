@@ -158,6 +158,7 @@ format crate and conversion.
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
   have the same meaning for known and unknown functions. Every sign is correct for a source without
   influence, so a regulation can be both dual and inessential.
+- The model can have a name. Like the display name of a variable, it is only text for the reader.
 - The model, its variables, its regulations and its function symbols have annotations. Those of
   regulations are common in SBML and GINsim files, where they describe the mechanism of an
   interaction.
