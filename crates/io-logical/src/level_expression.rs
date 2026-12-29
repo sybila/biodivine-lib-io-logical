@@ -12,15 +12,12 @@ use crate::{Condition, FunctionName, VariableName};
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
-///     ComparisonOperator, Condition, FunctionName, Level, LevelExpression, VariableName,
+///     Condition, LevelExpression, condition, function_name, variable_name,
 /// };
 ///
-/// let [x, y] = ["x", "y"].map(|name| VariableName::new(name).expect("not empty"));
-/// let y_is_active = Condition::comparison(y, ComparisonOperator::Greater, Level::ZERO);
-/// let f = FunctionName::new("f").expect("not empty");
-/// let call = LevelExpression::call(f, [x.into(), y_is_active.into()]);
-/// let condition = Condition::comparison(call, ComparisonOperator::GreaterOrEqual, Level::new(2));
-/// assert!(matches!(condition, Condition::Comparison { .. }));
+/// let arguments = [variable_name!("x").into(), condition!("y" > 0).into()];
+/// let call = LevelExpression::call(function_name!("f"), arguments);
+/// assert!(matches!(condition!(call >= 2), Condition::Comparison { .. }));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LevelExpression {

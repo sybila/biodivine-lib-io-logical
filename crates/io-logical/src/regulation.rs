@@ -47,13 +47,11 @@ pub enum Essentiality {
 /// before it. Without a threshold, they are about all levels of the source together.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, VariableName};
+/// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, variable_name};
 ///
-/// let source = VariableName::new("cI").expect("not empty");
-/// let target = VariableName::new("cro").expect("not empty");
-/// let regulation = Regulation::new(source, target)
+/// let regulation = Regulation::new(variable_name!("cI"), variable_name!("cro"))
 ///     .with_sign(Sign::Negative)
-///     .with_threshold(Level::new(2));
+///     .with_threshold(2);
 /// assert_eq!(regulation.threshold(), Some(Level::new(2)));
 /// assert_eq!(regulation.essentiality(), Essentiality::Unrestricted);
 /// ```
@@ -79,8 +77,8 @@ impl Regulation {
     }
 
     /// Sets the threshold.
-    pub fn with_threshold(mut self, threshold: Level) -> Self {
-        self.threshold = Some(threshold);
+    pub fn with_threshold(mut self, threshold: impl Into<Level>) -> Self {
+        self.threshold = Some(threshold.into());
         self
     }
 

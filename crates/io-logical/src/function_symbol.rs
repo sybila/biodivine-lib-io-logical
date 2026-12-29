@@ -15,13 +15,12 @@ use crate::{FunctionName, Level, LevelKind, ModelError, Variable};
 /// levels. The function `g` is Boolean, and has two arguments.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{FunctionName, FunctionSymbol, Level};
+/// use biodivine_lib_io_logical::{FunctionSymbol, Level, function_name};
 ///
-/// let [f, g] = ["f", "g"].map(|name| FunctionName::new(name).expect("not empty"));
-/// let f = FunctionSymbol::new(f, [Level::new(2), Level::ONE], Level::new(2)).expect("valid");
+/// let f = FunctionSymbol::new(function_name!("f"), [2, 1], 2).expect("valid");
 /// assert_eq!((f.name().as_str(), f.arity(), f.max_level()), ("f", 2, Level::new(2)));
 ///
-/// let g = FunctionSymbol::boolean(g, 2);
+/// let g = FunctionSymbol::boolean(function_name!("g"), 2);
 /// assert_eq!(g.argument_levels(), [Level::ONE, Level::ONE]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -35,16 +34,20 @@ impl FunctionSymbol {
     /// Creates a declaration from the name, the maximum level of each argument, and the maximum
     /// level of the result.
     ///
+    /// The arguments can be numbers, such as `[2, 1]`. Without arguments, the compiler needs to know
+    /// the type of the empty list, as in `Vec::<Level>::new()`.
+    ///
     /// # Errors
     ///
     /// Returns [`ModelError::LevelTooHigh`] when a level is higher than
     /// [`Variable::HIGHEST_MAX_LEVEL`].
     pub fn new(
         name: FunctionName,
-        argument_levels: impl Into<Vec<Level>>,
-        max_level: Level,
+        argument_levels: impl IntoIterator<Item = impl Into<Level>>,
+        max_level: impl Into<Level>,
     ) -> Result<Self, ModelError> {
-        let argument_levels = argument_levels.into();
+        let argument_levels: Vec<Level> = argument_levels.into_iter().map(Into::into).collect();
+        let max_level = max_level.into();
         for level in argument_levels.iter().chain([&max_level]) {
             LevelKind::Maximum.check(*level, Variable::HIGHEST_MAX_LEVEL)?;
         }

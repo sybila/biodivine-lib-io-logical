@@ -309,14 +309,12 @@ impl LogicalModel {
     ///
     /// ```
     /// use biodivine_lib_io_logical::{
-    ///     ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable,
-    ///     VariableName,
+    ///     LogicalModel, UpdateFunction, Variable, condition, variable_name,
     /// };
     ///
-    /// let [a, b] = ["a", "b"].map(|name| VariableName::new(name).expect("not empty"));
-    /// let mut variable = Variable::new(a);
-    /// let condition = Condition::comparison(b, ComparisonOperator::Equal, Level::ONE);
-    /// variable.set_update_function(Some(UpdateFunction::boolean(condition))).expect("valid");
+    /// let mut variable = Variable::new(variable_name!("a"));
+    /// let function = UpdateFunction::boolean(condition!("b"));
+    /// variable.set_update_function(Some(function)).expect("valid");
     /// let mut model = LogicalModel::new();
     /// model.add_variable(variable).expect("a new name");
     ///

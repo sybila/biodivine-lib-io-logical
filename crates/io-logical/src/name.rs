@@ -14,6 +14,8 @@ use std::str::FromStr;
 /// assert_eq!(name.as_str(), "NF-κB (active)");
 /// assert!(VariableName::new("").is_err());
 /// ```
+///
+/// The macro [`variable_name!`](crate::variable_name!) creates a name from a literal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VariableName(String);
 
@@ -29,6 +31,8 @@ pub struct VariableName(String);
 /// assert_eq!(name.as_str(), "f");
 /// assert!(FunctionName::new("").is_err());
 /// ```
+///
+/// The macro [`function_name!`](crate::function_name!) creates a name from a literal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FunctionName(String);
 

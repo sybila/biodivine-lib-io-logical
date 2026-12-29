@@ -11,23 +11,20 @@
 //!
 //! ```
 //! use biodivine_lib_io_logical::{
-//!     ComparisonOperator, Condition, Level, LogicalModel, Term, UpdateFunction, Variable,
-//!     VariableName,
+//!     LogicalModel, Term, UpdateFunction, Variable, condition, variable_name,
 //! };
 //!
-//! let [a, b] = ["a", "b"].map(|name| VariableName::new(name).expect("not empty"));
 //! let mut model = LogicalModel::new();
 //!
-//! let mut variable = Variable::new(a.clone());
-//! variable.set_max_level(Level::new(2)).expect("valid");
-//! let no_b = Condition::comparison(b.clone(), ComparisonOperator::Equal, Level::ZERO);
-//! let function = UpdateFunction::new(vec![Term::new(Level::new(2), no_b)], Level::ZERO);
+//! let mut variable = Variable::new(variable_name!("a"));
+//! variable.set_max_level(2).expect("valid");
+//! let function = UpdateFunction::new(vec![Term::new(2, condition!(!"b"))], 0);
 //! variable.set_update_function(Some(function)).expect("valid");
 //! model.add_variable(variable).expect("a new name");
 //!
-//! let mut variable = Variable::new(b);
-//! let low_a = Condition::comparison(a, ComparisonOperator::Less, Level::new(2));
-//! variable.set_update_function(Some(UpdateFunction::boolean(low_a))).expect("valid");
+//! let mut variable = Variable::new(variable_name!("b"));
+//! let function = UpdateFunction::boolean(condition!("a" < 2));
+//! variable.set_update_function(Some(function)).expect("valid");
 //! model.add_variable(variable).expect("a new name");
 //!
 //! // The model has no problems, and it can be turned into a Boolean one.
@@ -51,6 +48,9 @@
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
 //!   whose values the model does not know. It is identified by a [`FunctionName`].
 //! - [`Annotations`] are links to databases, notes, and the authors of the model.
+//!
+//! The macros [`condition!`], [`variable_name!`] and [`function_name!`] make models that are written in
+//! code shorter.
 //!
 //! Operations on models:
 //!
@@ -97,6 +97,7 @@ mod function_symbol;
 mod level;
 mod level_expression;
 mod logical_model;
+mod macros;
 mod name;
 mod regulation;
 #[cfg(test)]

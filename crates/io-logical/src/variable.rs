@@ -9,13 +9,13 @@ use crate::{
 /// the initial level and the levels of the update function are never higher than the maximum level.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{Level, Variable, VariableName};
+/// use biodivine_lib_io_logical::{Level, Variable, variable_name};
 ///
-/// let mut variable = Variable::new(VariableName::new("cI").expect("not empty"));
+/// let mut variable = Variable::new(variable_name!("cI"));
 /// assert_eq!(variable.max_level(), Level::ONE);
 /// assert!(variable.set_initial_level(Some(Level::new(2))).is_err());
 ///
-/// variable.set_max_level(Level::new(2)).expect("valid");
+/// variable.set_max_level(2).expect("valid");
 /// variable.set_initial_level(Some(Level::new(2))).expect("valid");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -79,7 +79,8 @@ impl Variable {
     ///
     /// Returns [`ModelError::LevelTooHigh`] when the initial level or a level of the update
     /// function is higher, or when the level is higher than [`Variable::HIGHEST_MAX_LEVEL`].
-    pub fn set_max_level(&mut self, max_level: Level) -> Result<(), ModelError> {
+    pub fn set_max_level(&mut self, max_level: impl Into<Level>) -> Result<(), ModelError> {
+        let max_level = max_level.into();
         LevelKind::Maximum.check(max_level, Self::HIGHEST_MAX_LEVEL)?;
         if let Some(initial) = self.initial_level {
             LevelKind::Initial.check(initial, max_level)?;

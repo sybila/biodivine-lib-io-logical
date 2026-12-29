@@ -69,7 +69,9 @@ impl FromStr for BnetModel { /* parses, without the warnings */ }
 - `to_*` borrows, `into_*` consumes.
 - Iteration order is deterministic and documented. Public APIs return iterators or slices, not
   fresh collections where a view would do.
-- A function that may panic is not public.
+- A function that may panic is not public. For values that are written in code, a macro can move the
+  check to the compiler: `variable_name!("a")` has no error to handle, and an empty name does not
+  compile.
 - Input from a file never causes a panic, a stack overflow, or memory use out of proportion to the
   input: function tables and archive sizes have limits that options can raise. The depth of
   expressions has a fixed limit (`Expression::MAX_DEPTH`), so functions that work with expressions

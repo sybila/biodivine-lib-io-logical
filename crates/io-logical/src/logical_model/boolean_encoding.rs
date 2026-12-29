@@ -75,10 +75,10 @@ impl LogicalModel {
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LogicalModel, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{LogicalModel, Variable, variable_name};
     ///
-    /// let mut variable = Variable::new(VariableName::new("x").expect("not empty"));
-    /// variable.set_max_level(Level::new(2)).expect("valid");
+    /// let mut variable = Variable::new(variable_name!("x"));
+    /// variable.set_max_level(2).expect("valid");
     /// let mut model = LogicalModel::new();
     /// model.add_variable(variable).expect("a new name");
     ///

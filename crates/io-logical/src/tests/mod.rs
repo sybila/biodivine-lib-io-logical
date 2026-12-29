@@ -4,6 +4,7 @@
 mod boolean_encoding;
 mod disjoint_terms;
 mod encoded_regulations;
+mod macros;
 mod model;
 mod random;
 mod regulations;

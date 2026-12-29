@@ -9,16 +9,15 @@ update function of `a` is not known.
 
 ```rust
 use biodivine_lib_io_logical::{
-    ComparisonOperator, Condition, Level, LogicalModel, UpdateFunction, Variable, VariableName,
+    LogicalModel, UpdateFunction, Variable, condition, variable_name,
 };
 
-let [a, b] = ["a", "b"].map(|name| VariableName::new(name).expect("not empty"));
+let [a, b] = [variable_name!("a"), variable_name!("b")];
 let mut model = LogicalModel::new();
 model.add_variable(Variable::new(a.clone())).expect("a new name");
 model.add_variable(Variable::new(b.clone())).expect("a new name");
 
-let inactive = Condition::comparison(a.clone(), ComparisonOperator::Less, Level::ONE);
-let function = UpdateFunction::boolean(inactive);
+let function = UpdateFunction::boolean(condition!(!"a"));
 model.set_update_function(&b, Some(function)).expect("the variable exists");
 
 assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));

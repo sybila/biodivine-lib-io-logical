@@ -26,13 +26,13 @@ impl LogicalModel {
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LogicalModel, Regulation, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{Level, LogicalModel, Regulation, Variable, variable_name};
     ///
-    /// let [a, x] = ["a", "x"].map(|name| VariableName::new(name).expect("not empty"));
+    /// let [a, x] = [variable_name!("a"), variable_name!("x")];
     /// let mut model = LogicalModel::new();
     /// for name in [&a, &x] {
     ///     let mut variable = Variable::new(name.clone());
-    ///     variable.set_max_level(Level::new(2)).expect("valid");
+    ///     variable.set_max_level(2).expect("valid");
     ///     model.add_variable(variable).expect("a new name");
     /// }
     /// model.add_regulation(Regulation::new(a, x)).expect("both variables exist");

@@ -26,12 +26,10 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
-///     ComparisonOperator, Condition, Level, LogicalModel, Regulation, Sign, UpdateFunction,
-///     Variable, VariableName,
+///     LogicalModel, Regulation, Sign, UpdateFunction, Variable, condition, variable_name,
 /// };
 ///
-/// let a = VariableName::new("a").expect("not empty");
-/// let b = VariableName::new("b").expect("not empty");
+/// let [a, b] = [variable_name!("a"), variable_name!("b")];
 ///
 /// let mut model = LogicalModel::new();
 /// model.add_variable(Variable::new(a.clone())).expect("a new name");
@@ -39,8 +37,7 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// let regulation = Regulation::new(a.clone(), b.clone()).with_sign(Sign::Negative);
 /// model.add_regulation(regulation).expect("both variables exist");
-/// let inactive = Condition::comparison(a.clone(), ComparisonOperator::Less, Level::ONE);
-/// let function = UpdateFunction::boolean(inactive);
+/// let function = UpdateFunction::boolean(condition!(!"a"));
 /// model.set_update_function(&b, Some(function)).expect("the variable exists");
 ///
 /// assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
@@ -243,14 +240,14 @@ impl LogicalModel {
     ///
     /// ```
     /// use biodivine_lib_io_logical::{
-    ///     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction,
-    ///     Variable, VariableName,
+    ///     FunctionSymbol, LevelExpression, LogicalModel, UpdateFunction, Variable, function_name,
+    ///     variable_name,
     /// };
     ///
-    /// let a = VariableName::new("a").expect("not empty");
-    /// let f = FunctionName::new("f").expect("not empty");
+    /// let a = variable_name!("a");
+    /// let f = function_name!("f");
     /// let call = LevelExpression::call(f.clone(), []);
-    /// let function = UpdateFunction::from_expression(call, Level::ONE).expect("valid");
+    /// let function = UpdateFunction::from_expression(call, 1).expect("valid");
     /// let mut variable = Variable::new(a.clone());
     /// variable.set_update_function(Some(function)).expect("valid");
     /// let mut model = LogicalModel::new();
@@ -313,9 +310,9 @@ impl LogicalModel {
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{LogicalModel, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{LogicalModel, Variable, variable_name};
     ///
-    /// let a = VariableName::new("a").expect("not empty");
+    /// let a = variable_name!("a");
     /// let mut model = LogicalModel::new();
     /// model.add_variable(Variable::new(a.clone())).expect("a new name");
     /// assert!(model.is_partially_specified(&a) && !model.is_input(&a));

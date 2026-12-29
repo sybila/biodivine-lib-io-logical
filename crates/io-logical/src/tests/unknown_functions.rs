@@ -91,7 +91,7 @@ fn unknown_constants_become_functions_without_arguments() {
     let mut model = model(&[("x", 2, None)]);
     let mut input = model.clone();
     model.turn_unknown_functions_into_symbols();
-    let symbol = FunctionSymbol::new(function_name("f_x"), [], Level::new(2)).unwrap();
+    let symbol = FunctionSymbol::new(function_name("f_x"), Vec::<Level>::new(), 2).unwrap();
     assert_eq!(model.functions(), [symbol]);
 
     input.turn_unknown_constants_into_inputs();
