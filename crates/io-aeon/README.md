@@ -24,7 +24,7 @@ assert_eq!(model.to_string(), "# A toggle.\na -| b\nb -| a\n$a: f(b)\n$b: !a\n")
 
 ## What the crate supports
 
-- The whole format: regulations with a sign and observability, update functions with uninterpreted
+- The whole format: regulations with a sign and essentiality, update functions with uninterpreted
   functions, comments, and `#!` annotations.
 - All problems of a file are reported together, each with a line and a column.
 - A model that is written and read again is equal to the original one.
