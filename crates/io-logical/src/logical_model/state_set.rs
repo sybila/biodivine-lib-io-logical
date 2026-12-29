@@ -133,6 +133,9 @@ impl StateSet {
     }
 }
 
+/// A selection of the uninterpreted functions whose results are used in some sets.
+pub(crate) struct UnknownResults(BTreeSet<BddVariable>);
+
 /// Creates and compares the sets of states for the conditions of one update function.
 ///
 /// Every operation of the manager takes some *steps*, which limit its time and also the size of its
@@ -348,14 +351,8 @@ impl<'a> StateSetManager<'a> {
         &mut self,
         set: &StateSet,
     ) -> Result<Option<Vec<(VariableName, Level)>>, Interrupted> {
-        let mut set = set.0.clone();
-        let unknown = self.unknown.values().flat_map(Bits::all);
-        // The order of the bits must not depend on the order of the map.
-        for bit in unknown.collect::<BTreeSet<_>>() {
-            self.use_steps(set.size())?;
-            let [zero, one] = [false, true].map(|value| set.restrict(&[(bit, value)]));
-            set = self.apply(&zero, &one, op_function::and)?;
-        }
+        let unknown = UnknownResults(self.unknown.values().flat_map(Bits::all).collect());
+        let set = self.for_all(set, &unknown)?.0;
         self.use_steps(set.size())?;
         // This sets the fewest bits, so the state is short.
         let Some(bits) = set.most_free_clause() else {
@@ -370,6 +367,61 @@ impl<'a> StateSetManager<'a> {
             Some((name.clone(), level.unwrap_or(Level::ZERO)))
         });
         Ok(Some(state.collect()))
+    }
+
+    /// The results of the calls whose arguments use the variable, and the results of all other calls.
+    pub(crate) fn split_unknown(&self, variable: &VariableName) -> [UnknownResults; 2] {
+        let uses_variable = |call: &LevelExpression| {
+            let mut result = false;
+            call.visit(&mut |it| {
+                result |= matches!(it, LevelExpression::Variable(name) if name == variable);
+            });
+            result
+        };
+        let calls = self.unknown.iter();
+        let (using, other): (Vec<_>, Vec<_>) = calls.partition(|(call, _)| uses_variable(call));
+        [using, other].map(|calls| {
+            let bits = calls.into_iter().flat_map(|(_, bits)| bits.all());
+            UnknownResults(bits.collect())
+        })
+    }
+
+    /// The states that are in the set for all values of the given results.
+    pub(crate) fn for_all(
+        &mut self,
+        set: &StateSet,
+        results: &UnknownResults,
+    ) -> Result<StateSet, Interrupted> {
+        self.eliminate(set, results, op_function::and)
+    }
+
+    /// The states that are in the set for at least one value of the given results.
+    pub(crate) fn for_any(
+        &mut self,
+        set: &StateSet,
+        results: &UnknownResults,
+    ) -> Result<StateSet, Interrupted> {
+        self.eliminate(set, results, op_function::or)
+    }
+
+    fn eliminate(
+        &mut self,
+        set: &StateSet,
+        results: &UnknownResults,
+        operator: Operator,
+    ) -> Result<StateSet, Interrupted> {
+        let mut set = set.0.clone();
+        if results.0.is_empty() {
+            return Ok(StateSet(set));
+        }
+        self.use_steps(set.size())?;
+        let used = set.support_set();
+        for bit in results.0.iter().filter(|it| used.contains(it)) {
+            self.use_steps(set.size())?;
+            let [zero, one] = [false, true].map(|value| set.restrict(&[(*bit, value)]));
+            set = self.apply(&zero, &one, operator)?;
+        }
+        Ok(StateSet(set))
     }
 
     fn apply(&mut self, first: &Bdd, second: &Bdd, operator: Operator) -> Result<Bdd, Interrupted> {

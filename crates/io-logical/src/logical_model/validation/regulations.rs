@@ -6,7 +6,7 @@ use crate::{Essentiality, Level, Regulation, Sign, UpdateFunction, VariableName}
 use std::collections::BTreeMap;
 
 /// How the selected level changes when the level of a regulator increases by one, in some states.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Effect {
     increases: bool,
     decreases: bool,
@@ -24,10 +24,56 @@ impl Effect {
     }
 }
 
+/// What is known about the effect of a regulator. When the update function uses no uninterpreted
+/// functions, `certain` and `possible` are the same.
+struct Effects {
+    /// The effect for all possible uninterpreted functions.
+    certain: Effect,
+    /// The effect that some uninterpreted functions can have. It can include more than that, because
+    /// the results of different calls of a function are not compared.
+    possible: Effect,
+    /// Whether there is an effect for all possible uninterpreted functions. Its direction can still
+    /// depend on them.
+    is_certain: bool,
+}
+
+impl Effects {
+    /// Whether no uninterpreted functions meet the requirement for the essentiality.
+    fn contradict_essentiality(&self, essentiality: Essentiality) -> bool {
+        match essentiality {
+            Essentiality::Essential => self.possible.sign().is_none(),
+            Essentiality::Inessential => self.is_certain,
+            Essentiality::Unrestricted => false,
+        }
+    }
+
+    /// A sign that the regulator has instead of the required one, or `None` when some uninterpreted
+    /// functions could meet the requirement.
+    fn contradict_sign(&self, sign: Sign, essentiality: Essentiality) -> Option<Sign> {
+        // Every sign is correct when there is no effect.
+        let has_effect = self.is_certain || essentiality == Essentiality::Essential;
+        let is_missing = match sign {
+            Sign::Positive => !self.possible.increases,
+            Sign::Negative => !self.possible.decreases,
+            Sign::Dual => !self.possible.increases || !self.possible.decreases,
+            Sign::Unrestricted => false,
+        };
+        let is_wrong = match sign {
+            Sign::Positive => self.certain.decreases,
+            Sign::Negative => self.certain.increases,
+            Sign::Dual | Sign::Unrestricted => false,
+        };
+        let found = self.certain.sign().or(self.possible.sign());
+        found.filter(|_| is_wrong || (has_effect && is_missing))
+    }
+}
+
 /// Compares the regulations of one target with its update function. `used_states` are the states in
 /// which each term is used.
 ///
-/// Regulations that use something that is not in the model are left out.
+/// A problem is only reported when no uninterpreted functions meet the requirement: otherwise, the
+/// regulation restricts which functions are possible. Regulations that use something that is not in
+/// the model are left out.
 pub(super) fn validate_regulations(
     regulations: &[&Regulation],
     function: &UpdateFunction,
@@ -39,8 +85,7 @@ pub(super) fn validate_regulations(
         it.sign() != Sign::Unrestricted || it.essentiality() != Essentiality::Unrestricted
     };
     let mut regulations = regulations.iter().filter(has_requirement).peekable();
-    // When a function is not fully known, a regulation restricts which functions are possible.
-    if regulations.peek().is_none() || manager.has_unknown() {
+    if regulations.peek().is_none() {
         return Ok(());
     }
     let selected = find_selected(function, used_states, manager)?;
@@ -48,30 +93,20 @@ pub(super) fn validate_regulations(
         let Some(max_level) = manager.max_level(regulation.source()) else {
             continue;
         };
-        let found = find_effect(&selected, regulation.source(), max_level, manager)?.sign();
-        let source_name = || regulation.source().clone();
-        let target = || regulation.target().clone();
-        let is_essential = match regulation.essentiality() {
-            Essentiality::Essential => true,
-            Essentiality::Inessential => false,
-            Essentiality::Unrestricted => found.is_some(),
-        };
-        if is_essential != found.is_some() {
+        let effects = find_effects(&selected, regulation.source(), max_level, manager)?;
+        let (sign, essentiality) = (regulation.sign(), regulation.essentiality());
+        if effects.contradict_essentiality(essentiality) {
             issues.push(ValidationIssue::IncorrectEssentiality {
-                source_name: source_name(),
-                target: target(),
-                is_essential,
+                source_name: regulation.source().clone(),
+                target: regulation.target().clone(),
+                is_essential: essentiality == Essentiality::Essential,
             });
         }
-        // Every sign is correct when there is no effect.
-        if let Some(found) = found
-            && regulation.sign() != Sign::Unrestricted
-            && regulation.sign() != found
-        {
+        if let Some(found) = effects.contradict_sign(sign, essentiality) {
             issues.push(ValidationIssue::IncorrectSign {
-                source_name: source_name(),
-                target: target(),
-                expected: regulation.sign(),
+                source_name: regulation.source().clone(),
+                target: regulation.target().clone(),
+                expected: sign,
                 found,
             });
         }
@@ -118,24 +153,51 @@ fn find_selected(
 }
 
 /// The effect of increasing the level of `source` by one. `max_level` is its maximum level.
-fn find_effect(
+fn find_effects(
     selected: &[StateSet],
     source: &VariableName,
     max_level: Level,
     manager: &mut StateSetManager<'_>,
-) -> Result<Effect, Interrupted> {
-    let mut effect = Effect::default();
+) -> Result<Effects, Interrupted> {
+    let is_known = !manager.has_unknown();
+    // Another level of the source can change the results of the calls that use it, but not the others.
+    let [changing, fixed] = manager.split_unknown(source);
+    let mut possible = Effect::default();
+    let [mut increases, mut decreases] = [StateSet::empty(), StateSet::empty()];
     for states in selected {
         for level in max_level.up_from_one() {
-            let previous = Level::new(level.value() - 1);
-            let before = manager.with_level(states, source, previous)?;
+            let before = manager.with_level(states, source, Level::new(level.value() - 1))?;
             let after = manager.with_level(states, source, level)?;
-            effect.increases = effect.increases || !manager.is_subset(&after, &before)?;
-            effect.decreases = effect.decreases || !manager.is_subset(&before, &after)?;
-            if effect.increases && effect.decreases {
-                return Ok(effect);
+            let always_before = manager.for_all(&before, &changing)?;
+            let always_after = manager.for_all(&after, &changing)?;
+            let ever_before = manager.for_any(&before, &changing)?;
+            let ever_after = manager.for_any(&after, &changing)?;
+            possible.increases |= !manager.is_subset(&ever_after, &always_before)?;
+            possible.decreases |= !manager.is_subset(&ever_before, &always_after)?;
+            if !is_known {
+                let increase = manager.difference(&always_after, &ever_before)?;
+                increases = manager.union(&increases, &increase)?;
+                let decrease = manager.difference(&always_before, &ever_after)?;
+                decreases = manager.union(&decreases, &decrease)?;
+            } else if possible.increases && possible.decreases {
+                break;
             }
         }
     }
-    Ok(effect)
+    if is_known {
+        return Ok(Effects {
+            certain: possible,
+            possible,
+            is_certain: possible.sign().is_some(),
+        });
+    }
+    let changes = manager.union(&increases, &decreases)?;
+    Ok(Effects {
+        certain: Effect {
+            increases: !manager.for_all(&increases, &fixed)?.is_empty(),
+            decreases: !manager.for_all(&decreases, &fixed)?.is_empty(),
+        },
+        possible,
+        is_certain: !manager.for_all(&changes, &fixed)?.is_empty(),
+    })
 }

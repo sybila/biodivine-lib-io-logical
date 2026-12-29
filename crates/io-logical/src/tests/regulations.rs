@@ -3,7 +3,11 @@
 use super::encoded_regulations::{Effect, effects};
 use super::random::Random;
 use super::{at_least, call, function, model, name};
-use crate::{Condition, Essentiality, LogicalModel, Regulation, Severity, Sign, ValidationIssue};
+use crate::ComparisonOperator::GreaterOrEqual;
+use crate::{
+    Condition, Essentiality, Level, LevelExpression, LogicalModel, Regulation, Severity, Sign,
+    ValidationIssue,
+};
 
 const SIGNS: [Sign; 4] = [
     Sign::Positive,
@@ -58,7 +62,52 @@ fn messages_describe_the_problem() {
 }
 
 #[test]
-fn functions_that_are_not_known_have_no_problems() {
+fn partially_specified_functions_can_have_problems() {
+    let [a, b, x] = [at_least("a", 1), at_least("b", 1), at_least("x", 1)];
+    let f = |argument: &Condition| call("f", std::slice::from_ref(argument));
+    let check = |condition: Condition, sign, essentiality, expected: &[&str]| {
+        let regulation = regulation("x", sign, essentiality);
+        assert_eq!(problems(&[(1, condition)], &[regulation]), expected);
+    };
+    let [none, essential, inessential] = [
+        Essentiality::Unrestricted,
+        Essentiality::Essential,
+        Essentiality::Inessential,
+    ];
+    let no_effect =
+        "the regulation of `y` by `x` is essential, but it has no effect in the update function";
+    let always = Condition::or([a.clone(), !a.clone(), f(&x)]);
+    check(always, Sign::Unrestricted, essential, &[no_effect]);
+    let other = Condition::and([a.clone(), f(&b)]);
+    check(other, Sign::Unrestricted, essential, &[no_effect]);
+
+    // Only the states without `a` depend on the function.
+    let partial = Condition::or([
+        Condition::and([a.clone(), !x.clone()]),
+        Condition::and([!a.clone(), f(&b)]),
+    ]);
+    let effect =
+        "the regulation of `y` by `x` is inessential, but it has an effect in the update function";
+    let negative = "the regulation of `y` by `x` is positive, but its effect in the update \
+         function is negative";
+    check(partial.clone(), Sign::Unrestricted, inessential, &[effect]);
+    check(partial, Sign::Positive, none, &[negative]);
+
+    // Without an effect, every sign is correct. An essential regulator must have one.
+    let depends = Condition::and([!x.clone(), f(&b)]);
+    check(depends.clone(), Sign::Positive, none, &[]);
+    check(depends, Sign::Positive, essential, &[negative]);
+
+    // The function can increase or decrease with its argument, or not use it.
+    for sign in [Sign::Positive, Sign::Negative, Sign::Unrestricted] {
+        for essentiality in ESSENTIALITIES {
+            check(Condition::and([a.clone(), f(&x)]), sign, essentiality, &[]);
+        }
+    }
+}
+
+#[test]
+fn requirements_that_can_be_met_are_not_reported() {
     let all = [regulation("a", Sign::Negative, Essentiality::Inessential)];
     let partial = Condition::and([at_least("a", 1), call("f", &[at_least("b", 1)])]);
     assert_eq!(problems(&[(1, partial)], &all), [""; 0]);
@@ -103,6 +152,79 @@ fn the_result_agrees_with_all_states() {
         }
     }
     assert!(count > 100, "only {count} regulations were compared");
+}
+
+/// Replaces the calls of the Boolean functions `f1` and `f2` by the functions with the given tables.
+/// Each bit of a table is the result for one combination of arguments.
+fn define(condition: &Condition, tables: [u32; 2]) -> Condition {
+    condition.map_comparisons(&|expression, operator, level| {
+        let LevelExpression::Call { arguments, .. } = expression else {
+            return Condition::comparison(expression.clone(), operator, level);
+        };
+        let arguments = arguments.iter().map(|it| {
+            let argument = Condition::comparison(it.clone(), GreaterOrEqual, Level::ONE);
+            define(&argument, tables)
+        });
+        let arguments: Vec<_> = arguments.collect();
+        let table = tables[arguments.len() - 1];
+        let rows = (0..1_u32 << arguments.len()).filter(|row| table >> row & 1 == 1);
+        Condition::or(rows.map(|row| {
+            let values = arguments.iter().enumerate();
+            Condition::and(values.map(|(index, argument)| {
+                if row >> index & 1 == 1 {
+                    argument.clone()
+                } else {
+                    !argument.clone()
+                }
+            }))
+        }))
+    })
+}
+
+#[test]
+fn problems_do_not_depend_on_uninterpreted_functions() {
+    let variables = [("a", 1, None), ("b", 1, None), ("x", 2, None)];
+    let with_function = |terms: &[(u32, Condition)]| {
+        let y = ("y", 2, Some(function(terms, 0)));
+        let mut model = model(&[variables.as_slice(), &[y]].concat());
+        model.turn_unknown_constants_into_inputs();
+        model
+    };
+    let [mut reported, mut missed] = [0; 2];
+    for seed in 0..40 {
+        let mut random = Random::new(seed);
+        let terms = [2, 1].map(|level| (level, random.partial_condition(3)));
+        let partial = with_function(&terms);
+        if partial.functions().is_empty() {
+            continue;
+        }
+        let tables = (0..4).flat_map(|first| (0..16).map(move |second| [first, second]));
+        let effects: Vec<_> = tables
+            .map(|tables| {
+                let terms = terms
+                    .clone()
+                    .map(|(level, it)| (level, define(&it, tables)));
+                effects(&with_function(&terms))
+            })
+            .collect();
+        for source in ["a", "b", "x"] {
+            for (sign, essentiality) in requirements() {
+                let regulation = regulation(source, sign, essentiality);
+                let key = (name(source), name("y"));
+                let is_possible = effects.iter().any(|it| it[&key].meets(&regulation));
+                let mut model = partial.clone();
+                model.add_regulation(regulation).unwrap();
+                let issues = model.validate().unwrap();
+                let is_reported = issues.iter().any(|it| it.code().starts_with("incorrect"));
+                assert!(!is_possible || !is_reported, "{issues:?} in {model:#?}");
+                reported += usize::from(is_reported);
+                missed += usize::from(!is_reported && !is_possible);
+            }
+        }
+    }
+    // Some problems are not found, because the results of different calls are not compared.
+    assert!(reported > 100, "only {reported} problems were found");
+    assert!(missed * 4 < reported, "{missed} problems are missing");
 }
 
 fn requirements() -> impl Iterator<Item = (Sign, Essentiality)> {

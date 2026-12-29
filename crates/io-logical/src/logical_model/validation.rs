@@ -273,8 +273,13 @@ impl LogicalModel {
     /// [`Severity::Error`] should be fixed.
     ///
     /// The problems of the update functions are first, in the order of the variables. This includes the
-    /// regulations that do not agree with the function of their target, unless the function is not
-    /// fully known. The other problems of the regulations follow.
+    /// regulations that do not agree with the function of their target. The other problems of the
+    /// regulations follow.
+    ///
+    /// When an update function uses uninterpreted functions, a regulation is a problem only if it does
+    /// not agree with the update function for any choice of them. Each regulation is compared
+    /// alone, and the results of different calls are treated as independent, so some of these problems
+    /// are not found.
     ///
     /// # Example
     ///

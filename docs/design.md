@@ -188,6 +188,11 @@ format crate and conversion.
   while a search through the states is slow for functions with many terms. A SAT solver would only be
   better for functions that are much larger. BDDs are not visible in the public API, so the library
   can be replaced or updated without breaking changes.
+- A regulation of a partially specified variable restricts which uninterpreted functions are
+  possible. Validation therefore reports it only when no choice of them agrees with it. To find all
+  such cases, it would have to try all functions, whose number grows too fast with the number of
+  arguments. The check treats the results of different calls as independent instead: it can miss a
+  problem, but it never reports a wrong one.
 - The size of a BDD can grow exponentially, so the analysis of each update function has a limit, and
   validation says when it was reached. The limit counts steps instead of time, because the result for
   a model must not depend on the speed of the computer. The default is the same everywhere for the
