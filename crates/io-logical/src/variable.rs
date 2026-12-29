@@ -154,6 +154,36 @@ impl Variable {
             .map(|it| it.map_conditions(map));
     }
 
+    /// Whether the model fully describes how the variable changes: it has an update function, and the
+    /// function does not use uninterpreted functions. Otherwise, the variable is *partially
+    /// specified*.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{UpdateFunction, Variable, condition, variable_name};
+    ///
+    /// let mut variable = Variable::new(variable_name!("a"));
+    /// assert!(!variable.is_fully_specified());
+    ///
+    /// variable.set_update_function(Some(UpdateFunction::boolean(condition!("b")))).expect("valid");
+    /// assert!(variable.is_fully_specified());
+    /// ```
+    pub fn is_fully_specified(&self) -> bool {
+        self.update_function.as_ref().is_some_and(|function| {
+            let mut terms = function.terms().iter();
+            !terms.any(|it| it.condition().has_calls())
+        })
+    }
+
+    /// Whether the variable is an *input*: its update function always selects its current level, so
+    /// the level never changes.
+    ///
+    /// This only recognizes the form of the function that
+    /// [`LogicalModel::turn_unknown_constants_into_inputs`](crate::LogicalModel::turn_unknown_constants_into_inputs)
+    /// creates.
+    pub fn is_input(&self) -> bool {
+        self.update_function.as_ref() == Some(&self.identity())
+    }
+
     /// The function that keeps the level of this variable unchanged. At most one of its terms holds in
     /// each state.
     pub(crate) fn identity(&self) -> UpdateFunction {

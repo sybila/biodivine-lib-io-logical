@@ -126,7 +126,7 @@ fn encode_variable(
     let function = variable.update_function();
     let function = function.expect("missing functions were replaced");
     // The general form is also correct for an input, but this one is shorter.
-    let is_input = *function == variable.identity();
+    let is_input = variable.is_input();
     let is_active = |name: &VariableName| Condition::at_least(name, Level::ONE);
     let encode_level = |(index, level): (usize, Level)| {
         let mut encoded = Variable::new(bits[index].clone());

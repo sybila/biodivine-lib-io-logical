@@ -77,7 +77,7 @@ fn check_regulations(model: &LogicalModel) -> usize {
     let encoded = model.boolean_encoding();
     let mut count = 0;
     for ((source, target, _), effect) in effects(&encoded) {
-        if encoded.is_input(&target) {
+        if encoded.find_variable(&target).unwrap().is_input() {
             continue;
         }
         let mut regulations = encoded.regulations().iter();
@@ -103,7 +103,7 @@ fn regulations_are_correct_for_the_new_variables() {
     for seed in 0..150 {
         let model = Random::new(seed).model();
         let effects = effects(&model);
-        let is_input = |target: &VariableName| model.is_input(target);
+        let is_input = |target| model.find_variable(target).unwrap().is_input();
 
         let mut with_thresholds = model.clone();
         let mut merged: BTreeMap<_, Effect> = BTreeMap::new();

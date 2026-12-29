@@ -40,7 +40,9 @@ use std::collections::{BTreeMap, HashSet};
 /// let function = UpdateFunction::boolean(condition!(!"a"));
 /// model.set_update_function(&b, Some(function)).expect("the variable exists");
 ///
-/// assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
+/// let [a, b] = model.variables() else { panic!("there are two variables") };
+/// assert!(!a.is_fully_specified() && b.is_fully_specified());
+/// assert!(!model.is_fully_specified());
 /// assert_eq!(model.validate(), Ok(vec![]));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -232,17 +234,6 @@ impl LogicalModel {
             .map(Regulation::annotations_mut)
     }
 
-    /// Whether the variable is an *input*: its update function always selects its current level, so
-    /// the level never changes.
-    ///
-    /// This only recognizes the form of the function that
-    /// [`LogicalModel::turn_unknown_constants_into_inputs`] creates. The result is `false` when there
-    /// is no such variable.
-    pub fn is_input(&self, name: &VariableName) -> bool {
-        self.find_variable(name)
-            .is_some_and(|it| it.update_function() == Some(&it.identity()))
-    }
-
     /// The uninterpreted functions, in the order in which they were added.
     pub fn functions(&self) -> &[FunctionSymbol] {
         &self.functions
@@ -287,7 +278,7 @@ impl LogicalModel {
     ///
     /// model.add_function(FunctionSymbol::boolean(f, 0)).expect("a new name");
     /// assert_eq!(model.validate(), Ok(vec![]));
-    /// assert!(model.is_partially_specified(&a));
+    /// assert!(!model.is_fully_specified());
     /// ```
     ///
     /// # Errors
@@ -311,21 +302,16 @@ impl LogicalModel {
         Some(self.functions.remove(index))
     }
 
-    /// Whether the variable is *partially specified*: the model does not fully describe how the
-    /// variable changes. Either it has no update function, or its update function uses an
-    /// uninterpreted function. [`LogicalModel::turn_unknown_functions_into_symbols`] turns the first
-    /// case into the second one.
+    /// Whether all variables are [fully specified](Variable::is_fully_specified). The model is
+    /// *partially specified* when some of them are not.
     ///
-    /// The result is `false` when there is no such variable.
-    pub fn is_partially_specified(&self, name: &VariableName) -> bool {
-        self.find_variable(name)
-            .is_some_and(|variable| match variable.update_function() {
-                None => true,
-                Some(function) => function.terms().iter().any(|it| it.condition().has_calls()),
-            })
+    /// Only the update functions are important. The result can also be `true` when the model declares
+    /// uninterpreted functions, but does not use them.
+    pub fn is_fully_specified(&self) -> bool {
+        self.variables.iter().all(Variable::is_fully_specified)
     }
 
-    /// Turns every *unknown constant* into an [input](LogicalModel::is_input).
+    /// Turns every *unknown constant* into an [input](Variable::is_input).
     ///
     /// An unknown constant is a variable that has no update function, and that nothing regulates
     /// (except for [inessential](Essentiality::Inessential) regulations). Such a variable tends to a
@@ -341,13 +327,12 @@ impl LogicalModel {
     /// ```
     /// use biodivine_lib_io_logical::{LogicalModel, Variable, variable_name};
     ///
-    /// let a = variable_name!("a");
     /// let mut model = LogicalModel::new();
-    /// model.add_variable(Variable::new(a.clone())).expect("a new name");
-    /// assert!(model.is_partially_specified(&a) && !model.is_input(&a));
+    /// model.add_variable(Variable::new(variable_name!("a"))).expect("a new name");
+    /// assert!(!model.is_fully_specified());
     ///
     /// model.turn_unknown_constants_into_inputs();
-    /// assert!(model.is_input(&a) && !model.is_partially_specified(&a));
+    /// assert!(model.is_fully_specified() && model.variables()[0].is_input());
     /// ```
     pub fn turn_unknown_constants_into_inputs(&mut self) {
         let is_inessential = |it: &&Regulation| it.essentiality() == Essentiality::Inessential;
@@ -367,7 +352,7 @@ impl LogicalModel {
             .retain(|it| it.source() != it.target() || !changed.contains(it.target()));
     }
 
-    /// Turns every [input](LogicalModel::is_input) into an *unknown constant*, which is a variable
+    /// Turns every [input](Variable::is_input) into an *unknown constant*, which is a variable
     /// without an update function and without regulators.
     ///
     /// This is the opposite of [`LogicalModel::turn_unknown_constants_into_inputs`]. It is useful for
@@ -377,7 +362,7 @@ impl LogicalModel {
     pub fn turn_inputs_into_unknown_constants(&mut self) {
         let mut changed = HashSet::new();
         for variable in &mut self.variables {
-            if variable.update_function() == Some(&variable.identity()) {
+            if variable.is_input() {
                 variable
                     .set_update_function(None)
                     .expect("a missing function is always valid");

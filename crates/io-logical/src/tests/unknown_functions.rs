@@ -79,7 +79,12 @@ fn only_unknown_functions_are_replaced() {
     let expected = UpdateFunction::from_expression(call, two).unwrap();
     assert_eq!(model.variables()[2].update_function(), Some(&expected));
     assert_eq!(model.regulations(), original.regulations());
-    assert!(model.is_partially_specified(&name("x")));
+    assert!(
+        !model
+            .find_variable(&name("x"))
+            .unwrap()
+            .is_fully_specified()
+    );
 
     let unchanged = model.clone();
     model.turn_unknown_functions_into_symbols();

@@ -20,7 +20,7 @@ model.add_variable(Variable::new(b.clone())).expect("a new name");
 let function = UpdateFunction::boolean(condition!(!"a"));
 model.set_update_function(&b, Some(function)).expect("the variable exists");
 
-assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
+assert!(!model.is_fully_specified());
 assert_eq!(model.validate(), Ok(vec![]));
 ```
 

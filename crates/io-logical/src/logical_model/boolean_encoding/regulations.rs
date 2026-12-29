@@ -135,7 +135,7 @@ fn uses_own_level(source_index: usize, target_index: usize, count: usize) -> boo
 /// own level.
 fn encode_own_levels(variable: &Variable, names: &Names<'_>, result: &mut Vec<Regulation>) {
     let bits = &names.variables[variable.name()];
-    let is_input = variable.update_function() == Some(&variable.identity());
+    let is_input = variable.is_input();
     let mut uses_itself = false;
     if let Some(function) = variable.update_function() {
         for term in function.terms() {

@@ -164,7 +164,7 @@ fn every_state_represents_a_level_after_one_step() {
             let next = |variable| selected(variable, &state) > Level::ZERO;
             let mut next = encoded.variables().iter().map(next);
             for variable in original.variables() {
-                let is_specified = !original.is_partially_specified(variable.name());
+                let is_specified = variable.is_fully_specified();
                 let count = usize::try_from(variable.max_level().value().max(1)).unwrap();
                 let bits: Vec<bool> = next.by_ref().take(count).collect();
                 assert!(!is_specified || bits.is_sorted_by(|lower, higher| lower >= higher));

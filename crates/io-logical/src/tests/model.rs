@@ -243,8 +243,10 @@ fn functions_are_declared_once() {
     let error = FunctionSymbol::new(function_name("f"), [Level::new(101)], Level::ONE);
     assert_eq!(error, Err(too_high(LevelKind::Maximum, 101, 100)));
 
-    assert!(model.is_partially_specified(&super::name("b")));
-    assert!(!model.is_partially_specified(&super::name("a")));
+    // The update function of `b` uses `f` and `g`.
+    let specified = model.variables().iter().map(Variable::is_fully_specified);
+    assert_eq!(specified.collect::<Vec<_>>(), [true, false]);
+    assert!(!model.is_fully_specified());
 }
 
 #[test]
@@ -257,17 +259,17 @@ fn unknown_constants_can_be_inputs() {
     model.add_regulation(inessential("y", "x")).unwrap();
     let original = model.clone();
     model.add_regulation(inessential("x", "x")).unwrap();
-    for variable in ["x", "y", "z"] {
-        assert!(model.is_partially_specified(&name(variable)));
-        assert!(!model.is_input(&name(variable)));
+    for variable in model.variables() {
+        assert!(!variable.is_fully_specified() && !variable.is_input());
     }
-    assert!(!model.is_input(&name("u")) && !model.is_partially_specified(&name("u")));
 
     model.turn_unknown_constants_into_inputs();
-    assert!(model.is_input(&name("x")) && model.is_input(&name("z")));
-    assert!(!model.is_partially_specified(&name("x")));
-    // It has a regulator, so it is not a constant.
-    assert!(model.is_partially_specified(&name("y")) && !model.is_input(&name("y")));
+    // The variable `y` has a regulator, so it is not a constant.
+    let inputs = model.variables().iter().map(Variable::is_input);
+    assert_eq!(inputs.collect::<Vec<_>>(), [true, false, true]);
+    let specified = model.variables().iter().map(Variable::is_fully_specified);
+    assert_eq!(specified.collect::<Vec<_>>(), [true, false, true]);
+    assert!(!model.is_fully_specified() && LogicalModel::new().is_fully_specified());
     assert_eq!(model.validate(), Ok(vec![]));
     // An input depends on itself.
     assert_eq!(model.regulations(), original.regulations());

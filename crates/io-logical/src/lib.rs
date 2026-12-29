@@ -89,7 +89,9 @@
 //!
 //! Conditions can also use *uninterpreted functions* ([`LevelExpression::Call`]), of which only the
 //! name and the arguments are known. The model has a list of them, and a variable that uses one is
-//! also partially specified.
+//! also partially specified. Use [`Variable::is_fully_specified`] and
+//! [`LogicalModel::is_fully_specified`] to find out if something is not known, and
+//! [`Variable::is_input`] to recognize inputs.
 
 mod annotations;
 mod condition;
