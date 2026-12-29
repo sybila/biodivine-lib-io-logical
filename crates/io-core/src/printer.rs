@@ -37,8 +37,11 @@ impl Printer<'_> {
                 out.push_str(operator);
                 self.write_operand(out, expression, operand, true);
                 // The operator can need a space after it: `not a` is not `nota`, and `- -a` is not
-                // `--a` when there is an operator `--`.
-                if self.dialect.operator_at(&out[start..]) != Some(operator) {
+                // `--a` when there is an operator `--`. An operator that is a word always has the
+                // space, because `not (a)` is easier to read than `not(a)`.
+                if self.dialect.identifier().matches(operator)
+                    || self.dialect.operator_at(&out[start..]) != Some(operator)
+                {
                     out.insert(start + operator.len(), ' ');
                 }
             }
