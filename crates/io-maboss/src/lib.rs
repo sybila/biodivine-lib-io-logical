@@ -102,6 +102,9 @@
 //!   the colon, it is similar to the format `.bnet`, and its header `targets, factors` is ignored.
 //! - Comments are `// text` and `/* text */`. In a `.bnd` file, a line that starts with `#` is also a
 //!   comment.
+//! - An annotation is a comment with a text that starts with `#!`, such as `//#!name:Toggle`. In a
+//!   `.bnd` file, the line `#!name:Toggle` is the same comment. This crate does not interpret
+//!   annotations.
 //! - A string can have the escape sequences of the language C.
 //!
 //! MaBoSS also has models with a population of cells. This crate does not support them, and reports
