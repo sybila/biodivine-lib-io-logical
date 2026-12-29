@@ -2,17 +2,20 @@
 //! models; the tests are in the other modules.
 
 mod boolean_encoding;
+mod condition;
 mod disjoint_terms;
 mod encoded_regulations;
+mod macros;
 mod model;
 mod random;
+mod regulations;
 mod unknown_functions;
 mod validation;
 
 use crate::ComparisonOperator::{Equal, GreaterOrEqual};
 use crate::{
-    Condition, FunctionSymbol, Level, LevelExpression, LogicalModel, Term, UpdateFunction,
-    Variable, VariableName,
+    Condition, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Term,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::BTreeMap;
 
@@ -20,6 +23,10 @@ pub(crate) type State = BTreeMap<VariableName, Level>;
 
 pub(crate) fn name(name: &str) -> VariableName {
     VariableName::new(name).expect("not empty")
+}
+
+pub(crate) fn function_name(name: &str) -> FunctionName {
+    FunctionName::new(name).expect("not empty")
 }
 
 pub(crate) fn at_least(variable: &str, level: u32) -> Condition {
@@ -33,7 +40,7 @@ pub(crate) fn equal(variable: &str, level: u32) -> Condition {
 /// A call of a Boolean function, as a condition.
 pub(crate) fn call(function: &str, arguments: &[Condition]) -> Condition {
     let arguments = arguments.iter().cloned().map(LevelExpression::from);
-    let call = LevelExpression::call(function, arguments);
+    let call = LevelExpression::call(function_name(function), arguments);
     Condition::comparison(call, GreaterOrEqual, Level::ONE)
 }
 
@@ -67,10 +74,12 @@ pub(crate) fn model(variables: &[(&str, u32, Option<UpdateFunction>)]) -> Logica
                 if model.find_function(function).is_none() {
                     let two = Level::new(2);
                     let symbol = match function.as_str() {
-                        "m" => FunctionSymbol::new("m", [two, Level::ONE], two),
-                        _ => FunctionSymbol::boolean(function, arguments.len()),
+                        "m" => {
+                            FunctionSymbol::new(function.clone(), [two, Level::ONE], two).unwrap()
+                        }
+                        _ => FunctionSymbol::boolean(function.clone(), arguments.len()),
                     };
-                    model.add_function(symbol.unwrap()).unwrap();
+                    model.add_function(symbol).unwrap();
                 }
             });
         }
@@ -122,7 +131,7 @@ fn evaluate_level(expression: &LevelExpression, state: &State) -> Level {
             arguments,
         } => {
             let arguments = arguments.iter().map(|it| evaluate_level(it, state).value());
-            Level::new(interpret(function, &arguments.collect::<Vec<_>>()))
+            Level::new(interpret(function.as_str(), &arguments.collect::<Vec<_>>()))
         }
     }
 }

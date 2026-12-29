@@ -11,7 +11,8 @@ pub struct Term {
 
 impl Term {
     /// Creates a term that selects `level` when `condition` holds.
-    pub fn new(level: Level, condition: Condition) -> Self {
+    pub fn new(level: impl Into<Level>, condition: Condition) -> Self {
+        let level = level.into();
         Self { level, condition }
     }
 
@@ -37,22 +38,12 @@ impl Term {
 /// otherwise.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{
-///     ComparisonOperator, Condition, Level, Term, UpdateFunction, VariableName,
-/// };
+/// use biodivine_lib_io_logical::{Term, UpdateFunction, condition};
 ///
-/// let is_active = |name: &str| {
-///     let name = VariableName::new(name).expect("not empty");
-///     Condition::comparison(name, ComparisonOperator::GreaterOrEqual, Level::ONE)
-/// };
-/// let terms = vec![
-///     Term::new(Level::new(2), is_active("x")),
-///     Term::new(Level::ONE, is_active("y")),
-/// ];
-/// let function = UpdateFunction::new(terms, Level::ZERO);
+/// let terms = vec![Term::new(2, condition!("x")), Term::new(1, condition!("y"))];
+/// let function = UpdateFunction::new(terms, 0);
 /// // The first term also selects a level that is at least 1.
-/// let expected = Condition::or([is_active("x"), is_active("y")]);
-/// assert_eq!(function.selects_at_least(Level::ONE), expected);
+/// assert_eq!(function.selects_at_least(1), condition!("x" | "y"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UpdateFunction {
@@ -62,10 +53,10 @@ pub struct UpdateFunction {
 
 impl UpdateFunction {
     /// Creates a function from its terms and the default level.
-    pub fn new(terms: Vec<Term>, default_level: Level) -> Self {
+    pub fn new(terms: Vec<Term>, default_level: impl Into<Level>) -> Self {
         Self {
             terms,
-            default_level,
+            default_level: default_level.into(),
         }
     }
 
@@ -78,11 +69,11 @@ impl UpdateFunction {
     /// variable. `max_level` is the highest level that the expression can have.
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LevelExpression, UpdateFunction};
+    /// use biodivine_lib_io_logical::{LevelExpression, UpdateFunction, function_name};
     ///
     /// // The terms are "2 if f() >= 2" and "1 if f() = 1", and the default level is 0.
-    /// let call = LevelExpression::call("f", []);
-    /// let function = UpdateFunction::from_expression(call, Level::new(2)).expect("valid");
+    /// let call = LevelExpression::call(function_name!("f"), []);
+    /// let function = UpdateFunction::from_expression(call, 2).expect("valid");
     /// assert_eq!(function.terms().len(), 2);
     /// ```
     ///
@@ -92,13 +83,16 @@ impl UpdateFunction {
     /// [`Variable::HIGHEST_MAX_LEVEL`].
     pub fn from_expression(
         expression: impl Into<LevelExpression>,
-        max_level: Level,
+        max_level: impl Into<Level>,
     ) -> Result<Self, ModelError> {
+        let max_level = max_level.into();
         LevelKind::Maximum.check(max_level, Variable::HIGHEST_MAX_LEVEL)?;
         Ok(Self::always(expression, max_level))
     }
 
-    fn always(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
+    /// The same as [`UpdateFunction::from_expression`] for a level that was already checked. At most one
+    /// of the terms holds in each state.
+    pub(crate) fn always(expression: impl Into<LevelExpression>, max_level: Level) -> Self {
         let expression = expression.into();
         let terms = max_level.up_from_one().rev().map(|level| {
             let operator = if level == max_level {
@@ -139,7 +133,8 @@ impl UpdateFunction {
     ///
     /// For a Boolean variable and [`Level::ONE`], this is the update function as a single
     /// condition.
-    pub fn selects_at_least(&self, level: Level) -> Condition {
+    pub fn selects_at_least(&self, level: impl Into<Level>) -> Condition {
+        let level = level.into();
         if level > Level::ZERO
             && level <= self.highest_level()
             && let Some(expression) = self.as_expression()
@@ -174,6 +169,14 @@ impl UpdateFunction {
     pub(crate) fn highest_level(&self) -> Level {
         let levels = self.terms.iter().map(Term::level);
         levels.fold(self.default_level, Level::max)
+    }
+
+    /// Calls `visit` for all level expressions in this function, including the arguments of
+    /// uninterpreted functions.
+    pub(crate) fn visit<'a>(&'a self, visit: &mut dyn FnMut(&'a LevelExpression)) {
+        for term in &self.terms {
+            term.condition.visit(visit);
+        }
     }
 
     /// Replaces the condition of every term.
