@@ -40,13 +40,14 @@
 //! # Annotations
 //!
 //! A comment that starts with `#!` is an annotation, as in an `.aeon` file. The module
-//! [`aeon`](crate::aeon) describes how annotations are read and written.
+//! [`aeon`](crate::aeon) describes how annotations are read and written. The format has no regulations
+//! and uninterpreted functions, so their annotations are not included.
 //!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the path of a property |
 //! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
@@ -60,6 +61,7 @@
 //! | `renamed` | report | the format does not allow a name |
 //! | `repeated-initial-values-dropped` | report | a later line gives another initial value |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-number` | error | a rule has a number other than `0` and `1` |
