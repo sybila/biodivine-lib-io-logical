@@ -6,7 +6,7 @@ use super::{at_least, call, function, model, name};
 use crate::ComparisonOperator::GreaterOrEqual;
 use crate::{
     Condition, Essentiality, Level, LevelExpression, LogicalModel, Regulation, Severity, Sign,
-    ValidationIssue,
+    UpdateFunction, ValidationIssue,
 };
 
 const SIGNS: [Sign; 4] = [
@@ -190,7 +190,7 @@ fn problems_do_not_depend_on_uninterpreted_functions() {
         model.turn_unknown_constants_into_inputs();
         model
     };
-    let [mut reported, mut missed] = [0; 2];
+    let [mut warnings, mut infos, mut needless_infos] = [0; 3];
     for seed in 0..40 {
         let mut random = Random::new(seed);
         let terms = [2, 1].map(|level| (level, random.partial_condition(3)));
@@ -207,24 +207,93 @@ fn problems_do_not_depend_on_uninterpreted_functions() {
                 effects(&with_function(&terms))
             })
             .collect();
+        let mut check = |regulations: &[Regulation]| {
+            let mut model = partial.clone();
+            for regulation in regulations {
+                model.add_regulation(regulation.clone()).unwrap();
+            }
+            let is_possible = effects.iter().any(|effects| {
+                let mut regulations = regulations.iter();
+                regulations.all(|it| {
+                    let key = (it.source().clone(), it.target().clone());
+                    effects[&key].meets(it)
+                })
+            });
+            let issues = model.validate().unwrap();
+            let has_warning = issues.iter().any(|it| it.code().starts_with("incorrect"));
+            let has_info = issues
+                .iter()
+                .any(|it| it.code() == "regulations-not-decidable");
+            assert!(!has_warning || !is_possible, "{issues:?} in {model:#?}");
+            assert!(has_warning || has_info || is_possible, "{model:#?}");
+            assert!(!has_warning || !has_info, "{issues:?} in {model:#?}");
+            warnings += usize::from(has_warning);
+            infos += usize::from(has_info);
+            needless_infos += usize::from(has_info && is_possible);
+        };
+        let requirements: Vec<_> = requirements().collect();
         for source in ["a", "b", "x"] {
-            for (sign, essentiality) in requirements() {
-                let regulation = regulation(source, sign, essentiality);
-                let key = (name(source), name("y"));
-                let is_possible = effects.iter().any(|it| it[&key].meets(&regulation));
-                let mut model = partial.clone();
-                model.add_regulation(regulation).unwrap();
-                let issues = model.validate().unwrap();
-                let is_reported = issues.iter().any(|it| it.code().starts_with("incorrect"));
-                assert!(!is_possible || !is_reported, "{issues:?} in {model:#?}");
-                reported += usize::from(is_reported);
-                missed += usize::from(!is_reported && !is_possible);
+            for (sign, essentiality) in &requirements {
+                check(&[regulation(source, *sign, *essentiality)]);
             }
         }
+        for _ in 0..20 {
+            check(&["a", "b", "x"].map(|source| {
+                let (sign, essentiality) = random.choose(&requirements);
+                regulation(source, *sign, *essentiality)
+            }));
+        }
     }
-    // Some problems are not found, because the results of different calls are not compared.
-    assert!(reported > 100, "only {reported} problems were found");
-    assert!(missed * 4 < reported, "{missed} problems are missing");
+    assert!(warnings > 100, "only {warnings} problems were found");
+    // Most of the requirements that are not decided cannot be met.
+    assert!(
+        needless_infos * 4 < infos,
+        "{needless_infos} of {infos} are possible"
+    );
+}
+
+#[test]
+fn some_requirements_are_not_decidable() {
+    let codes = |condition: &Condition, regulations: &[Regulation]| {
+        let y = Some(UpdateFunction::boolean(condition.clone()));
+        let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None), ("y", 1, y)]);
+        for regulation in regulations {
+            model.add_regulation(regulation.clone()).unwrap();
+        }
+        let issues = model.validate().unwrap();
+        let severities = issues.iter().map(ValidationIssue::severity);
+        assert!(severities.eq(issues.iter().map(|_| Severity::Info)));
+        issues.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let essential = |source, sign| regulation(source, sign, Essentiality::Essential);
+    let message = "it is not known if the uninterpreted functions of `y` can agree with all of \
+                   its regulations";
+
+    // A function of one Boolean argument cannot have both effects.
+    let f = call("f", &[at_least("a", 1)]);
+    assert_eq!(codes(&f, &[essential("a", Sign::Dual)]), [message]);
+    assert_eq!(codes(&f, &[essential("a", Sign::Negative)]), [""; 0]);
+    // Each requirement can be met, but not both: `f` is constant when `b` has no effect.
+    let both = Condition::and([at_least("a", 1), call("f", &[at_least("b", 1)])]);
+    let inessential = |source| regulation(source, Sign::Unrestricted, Essentiality::Inessential);
+    let together = [inessential("a"), essential("b", Sign::Positive)];
+    assert_eq!(codes(&both, &together[..1]), [""; 0]);
+    assert_eq!(codes(&both, &together[1..]), [""; 0]);
+    assert_eq!(codes(&both, &together), [message]);
+}
+
+#[test]
+fn unknown_functions_of_many_regulators_are_decided() {
+    let names: Vec<String> = (0..20).map(|index| format!("x{index}")).collect();
+    let variables = names.iter().map(|name| (name.as_str(), 2, None));
+    let mut model = model(&variables.chain([("y", 2, None)]).collect::<Vec<_>>());
+    for (index, source) in names.iter().enumerate() {
+        let sign = [Sign::Positive, Sign::Negative][index % 2];
+        let regulation = regulation(source, sign, Essentiality::Essential);
+        model.add_regulation(regulation).unwrap();
+    }
+    model.turn_unknown_functions_into_symbols();
+    assert_eq!(model.validate(), Ok(vec![]));
 }
 
 fn requirements() -> impl Iterator<Item = (Sign, Essentiality)> {

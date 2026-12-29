@@ -193,6 +193,11 @@ format crate and conversion.
   such cases, it would have to try all functions, whose number grows too fast with the number of
   arguments. The check treats the results of different calls as independent instead: it can miss a
   problem, but it never reports a wrong one.
+- When this check finds no problem, validation looks for functions that agree with all regulations of
+  the variable. It only tries simple ones, such as constants and the "or" of some arguments, but all
+  of them at the same time. If there are none, an issue with the severity *info* says that the result
+  is not known. Most partially specified functions do not need it, so the message is still useful when
+  a model has many of them.
 - The size of a BDD can grow exponentially, so the analysis of each update function has a limit, and
   validation says when it was reached. The limit counts steps instead of time, because the result for
   a model must not depend on the speed of the computer. The default is the same everywhere for the

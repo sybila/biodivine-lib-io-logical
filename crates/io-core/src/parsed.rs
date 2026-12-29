@@ -34,7 +34,7 @@ impl<T> Parsed<T> {
     }
 
     /// The result of a parse that found `diagnostics`: a failure with all of them if at least one
-    /// is an error, and otherwise the value with the warnings.
+    /// is an error, and otherwise the value with all of them as warnings.
     ///
     /// ```
     /// use biodivine_lib_io_core::{Diagnostic, Parsed, Severity, Span, TextInput};

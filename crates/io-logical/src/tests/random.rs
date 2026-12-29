@@ -58,6 +58,11 @@ impl Random {
         }
     }
 
+    pub(crate) fn choose<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        let count = u32::try_from(items.len()).expect("small");
+        &items[usize::try_from(self.below(count)).expect("small")]
+    }
+
     /// A condition on the Boolean variables `a` and `b` and the variable `x` with three levels. It can
     /// use the Boolean functions `f1` and `f2`, which have one and two arguments.
     pub(crate) fn partial_condition(&mut self, depth: u32) -> Condition {

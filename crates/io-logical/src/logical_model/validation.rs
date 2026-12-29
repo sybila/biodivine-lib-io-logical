@@ -1,12 +1,12 @@
 mod regulations;
 mod terms;
 
-use self::regulations::validate_regulations;
+use self::regulations::{can_be_met, validate_regulations};
 use self::terms::validate_terms;
 use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSetManager};
 use crate::{
-    FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
-    UpdateFunction, Variable, VariableName,
+    FunctionName, Level, LevelExpression, LogicalModel, Regulation, Sign, UpdateFunction, Variable,
+    VariableName,
 };
 use biodivine_lib_io_core::Severity;
 use cancel_this::Cancellable;
@@ -28,7 +28,8 @@ use std::collections::{HashMap, HashSet};
 /// | `unreachable-term` | warning | a term is never used |
 /// | `incorrect-sign` | warning | an update function does not agree with the sign of a regulation |
 /// | `incorrect-essentiality` | warning | an update function does not agree with the essentiality of a regulation |
-/// | `not-decidable` | warning | whether two terms with different levels hold in the same state depends on an uninterpreted function |
+/// | `not-decidable` | info | whether two terms with different levels hold in the same state depends on an uninterpreted function |
+/// | `regulations-not-decidable` | info | it is not known if some uninterpreted functions agree with all regulations of a variable |
 /// | `analysis-too-large` | warning | an update function is too large to find all of its problems |
 ///
 /// Terms are identified by their position in [`UpdateFunction::terms`], starting at zero. The
@@ -177,6 +178,17 @@ pub enum ValidationIssue {
         /// The position of the term.
         term: usize,
     },
+    /// The update function uses uninterpreted functions, and none were found that meet the requirements
+    /// of all regulations of the variable. The regulations do not contradict the update function in an
+    /// obvious way, so more complex functions could still meet them.
+    #[error(
+        "it is not known if the uninterpreted functions of `{variable}` can agree with all of its \
+         regulations"
+    )]
+    RegulationsNotDecidable {
+        /// The variable with the update function.
+        variable: VariableName,
+    },
     /// The analysis of an update function was stopped by its limit, so some problems of this variable
     /// can be missing.
     #[error("the update function of `{variable}` is too large to find all of its problems")]
@@ -201,12 +213,14 @@ impl ValidationIssue {
             ValidationIssue::IncorrectSign { .. } => "incorrect-sign",
             ValidationIssue::IncorrectEssentiality { .. } => "incorrect-essentiality",
             ValidationIssue::NotDecidable { .. } => "not-decidable",
+            ValidationIssue::RegulationsNotDecidable { .. } => "regulations-not-decidable",
             ValidationIssue::AnalysisTooLarge { .. } => "analysis-too-large",
         }
     }
 
     /// How serious this problem is. A model with an error has no clear meaning. A warning means that
-    /// the model is probably not what the author intended.
+    /// the model is probably not what the author intended. An info means that it is not known if
+    /// there is a problem.
     pub fn severity(&self) -> Severity {
         match self {
             ValidationIssue::DuplicateVariable { .. }
@@ -219,8 +233,9 @@ impl ValidationIssue {
             | ValidationIssue::UnreachableTerm { .. }
             | ValidationIssue::IncorrectSign { .. }
             | ValidationIssue::IncorrectEssentiality { .. }
-            | ValidationIssue::NotDecidable { .. }
             | ValidationIssue::AnalysisTooLarge { .. } => Severity::Warning,
+            ValidationIssue::NotDecidable { .. }
+            | ValidationIssue::RegulationsNotDecidable { .. } => Severity::Info,
         }
     }
 
@@ -235,6 +250,7 @@ impl ValidationIssue {
             | ValidationIssue::ConflictingTerms { variable, .. }
             | ValidationIssue::UnreachableTerm { variable, .. }
             | ValidationIssue::NotDecidable { variable, .. }
+            | ValidationIssue::RegulationsNotDecidable { variable }
             | ValidationIssue::AnalysisTooLarge { variable } => variable,
             ValidationIssue::UnknownVariableInRegulation { target, .. }
             | ValidationIssue::IncorrectSign { target, .. }
@@ -279,7 +295,7 @@ impl LogicalModel {
     /// When an update function uses uninterpreted functions, a regulation is a problem only if it does
     /// not agree with the update function for any choice of them. Each regulation is compared
     /// alone, and the results of different calls are treated as independent, so some of these problems
-    /// are not found.
+    /// are not found. An issue with [`Severity::Info`] says when this is possible.
     ///
     /// # Example
     ///
@@ -321,9 +337,6 @@ impl LogicalModel {
     /// The result is an error only when a trigger of the [`cancel_this`] crate stops the check.
     pub fn validate_with_limit(&self, max_steps: usize) -> Cancellable<Vec<ValidationIssue>> {
         let max_levels = MaxLevels::new(self);
-        let functions = self.functions().iter();
-        let functions: HashMap<&FunctionName, &FunctionSymbol> =
-            functions.map(|it| (it.name(), it)).collect();
         let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
         for regulation in self.regulations() {
             let same_target = regulations.entry(regulation.target()).or_default();
@@ -352,24 +365,24 @@ impl LogicalModel {
                     unknown: unknown.clone(),
                 }
             }));
-            validate_calls(variable, &max_levels, &functions, &mut issues);
+            let count = issues.len();
+            validate_calls(variable, &max_levels, &mut issues);
+            let calls_are_valid = issues.len() == count;
             // When a variable is unknown, the result of the analysis would only be confusing.
             if reported.is_empty()
                 && let Some(function) = variable.update_function()
             {
                 let regulations = regulations.get(variable.name());
                 let regulations = regulations.map_or([].as_slice(), Vec::as_slice);
-                let mut manager = StateSetManager::new(&max_levels, max_steps);
-                let result = validate_terms(variable.name(), function, &mut manager, &mut issues)
-                    .and_then(|used| {
-                        validate_regulations(
-                            regulations,
-                            function,
-                            &used,
-                            &mut manager,
-                            &mut issues,
-                        )
-                    });
+                let result = validate_function(
+                    variable.name(),
+                    function,
+                    regulations,
+                    calls_are_valid,
+                    StateSetManager::new(&max_levels, max_steps),
+                    &max_levels,
+                    &mut issues,
+                );
                 match result {
                     Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
                     Err(Interrupted::TooLarge) => {
@@ -393,6 +406,37 @@ impl LogicalModel {
     }
 }
 
+/// Finds the problems of an update function whose variables are all in the model, and of the
+/// regulations of its variable.
+fn validate_function(
+    variable: &VariableName,
+    function: &UpdateFunction,
+    regulations: &[&Regulation],
+    calls_are_valid: bool,
+    mut manager: StateSetManager<'_>,
+    max_levels: &MaxLevels<'_>,
+    issues: &mut Vec<ValidationIssue>,
+) -> Result<(), Interrupted> {
+    let used_states = validate_terms(variable, function, &mut manager, issues)?;
+    let count = issues.len();
+    validate_regulations(regulations, function, &used_states, &mut manager, issues)?;
+    if !manager.has_unknown() || !calls_are_valid || issues.len() > count {
+        return Ok(());
+    }
+    // No problem was found, but some are difficult to find when a function is not known.
+    let steps = manager.remaining_steps();
+    let mut manager = StateSetManager::with_simple_functions(max_levels, steps);
+    match can_be_met(regulations, function, &mut manager) {
+        Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled.into()),
+        Ok(true) => {}
+        Ok(false) | Err(Interrupted::TooLarge) => {
+            let variable = variable.clone();
+            issues.push(ValidationIssue::RegulationsNotDecidable { variable });
+        }
+    }
+    Ok(())
+}
+
 /// Calls `visit` for all level expressions in the update function, including the arguments of
 /// uninterpreted functions.
 fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a LevelExpression)) {
@@ -407,7 +451,6 @@ fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a Level
 fn validate_calls(
     variable: &Variable,
     max_levels: &MaxLevels<'_>,
-    functions: &HashMap<&FunctionName, &FunctionSymbol>,
     issues: &mut Vec<ValidationIssue>,
 ) {
     let mut reported = HashSet::new();
@@ -425,7 +468,7 @@ fn validate_calls(
             return;
         };
         let (variable, function) = (variable.name().clone(), function.clone());
-        let Some(symbol) = functions.get(&function) else {
+        let Some(symbol) = max_levels.function(&function) else {
             report(ValidationIssue::UnknownFunction { variable, function });
             return;
         };

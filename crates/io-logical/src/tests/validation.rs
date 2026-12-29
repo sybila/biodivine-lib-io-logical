@@ -20,7 +20,8 @@ fn term_codes(terms: &[(u32, Condition)]) -> Vec<&'static str> {
     let issues = model.validate().expect("not cancelled");
     for issue in &issues {
         assert_eq!(issue.variable(), &name("y"));
-        assert_eq!(issue.severity(), Severity::Warning);
+        let is_info = issue.code() == "not-decidable";
+        assert_eq!(issue.severity() == Severity::Info, is_info);
     }
     issues.iter().map(ValidationIssue::code).collect()
 }

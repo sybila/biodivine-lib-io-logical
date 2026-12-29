@@ -81,10 +81,10 @@ pub(super) fn validate_regulations(
     manager: &mut StateSetManager<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
-    let has_requirement = |it: &&&Regulation| {
-        it.sign() != Sign::Unrestricted || it.essentiality() != Essentiality::Unrestricted
-    };
-    let mut regulations = regulations.iter().filter(has_requirement).peekable();
+    let mut regulations = regulations
+        .iter()
+        .filter(|it| has_requirement(it))
+        .peekable();
     if regulations.peek().is_none() {
         return Ok(());
     }
@@ -112,6 +112,71 @@ pub(super) fn validate_regulations(
         }
     }
     Ok(())
+}
+
+fn has_requirement(regulation: &Regulation) -> bool {
+    regulation.sign() != Sign::Unrestricted
+        || regulation.essentiality() != Essentiality::Unrestricted
+}
+
+/// Whether some simple functions in place of the uninterpreted ones meet the requirements of all
+/// regulations of one target. If not, it is still possible that other functions do.
+///
+/// The manager must use simple functions.
+pub(super) fn can_be_met(
+    regulations: &[&Regulation],
+    function: &UpdateFunction,
+    manager: &mut StateSetManager<'_>,
+) -> Result<bool, Interrupted> {
+    let mut used_states = Vec::new();
+    let mut covered = StateSet::empty();
+    for term in function.terms() {
+        let holds = manager.satisfying(term.condition())?;
+        used_states.push(manager.difference(&holds, &covered)?);
+        covered = manager.union(&covered, &holds)?;
+    }
+    let selected = find_selected(function, &used_states, manager)?;
+    let mut possible = StateSet::full();
+    for regulation in regulations.iter().filter(|it| has_requirement(it)) {
+        let source = regulation.source();
+        let Some(max_level) = manager.max_level(source) else {
+            continue;
+        };
+        let [mut increases, mut decreases] = [StateSet::empty(), StateSet::empty()];
+        for states in &selected {
+            for level in max_level.up_from_one() {
+                let before = manager.with_level(states, source, Level::new(level.value() - 1))?;
+                let after = manager.with_level(states, source, level)?;
+                let increase = manager.difference(&after, &before)?;
+                increases = manager.union(&increases, &increase)?;
+                let decrease = manager.difference(&before, &after)?;
+                decreases = manager.union(&decreases, &decrease)?;
+            }
+        }
+        let increases = manager.for_any_state(&increases)?;
+        let decreases = manager.for_any_state(&decreases)?;
+        let has_effect = manager.union(&increases, &decreases)?;
+        let has_sign = match regulation.sign() {
+            Sign::Positive => decreases.complement(),
+            Sign::Negative => increases.complement(),
+            Sign::Dual => {
+                let is_dual = manager.intersection(&increases, &decreases)?;
+                manager.union(&is_dual, &has_effect.complement())?
+            }
+            Sign::Unrestricted => StateSet::full(),
+        };
+        let has_essentiality = match regulation.essentiality() {
+            Essentiality::Essential => has_effect,
+            Essentiality::Inessential => has_effect.complement(),
+            Essentiality::Unrestricted => StateSet::full(),
+        };
+        possible = manager.intersection(&possible, &has_sign)?;
+        possible = manager.intersection(&possible, &has_essentiality)?;
+        if possible.is_empty() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// For each level that the function selects, except for the lowest one, the states in which it
