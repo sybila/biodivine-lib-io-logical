@@ -104,11 +104,22 @@ fn invalid_content_is_rejected_and_changes_nothing() {
 }
 
 #[test]
+fn constants_of_added_rules_get_the_standard_form() {
+    let mut model = BooleannetModel::new();
+    let function = function("!(a & true) or RANDOM");
+    model.add_rule(name("a"), function, None).unwrap();
+    assert_eq!(model.to_string(), "a* = not (a and True) or Random\n");
+    assert_eq!(read(&model.to_string()), model);
+}
+
+#[test]
 fn names_are_checked() {
-    for valid in ["A", "_", "+", "-1", "Ca2+c", "IL-2", "Not", "true"] {
+    for valid in ["A", "_", "+", "-1", "Ca2+c", "IL-2", "Nota", "truE1"] {
         assert_eq!(name(valid).to_string(), valid);
     }
-    let reserved = ["and", "or", "not", "True", "False", "Random"];
+    let reserved = [
+        "and", "or", "not", "True", "False", "Random", "AND", "Not", "true",
+    ];
     let malformed = ["", "1", "9A", "A B", "A.B", "A*", "é", "A\n"];
     for invalid in reserved.into_iter().chain(malformed) {
         let error = VariableName::new(invalid).unwrap_err();

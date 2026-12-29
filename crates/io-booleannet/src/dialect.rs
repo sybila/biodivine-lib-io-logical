@@ -7,10 +7,14 @@ static DIALECT: LazyLock<Dialect> = LazyLock::new(|| {
         .with_char('+')
         .with_char('-');
     let follow = first.clone().union(CharClass::ascii_digits());
+    // The aliases with the same word accept other letter cases.
+    let or = Operator::nary("or", 1).with_alias("or");
+    let and = Operator::nary("and", 2).with_alias("and");
+    let not = Operator::prefix("not", 3).with_alias("not");
     Dialect::builder()
-        .with_operator(Operator::nary("or", 1))
-        .with_operator(Operator::nary("and", 2))
-        .with_operator(Operator::prefix("not", 3))
+        .with_operator(or.with_alias("|").with_alias("||"))
+        .with_operator(and.with_alias("&").with_alias("&&"))
+        .with_operator(not.with_alias("!").with_alias("~"))
         .with_identifier_spec(IdentifierSpec::new(first, follow))
         .with_numbers(NumberSpec::Real)
         .build()
@@ -19,10 +23,12 @@ static DIALECT: LazyLock<Dialect> = LazyLock::new(|| {
 
 /// The rules of BooleanNet expressions: `not` binds tightest, then `and`, then `or`.
 ///
-/// Use it to parse or print a single update function.
+/// Use it to parse or print a single update function. Other ways to write an operator, such as `AND`
+/// and `&`, are accepted, but the expression always contains `and`, `or` and `not`.
 ///
 /// The constants `True`, `False` and `Random` are identifiers with these names. This is not
-/// ambiguous, because a [`VariableName`] cannot be one of them. Numbers are not a part of the
+/// ambiguous, because a [`VariableName`] cannot be one of them. A [`BooleannetModel`] also accepts
+/// them in another letter case, and changes them to these names. Numbers are not a part of the
 /// format, but the dialect accepts them: see the code `number-outside-grammar` in the
 /// [documentation of this crate](crate).
 ///
@@ -37,6 +43,7 @@ static DIALECT: LazyLock<Dialect> = LazyLock::new(|| {
 /// assert!(matches!(constant, Expression::Identifier { name, .. } if name == "True"));
 /// ```
 ///
+/// [`BooleannetModel`]: crate::BooleannetModel
 /// [`VariableName`]: crate::VariableName
 pub fn dialect() -> &'static Dialect {
     &DIALECT

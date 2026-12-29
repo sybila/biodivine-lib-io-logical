@@ -64,8 +64,8 @@
 //! ```
 //!
 //! The words `and`, `or`, `not`, `True`, `False` and `Random` are reserved, so they cannot be
-//! names. The format is case-sensitive: `AND` and `true` are ordinary names. A name is as long as
-//! possible: `a-b`, `-1` and `not-a` are single names.
+//! names. Names are case-sensitive. A name is as long as possible: `a-b`, `-1` and `not-a` are single
+//! names.
 //!
 //! - The *rank* has a meaning only in some simulations. With ranked asynchronous updates, the rules
 //!   with a lower rank are applied first. With time synchronous updates, it is the time between
@@ -76,15 +76,24 @@
 //!   and the last initial value replaces the earlier ones.
 //! - In the piecewise differential (PLDE) mode of BooleanNet, a value can also be a triplet of
 //!   numbers `(concentration, decay, threshold)`. This crate does not support it, and reports it
-//!   with the code `plde-triplet`.
-//! - Outside of triplets, a number is not a part of the format, but some other tools accept `0` and
-//!   `1` as constants. A number in an update function is accepted with a warning, and written as it
-//!   was read. This crate does not check that it is `0` or `1`.
+//!   with the code `plde-triplet`. In the other modes, a triplet is true when `concentration` is
+//!   larger than `threshold / decay`.
 //!
-//! BooleanNet itself accepts a few unusual forms that this crate reports as errors: an initial
-//! value that is an expression (`A = not B`), and a chain that contains rules (`A* = B* = C`). On
-//! the other hand, it rejects a model with two names that only differ in the letter case, and this
-//! crate does not.
+//! # Differences from BooleanNet
+//!
+//! Several tools read and write variants of the format, so this crate accepts more than BooleanNet.
+//! Each of the first two cases has a warning, because BooleanNet cannot read such a file:
+//!
+//! - Operators can be written as `!` or `~`, `&` or `&&`, and `|` or `||`. The letter case of operators
+//!   and constants is not important, so `AND` and `true` are the same as `and` and `True`. The model
+//!   contains the standard form, which is also the one that is written.
+//! - A number in an update function is accepted, because some tools use `0` and `1` as constants. It is
+//!   written as it was read. This crate does not check that it is `0` or `1`.
+//! - The names of two variables can differ only in the letter case.
+//!
+//! In BooleanNet, an initial value can also be an expression (`A = not B`), and an assignment can be
+//! nested in another one (`A* = B* = C`). These forms are errors, because models do not use them in
+//! practice.
 //!
 //! A model that is written and read again is equal to the original one. Only whitespace, redundant
 //! parentheses and the leading zeros of a rank are not kept, and a comment after a statement is
@@ -103,6 +112,7 @@
 //! | `invalid-initial-value` | error | the initial value is not `True`, `False` or `Random` |
 //! | `plde-triplet` | error | a comma, which is only a part of a triplet of numbers |
 //! | `number-outside-grammar` | warning | a number in an update function |
+//! | `alternative-spelling` | warning | an operator or a constant that is not in the standard form, such as `&` or `true` |
 //!
 //! Problems in the syntax of an expression have the codes that are listed in the documentation of
 //! `biodivine-lib-io-core`.

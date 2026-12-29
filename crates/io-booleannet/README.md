@@ -26,6 +26,8 @@ assert_eq!(model.to_string(), expected);
 
 - Update rules with and without a rank, initial values (also chains such as `A = B = True`, and
   the value `Random`), and comments. All of them keep the order of the file.
+- The variants that other tools use, with a warning: `!`, `&` and `|` as operators, other letter cases
+  such as `true`, and the numbers `0` and `1`.
 - Names with `+` and `-`, such as `Ca2+c` and `IL-2`.
 - All problems of a file are reported together, each with a line and a column.
 - A model that is written and read again is equal to the original one.

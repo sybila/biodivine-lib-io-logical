@@ -49,6 +49,8 @@ fn names_are_checked() {
     check(&[
         ("True* = A", &["invalid-name 1"]),
         ("and = True", &["invalid-name 1"]),
+        ("true* = A", &["invalid-name 1"]),
+        ("A = AND = True", &["invalid-name 5"]),
         (
             "A = B C = not = True",
             &["invalid-name 5", "invalid-name 11"],
@@ -84,7 +86,6 @@ fn initial_values_are_checked() {
     check(&[
         ("A = B", &["invalid-initial-value 5"]),
         ("A = B = 1", &["invalid-initial-value 9"]),
-        ("A = true", &["invalid-initial-value 5"]),
         ("A = not True", &["invalid-initial-value 5"]),
         ("A = True)", &["invalid-initial-value 5"]),
         ("A =", &["invalid-initial-value 4"]),
@@ -102,7 +103,7 @@ fn update_functions_are_checked() {
         ("A* = B)", &["unexpected-token 7"]),
         ("A* = f(B)", &["unexpected-token 7"]),
         (
-            "A* = !B & C",
+            "A* = $B % C",
             &["unexpected-character 6", "unexpected-character 9"],
         ),
         (
@@ -111,6 +112,7 @@ fn update_functions_are_checked() {
         ),
         // The warning about the number would only distract from the error.
         ("A* = 1 2", &["unexpected-token 8"]),
+        ("A* = B & & C", &["unexpected-token 10"]),
     ]);
     let deep = format!("A* = {}B", "not ".repeat(100_000));
     let problems = problems(&deep);
