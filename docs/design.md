@@ -123,12 +123,20 @@ format crate and conversion.
   encoding grows with the cube of the level. Published models use much lower levels.
 - Its update function is missing, or it is an ordered list of `(level, condition)` terms and a default
   level. The first term that holds wins.
-- A missing update function is always an unknown function of the regulators, and an unknown constant
-  when there are none. An input is a variable whose update function is the identity. Many formats
-  have variables without a function that keep their level. A missing function could also have this
-  meaning when nothing regulates the variable, but then its meaning would change with the first
-  regulation. With one rule for all variables, an operation does not need a special case for inputs.
-  The cost is that reading such a format adds an update function that is not in the file.
+- When a variable has no update function, it has some function of its regulators, but it is not known
+  which one. This is the only meaning of a missing function. The cases that need care are:
+
+  | case | update function | regulators | the level of the variable |
+  | --- | --- | --- | --- |
+  | unknown function | missing | some | depends on the regulators in an unknown way |
+  | unknown constant | missing | none | tends to one level, but it is not known to which one |
+  | input | the identity (`x` tends to `x`) | itself, if listed | keeps its initial value |
+
+  In many file formats, a variable without a function and without regulators is an input. The model
+  does not use this rule, because a missing function would then have two meanings. For example, `x`
+  would keep its level, but after adding the regulation `a -> x`, it would have an unknown function
+  of `a`. Instead, inputs are explicit: reading such a format gives them the identity function,
+  although it is not in the file.
 - There are two kinds of expressions. A *level expression* has a level: it is a variable, a call of an
   uninterpreted function, or a condition (with the level 1 or 0). A *condition* is true or false: it
   is a comparison of a level expression with a constant, or a combination of conditions by "and",
