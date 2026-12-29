@@ -9,15 +9,16 @@
 //! the same states.
 
 use crate::{
-    ComparisonOperator, Condition, FunctionName, Level, LevelExpression, LogicalModel,
-    UpdateFunction, Variable, VariableName,
+    ComparisonOperator, Condition, FunctionName, Level, LevelExpression, LogicalModel, Variable,
+    VariableName,
 };
-use biodivine_lib_bdd::{Bdd, BddPartialValuation, BddVariable, BddVariableSet, op_function};
+use biodivine_lib_bdd::{Bdd, BddPartialValuation, BddVariable, op_function};
 use cancel_this::{Cancelled, is_cancelled};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The highest number of bits. This is the limit of the BDD library.
-const MAX_BITS: usize = 1 << 15;
+/// The highest number of bits, which is close to the limit of the BDD library. All BDDs have this
+/// number, so it is not necessary to know how many are used. The other bits have no cost.
+const MAX_BITS: u16 = 1 << 15;
 
 type Operator = fn(Option<bool>, Option<bool>) -> Option<bool>;
 
@@ -67,6 +68,7 @@ impl<'a> MaxLevels<'a> {
 }
 
 /// The bits of a variable, or of the result of an uninterpreted function.
+#[derive(Clone, Copy)]
 struct Bits {
     /// The position of the bit for the highest level. The bits for the lower levels follow.
     start: usize,
@@ -78,10 +80,25 @@ impl Bits {
         BddVariable::from_index(self.start + to_usize(self.max_level) - to_usize(level))
     }
 
+    fn all(&self) -> impl Iterator<Item = BddVariable> {
+        self.max_level.up_from_one().map(|it| self.of_level(it))
+    }
+
     /// The values of the bits when the level is the given one.
     fn values(&self, level: Level) -> Vec<(BddVariable, bool)> {
         let levels = self.max_level.up_from_one();
         levels.map(|it| (self.of_level(it), it == level)).collect()
+    }
+
+    /// The states in which the level given by the bits is at least `level`.
+    fn at_least(&self, level: Level) -> Bdd {
+        if level == Level::ZERO {
+            return Bdd::mk_true(MAX_BITS);
+        }
+        let levels = self.max_level.up_from_one().filter(|it| *it >= level);
+        let values: Vec<_> = levels.map(|it| (self.of_level(it), true)).collect();
+        let values = BddPartialValuation::from_values(&values);
+        Bdd::mk_disjunctive_clause(MAX_BITS, &values)
     }
 }
 
@@ -96,6 +113,15 @@ fn to_usize(level: Level) -> usize {
 pub(crate) struct StateSet(Bdd);
 
 impl StateSet {
+    pub(crate) fn empty() -> Self {
+        Self(Bdd::mk_false(MAX_BITS))
+    }
+
+    /// All states.
+    fn full() -> Self {
+        Self(Bdd::mk_true(MAX_BITS))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_false()
     }
@@ -107,66 +133,57 @@ impl StateSet {
 /// all operations together need more steps than the limit, the result is
 /// [`Interrupted::TooLarge`]. This does not depend on the speed of the computer.
 pub(crate) struct StateSetManager<'a> {
-    bdds: BddVariableSet,
-    variables: BTreeMap<&'a VariableName, Bits>,
+    levels: &'a MaxLevels<'a>,
+    variables: BTreeMap<VariableName, Bits>,
     /// The calls of uninterpreted functions, and also variables that are not in the model. A
     /// function has the same result for the same arguments, but nothing else is known about it.
-    unknown: HashMap<&'a LevelExpression, Bits>,
-    unknown_bits: Vec<BddVariable>,
+    unknown: HashMap<LevelExpression, Bits>,
+    used_bits: usize,
     remaining_steps: usize,
 }
 
 impl<'a> StateSetManager<'a> {
-    pub(crate) fn new(
-        levels: &MaxLevels<'_>,
-        function: &'a UpdateFunction,
-        max_steps: usize,
-    ) -> Result<Self, Interrupted> {
-        let mut variables = BTreeMap::new();
-        let mut unknown = HashMap::new();
-        let mut unknown_bits = Vec::new();
-        let mut count = 0;
-        // The bits are in the order in which the conditions use the variables. These that are close
-        // to each other are often related, which keeps the BDDs small.
-        for term in function.terms() {
-            visit_compared(term.condition(), &mut |expression| {
-                let max_level = levels.of(expression);
-                let bits = Bits {
-                    start: count,
-                    max_level: max_level.unwrap_or(Variable::HIGHEST_MAX_LEVEL),
-                };
-                let size = to_usize(bits.max_level);
-                match expression {
-                    LevelExpression::Variable(name) if max_level.is_some() => {
-                        if variables.contains_key(name) {
-                            return;
-                        }
-                        variables.insert(name, bits);
-                    }
-                    _ => {
-                        if unknown.contains_key(expression) {
-                            return;
-                        }
-                        unknown.insert(expression, bits);
-                        if count + size <= MAX_BITS {
-                            unknown_bits.extend((count..count + size).map(BddVariable::from_index));
-                        }
-                    }
-                }
-                count += size;
-            });
+    pub(crate) fn new(levels: &'a MaxLevels<'a>, max_steps: usize) -> Self {
+        Self {
+            levels,
+            variables: BTreeMap::new(),
+            unknown: HashMap::new(),
+            used_bits: 0,
+            remaining_steps: max_steps,
         }
-        if count > MAX_BITS {
+    }
+
+    /// The bits of a variable or call. They are in the order of the first use. Variables that are used
+    /// close to each other are often related, which keeps the BDDs small.
+    fn bits_of(&mut self, expression: &LevelExpression) -> Result<Bits, Interrupted> {
+        let known = match expression {
+            LevelExpression::Variable(name) => self.variables.get(name),
+            _ => None,
+        };
+        if let Some(bits) = known.or_else(|| self.unknown.get(expression)) {
+            return Ok(*bits);
+        }
+        let max_level = self.levels.of(expression);
+        let bits = Bits {
+            start: self.used_bits,
+            max_level: max_level.unwrap_or(Variable::HIGHEST_MAX_LEVEL),
+        };
+        self.used_bits += to_usize(bits.max_level);
+        if self.used_bits > usize::from(MAX_BITS) {
             return Err(Interrupted::TooLarge);
         }
-        let count = u16::try_from(count).expect("lower than the limit");
-        Ok(Self {
-            bdds: BddVariableSet::new_anonymous(count),
-            variables,
-            unknown,
-            unknown_bits,
-            remaining_steps: max_steps,
-        })
+        match expression {
+            LevelExpression::Variable(name) if max_level.is_some() => {
+                self.variables.insert(name.clone(), bits);
+            }
+            _ => _ = self.unknown.insert(expression.clone(), bits),
+        }
+        Ok(bits)
+    }
+
+    /// The highest level of a variable, or `None` when it is not in the model.
+    pub(crate) fn max_level(&self, variable: &VariableName) -> Option<Level> {
+        self.levels.of_variable(variable)
     }
 
     /// Whether the conditions use an uninterpreted function, or something that is not in the model.
@@ -174,27 +191,29 @@ impl<'a> StateSetManager<'a> {
         !self.unknown.is_empty()
     }
 
-    pub(crate) fn empty(&self) -> StateSet {
-        StateSet(self.bdds.mk_false())
-    }
-
     /// The states in which the condition holds.
     pub(crate) fn satisfying(&mut self, condition: &Condition) -> Result<StateSet, Interrupted> {
-        Ok(StateSet(match condition {
-            Condition::True => self.bdds.mk_true(),
-            Condition::False => self.bdds.mk_false(),
+        match condition {
+            Condition::True => Ok(StateSet::full()),
+            Condition::False => Ok(StateSet::empty()),
             Condition::Comparison {
                 expression,
                 operator,
                 level,
-            } => return self.compare(expression, *operator, *level),
-            Condition::And(parts) => self.combine(parts, op_function::and, self.bdds.mk_true())?,
-            Condition::Or(parts) => self.combine(parts, op_function::or, self.bdds.mk_false())?,
+            } => self.compare(expression, *operator, *level),
+            Condition::And(parts) => {
+                let combined = self.combine(parts, Self::intersection)?;
+                Ok(combined.unwrap_or_else(StateSet::full))
+            }
+            Condition::Or(parts) => {
+                let combined = self.combine(parts, Self::union)?;
+                Ok(combined.unwrap_or_else(StateSet::empty))
+            }
             Condition::Not(inner) => {
                 let inner = self.satisfying(inner)?;
-                return self.complement(&inner);
+                self.complement(&inner)
             }
-        }))
+        }
     }
 
     fn compare(
@@ -203,72 +222,55 @@ impl<'a> StateSetManager<'a> {
         operator: ComparisonOperator,
         level: Level,
     ) -> Result<StateSet, Interrupted> {
-        let bits = match expression {
-            LevelExpression::Variable(name) => self.variables.get(name),
-            LevelExpression::Call { .. } => None,
-            LevelExpression::Condition(condition) => {
-                let holds = [Level::ZERO, Level::ONE].map(|it| operator.holds(it, level));
-                return match holds {
-                    [false, false] => Ok(StateSet(self.bdds.mk_false())),
-                    [false, true] => self.satisfying(condition),
-                    [true, false] => {
-                        let set = self.satisfying(condition)?;
-                        self.complement(&set)
-                    }
-                    [true, true] => Ok(StateSet(self.bdds.mk_true())),
-                };
-            }
-        };
-        let bits = bits.or_else(|| self.unknown.get(expression));
-        let bits = bits.expect("all expressions have bits");
+        if let LevelExpression::Condition(condition) = expression {
+            let holds = [Level::ZERO, Level::ONE].map(|it| operator.holds(it, level));
+            return match holds {
+                [false, false] => Ok(StateSet::empty()),
+                [false, true] => self.satisfying(condition),
+                [true, false] => {
+                    let set = self.satisfying(condition)?;
+                    self.complement(&set)
+                }
+                [true, true] => Ok(StateSet::full()),
+            };
+        }
+        let bits = self.bits_of(expression)?;
         let next = Level::new(level.value().saturating_add(1));
         let set = match operator {
-            ComparisonOperator::GreaterOrEqual => self.at_least(bits, level),
-            ComparisonOperator::Greater => self.at_least(bits, next),
-            ComparisonOperator::Less => self.at_least(bits, level).not(),
-            ComparisonOperator::LessOrEqual => self.at_least(bits, next).not(),
-            ComparisonOperator::Equal if level > bits.max_level => self.bdds.mk_false(),
+            ComparisonOperator::GreaterOrEqual => bits.at_least(level),
+            ComparisonOperator::Greater => bits.at_least(next),
+            ComparisonOperator::Less => bits.at_least(level).not(),
+            ComparisonOperator::LessOrEqual => bits.at_least(next).not(),
+            ComparisonOperator::Equal if level > bits.max_level => Bdd::mk_false(MAX_BITS),
             ComparisonOperator::Equal => {
                 let mut values = bits.values(level);
                 // The bits for the lower levels have no effect.
                 values.retain(|(bit, _)| level == Level::ZERO || *bit <= bits.of_level(level));
                 let values = BddPartialValuation::from_values(&values);
-                self.bdds.mk_conjunctive_clause(&values)
+                Bdd::mk_conjunctive_clause(MAX_BITS, &values)
             }
         };
         self.use_steps(set.size())?;
         Ok(StateSet(set))
     }
 
-    /// The states in which the level given by the bits is at least `level`.
-    fn at_least(&self, bits: &Bits, level: Level) -> Bdd {
-        if level == Level::ZERO {
-            return self.bdds.mk_true();
-        }
-        let levels = bits.max_level.up_from_one().filter(|it| *it >= level);
-        let values: Vec<_> = levels.map(|it| (bits.of_level(it), true)).collect();
-        let values = BddPartialValuation::from_values(&values);
-        self.bdds.mk_disjunctive_clause(&values)
-    }
-
-    /// Combines neighbors until there is only one set. This is much faster than to add the parts one
-    /// after another to a set that is already large.
+    /// Combines neighbors until there is only one set, or `None` when there are no parts. This is much
+    /// faster than to add the parts one after another to a set that is already large.
     fn combine(
         &mut self,
         parts: &[Condition],
-        operator: Operator,
-        neutral: Bdd,
-    ) -> Result<Bdd, Interrupted> {
-        let sets = parts.iter().map(|it| Ok(self.satisfying(it)?.0));
-        let mut sets = sets.collect::<Result<Vec<Bdd>, Interrupted>>()?;
+        operation: fn(&mut Self, &StateSet, &StateSet) -> Result<StateSet, Interrupted>,
+    ) -> Result<Option<StateSet>, Interrupted> {
+        let sets = parts.iter().map(|it| self.satisfying(it));
+        let mut sets = sets.collect::<Result<Vec<StateSet>, _>>()?;
         while sets.len() > 1 {
             let pairs = sets.chunks(2).map(|pair| match pair {
-                [first, second] => self.apply(first, second, operator),
+                [first, second] => operation(self, first, second),
                 rest => Ok(rest[0].clone()),
             });
             sets = pairs.collect::<Result<_, _>>()?;
         }
-        Ok(sets.pop().unwrap_or(neutral))
+        Ok(sets.pop())
     }
 
     pub(crate) fn union(
@@ -353,7 +355,9 @@ impl<'a> StateSetManager<'a> {
         set: &StateSet,
     ) -> Result<Option<Vec<(VariableName, Level)>>, Interrupted> {
         let mut set = set.0.clone();
-        for bit in self.unknown_bits.clone() {
+        let unknown = self.unknown.values().flat_map(Bits::all);
+        // The order of the bits must not depend on the order of the map.
+        for bit in unknown.collect::<BTreeSet<_>>() {
             self.use_steps(set.size())?;
             let [zero, one] = [false, true].map(|value| set.restrict(&[(bit, value)]));
             set = self.apply(&zero, &one, op_function::and)?;
@@ -369,7 +373,7 @@ impl<'a> StateSetManager<'a> {
             // The bits that are not in the clause can have any value, so they are not set here.
             let is_set = |level: &Level| bits.get_value(it.of_level(*level)) == Some(true);
             let level = it.max_level.up_from_one().rev().find(is_set);
-            Some(((*name).clone(), level.unwrap_or(Level::ZERO)))
+            Some((name.clone(), level.unwrap_or(Level::ZERO)))
         });
         Ok(Some(state.collect()))
     }
@@ -399,22 +403,5 @@ impl<'a> StateSetManager<'a> {
         // Nothing else is possible when the limit is reached, even if it needs fewer steps.
         self.remaining_steps = remaining.unwrap_or(0);
         remaining.map(|_| ()).ok_or(Interrupted::TooLarge)
-    }
-}
-
-/// Calls `visit` for the variables and calls that are compared with a level. This does not include
-/// the arguments of calls.
-fn visit_compared<'a>(condition: &'a Condition, visit: &mut impl FnMut(&'a LevelExpression)) {
-    match condition {
-        Condition::Comparison {
-            expression: LevelExpression::Condition(inner),
-            ..
-        } => visit_compared(inner, visit),
-        Condition::Comparison { expression, .. } => visit(expression),
-        _ => {
-            for child in condition.children() {
-                visit_compared(child, visit);
-            }
-        }
     }
 }

@@ -1,7 +1,7 @@
 //! Finds regulations whose sign or essentiality does not agree with the update function.
 
 use super::ValidationIssue;
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSetManager};
+use crate::logical_model::state_set::{Interrupted, StateSet, StateSetManager};
 use crate::{Essentiality, Level, Regulation, Sign, UpdateFunction, VariableName};
 use std::collections::BTreeMap;
 
@@ -32,7 +32,6 @@ pub(super) fn validate_regulations(
     regulations: &[&Regulation],
     function: &UpdateFunction,
     used_states: &[StateSet],
-    max_levels: &MaxLevels<'_>,
     manager: &mut StateSetManager<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
@@ -46,7 +45,7 @@ pub(super) fn validate_regulations(
     }
     let selected = find_selected(function, used_states, manager)?;
     for regulation in regulations {
-        let Some(max_level) = max_levels.of_variable(regulation.source()) else {
+        let Some(max_level) = manager.max_level(regulation.source()) else {
             continue;
         };
         let found = find_effect(&selected, regulation.source(), max_level, manager)?.sign();
@@ -88,7 +87,7 @@ fn find_selected(
     manager: &mut StateSetManager<'_>,
 ) -> Result<Vec<StateSet>, Interrupted> {
     let mut by_level: BTreeMap<Level, StateSet> = BTreeMap::new();
-    let mut covered = manager.empty();
+    let mut covered = StateSet::empty();
     for (term, used) in function.terms().iter().zip(used_states) {
         if used.is_empty() {
             continue;

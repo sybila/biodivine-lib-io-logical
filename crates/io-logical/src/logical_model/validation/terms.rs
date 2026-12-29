@@ -17,7 +17,7 @@ pub(super) fn validate_terms(
     let mut states: Vec<StateSet> = Vec::new();
     let mut used_states = Vec::new();
     // The states in which some of the earlier terms hold, all together and for each level.
-    let mut covered = manager.empty();
+    let mut covered = StateSet::empty();
     let mut by_level: BTreeMap<Level, StateSet> = BTreeMap::new();
     for (index, term) in terms.iter().enumerate() {
         let holds = manager.satisfying(term.condition())?;

@@ -76,10 +76,10 @@ fn compare_terms(
     max_steps: usize,
     overlaps: &mut Vec<Option<Vec<usize>>>,
 ) -> Result<(), Interrupted> {
-    let mut manager = StateSetManager::new(max_levels, function, max_steps)?;
+    let mut manager = StateSetManager::new(max_levels, max_steps);
     // The positions of the terms that are used, and the states in which they hold.
     let mut states: Vec<(usize, StateSet)> = Vec::new();
-    let mut covered = manager.empty();
+    let mut covered = StateSet::empty();
     for (index, term) in function.terms().iter().enumerate() {
         let holds = manager.satisfying(term.condition())?;
         if manager.is_subset(&holds, &covered)? {

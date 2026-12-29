@@ -354,20 +354,17 @@ impl LogicalModel {
             {
                 let regulations = regulations.get(variable.name());
                 let regulations = regulations.map_or([].as_slice(), Vec::as_slice);
-                let result = StateSetManager::new(&max_levels, function, max_steps).and_then(
-                    |mut manager| {
-                        let (name, manager) = (variable.name(), &mut manager);
-                        let used = validate_terms(name, function, manager, &mut issues)?;
+                let mut manager = StateSetManager::new(&max_levels, max_steps);
+                let result = validate_terms(variable.name(), function, &mut manager, &mut issues)
+                    .and_then(|used| {
                         validate_regulations(
                             regulations,
                             function,
                             &used,
-                            &max_levels,
-                            manager,
+                            &mut manager,
                             &mut issues,
                         )
-                    },
-                );
+                    });
                 match result {
                     Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
                     Err(Interrupted::TooLarge) => {
