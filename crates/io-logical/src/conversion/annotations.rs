@@ -5,7 +5,7 @@
 //! or `function:f:`. Without this, or when there is no such object, it belongs to the model.
 
 use crate::conversion::log::Log;
-use crate::{Annotations, FunctionName, LogicalModel, Property};
+use crate::{Annotations, LogicalModel, Property};
 use biodivine_lib_io_core::Annotation;
 use std::collections::HashMap;
 
@@ -58,7 +58,7 @@ impl Objects {
 
 /// Adds the content of the annotations to the model, which must already have all of its other parts.
 pub(crate) fn read(lines: impl IntoIterator<Item = Annotation>, model: &mut LogicalModel) {
-    let objects = find_objects(model, true, &|name| Some(name.as_str().to_owned()));
+    let objects = find_objects(model, false);
     for line in lines {
         if line.path() == [NAME] && model.name().is_none() {
             model.set_name(Some(line.value().to_owned()));
@@ -93,23 +93,25 @@ pub(crate) fn read_comments<'a>(
 
 /// The same as [`write`], for formats without regulations and uninterpreted functions. The results are
 /// the texts of comments, after the `#`.
-pub(crate) fn write_comments(model: &LogicalModel, log: &mut Log) -> Vec<String> {
-    let lines = write(model, false, &|_| None, log);
+pub(crate) fn write_comments(
+    model: &LogicalModel,
+    original: &LogicalModel,
+    log: &mut Log,
+) -> Vec<String> {
+    let lines = write(model, original, true, log);
     let without_mark = |line: Annotation| line.to_string().trim_start_matches('#').to_owned();
     lines.into_iter().map(without_mark).collect()
 }
 
-fn find_objects(
-    model: &LogicalModel,
-    has_regulations: bool,
-    function_name: &dyn Fn(&FunctionName) -> Option<String>,
-) -> Objects {
+fn find_objects(model: &LogicalModel, only_variables: bool) -> Objects {
     let mut result = Objects::default();
     for (index, variable) in model.variables().iter().enumerate() {
         result.variables.insert(variable.name().to_string(), index);
     }
-    let regulations = model.regulations().iter().enumerate();
-    for (index, regulation) in regulations.filter(|_| has_regulations) {
+    if only_variables {
+        return result;
+    }
+    for (index, regulation) in model.regulations().iter().enumerate() {
         let pair = (
             regulation.source().to_string(),
             regulation.target().to_string(),
@@ -117,24 +119,25 @@ fn find_objects(
         result.regulations.insert(pair, index);
     }
     for (index, function) in model.functions().iter().enumerate() {
-        if let Some(name) = function_name(function.name()) {
-            result.functions.insert(name, index);
-        }
+        result.functions.insert(function.name().to_string(), index);
     }
     result
 }
 
 /// Creates the annotations for the content of the model that has no other place in the file, and
-/// reports the names, histories and annotations that are not included. `function_name` gives the name of
-/// an uninterpreted function in the file, if it has one.
+/// reports the names, histories and annotations that are not included.
+///
+/// `original` is the model before it was changed for the format, so the report also includes the
+/// descriptions of the parts that were replaced. The annotations of regulations and uninterpreted
+/// functions are not included with `only_variables`.
 pub(crate) fn write(
     model: &LogicalModel,
-    has_regulations: bool,
-    function_name: &dyn Fn(&FunctionName) -> Option<String>,
+    original: &LogicalModel,
+    only_variables: bool,
     log: &mut Log,
 ) -> Vec<Annotation> {
     let mut writer = Writer {
-        objects: find_objects(model, has_regulations, function_name),
+        objects: find_objects(model, only_variables),
         lines: Vec::new(),
         written: 0,
         split: 0,
@@ -157,16 +160,15 @@ pub(crate) fn write(
         writer.write_all(&prefix, variable.annotations(), Object::Variable(index));
     }
     let regulations = model.regulations().iter().enumerate();
-    for (index, regulation) in regulations.filter(|_| has_regulations) {
+    for (index, regulation) in regulations.filter(|_| !only_variables) {
         let [source, target] = [regulation.source(), regulation.target()];
         let prefix = [REGULATION, source.as_str(), target.as_str()];
         writer.write_all(&prefix, regulation.annotations(), Object::Regulation(index));
     }
-    for (index, function) in model.functions().iter().enumerate() {
-        if let Some(name) = function_name(function.name()) {
-            let prefix = [FUNCTION, name.as_str()];
-            writer.write_all(&prefix, function.annotations(), Object::Function(index));
-        }
+    let functions = model.functions().iter().enumerate();
+    for (index, function) in functions.filter(|_| !only_variables) {
+        let prefix = [FUNCTION, function.name().as_str()];
+        writer.write_all(&prefix, function.annotations(), Object::Function(index));
     }
     if writer.split > 0 {
         let message = format!(
@@ -178,7 +180,7 @@ pub(crate) fn write(
         );
         log.report("annotations-split", None, message);
     }
-    log.dropped_details(model, writer.written);
+    log.dropped_details(original, writer.written);
     writer.lines
 }
 

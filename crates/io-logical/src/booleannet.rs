@@ -74,7 +74,7 @@
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
 use crate::conversion::annotations;
-use crate::conversion::boolean::{self, Syntax, UnknownFunctions, no_span};
+use crate::conversion::boolean::{self, Syntax, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -232,11 +232,11 @@ pub fn from_logical(
 ) -> Result<Conversion<BooleannetModel>, ConversionError> {
     let mut log = Log::default();
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
-    let regulations = model.regulations();
-    let unknown = UnknownFunctions::Forbid;
-    let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
-    boolean::drop_regulations(regulations, &mut log);
-    let comments = annotations::write_comments(&model, &mut log);
+    let original = model;
+    let replace_missing = boolean::require_functions;
+    let model = boolean::prepare(original, options, is_valid, replace_missing, &mut log)?;
+    boolean::drop_regulations(original.regulations(), &mut log);
+    let comments = annotations::write_comments(&model, original, &mut log);
 
     let target = |variable: &Variable| {
         let name = format::VariableName::new(variable.name().as_str());
@@ -247,7 +247,7 @@ pub fn from_logical(
         and: "and",
         or: "or",
         constant: |value| Expression::identifier(if value { "True" } else { "False" }, no_span()),
-        function_name: &|_| None,
+        has_functions: false,
     };
     let mut result = BooleannetModel::new();
     for comment in comments {
