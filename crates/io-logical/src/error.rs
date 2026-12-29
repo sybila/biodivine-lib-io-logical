@@ -1,4 +1,4 @@
-use crate::{Level, VariableName};
+use crate::{FunctionName, Level, VariableName};
 use std::fmt::{self, Display};
 
 /// The kind of a level in [`ModelError::LevelTooHigh`].
@@ -11,8 +11,6 @@ pub enum LevelKind {
     Initial,
     /// A level that an update function selects.
     Function,
-    /// The threshold of a regulation.
-    Threshold,
 }
 
 impl LevelKind {
@@ -35,7 +33,6 @@ impl Display for LevelKind {
             LevelKind::Maximum => "maximum level",
             LevelKind::Initial => "initial level",
             LevelKind::Function => "level in the update function",
-            LevelKind::Threshold => "threshold of the regulation",
         })
     }
 }
@@ -57,7 +54,15 @@ pub enum ModelError {
     #[error("the model already has a function `{name}`")]
     DuplicateFunction {
         /// The name of the function.
-        name: String,
+        name: FunctionName,
+    },
+    /// The model already has a regulation with this source and target.
+    #[error("the model already has a regulation of `{target}` by `{source_name}`")]
+    DuplicateRegulation {
+        /// The source of the regulation.
+        source_name: VariableName,
+        /// The target of the regulation.
+        target: VariableName,
     },
     /// The model has no variable with this name.
     #[error("the model has no variable `{name}`")]

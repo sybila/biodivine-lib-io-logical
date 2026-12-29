@@ -1,5 +1,5 @@
 use super::super::random::Random;
-use super::super::{at_least, call, equal, evaluate, function, model, name, states};
+use super::super::{at_least, call, equal, evaluate, find, function, model, name, states};
 use super::{
     add_descriptions, add_regulation, assert_same_behavior, check_common_errors,
     check_missing_functions, deepest_function, permissive, reasons, report,
@@ -39,7 +39,7 @@ fn variables_without_rules_are_inputs() {
         .map(|it| it.name().as_str())
         .collect();
     assert_eq!(names, ["b", "a", "d", "c"]);
-    assert!(model.is_input(&name("d")) && !model.is_input(&name("a")));
+    assert!(find(&model, "d").is_input() && !find(&model, "a").is_input());
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn functions_that_count_are_expanded() {
 
 #[test]
 fn reports_describe_what_is_different() {
-    let file = parse("# One.\n# Two.\na, a => b\nb, maj(a)\nc, a\n");
+    let file = parse("# One.\n# Two.\n#!name:A\na, a => b\nb, maj(a)\nc, a\n");
     assert_eq!(
         report(to_logical(&file)),
         [
@@ -93,7 +93,8 @@ fn reports_describe_what_is_different() {
     add_descriptions(&mut model);
     add_regulation(&mut model, "a b", "a_b");
     let written = from_logical(&model, &permissive()).unwrap();
-    let expected = "targets, factors\na_b_2, a_b_2\na_b, !a_b_2\n_0, _0\n";
+    let expected =
+        "targets, factors\n#!name:Model\n#!key:value\na_b_2, a_b_2\na_b, !a_b_2\n_0, _0\n";
     assert_eq!(written.value().to_string(), expected);
     assert_eq!(
         report(Ok(written)),
@@ -107,7 +108,8 @@ fn reports_describe_what_is_different() {
             "1 regulation is not included [regulations-dropped]",
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
-            "4 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }
@@ -119,7 +121,7 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
     add_descriptions(&mut model);
     add_regulation(&mut model, "x", "y");
     let written = from_logical(&model, &permissive()).unwrap();
-    let expected = "targets, factors\nx_b1, x_b1\nx_b2, x_b1 & x_b2\ny, x_b1 & x_b2\n";
+    let expected = "targets, factors\n#!name:Model\n#!key:value\nx_b1, x_b1\nx_b2, x_b1 & x_b2\ny, x_b1 & x_b2\n";
     assert_eq!(written.value().to_string(), expected);
     assert_eq!(
         report(Ok(written)),
@@ -132,7 +134,8 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
             "1 annotation is not included [annotations-dropped]",
             "1 regulation is not included [regulations-dropped]",
             "2 initial levels are not included [initial-levels-dropped]",
-            "3 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "1 annotation is not included [annotations-dropped]",
         ]
     );
 }

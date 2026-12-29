@@ -42,7 +42,8 @@ impl FromStr for BnetModel { /* parses, without the warnings */ }
 ## 2. Types
 
 - Fields are private. Construction goes through `new`, or through a builder whose methods cannot
-  produce an invalid value.
+  produce an invalid value. Plain data structs without invariants (such as `Annotations`,
+  `ModelHistory` and `Person`) may expose public fields.
 - Names, levels and positions are distinct types, not bare strings and integers, wherever a
   mix-up is possible. A level is a `u32`.
 - No `bool` parameter in a public function: use an enum or an options struct, so that a call site
@@ -69,7 +70,9 @@ impl FromStr for BnetModel { /* parses, without the warnings */ }
 - `to_*` borrows, `into_*` consumes.
 - Iteration order is deterministic and documented. Public APIs return iterators or slices, not
   fresh collections where a view would do.
-- A function that may panic is not public.
+- A function that may panic is not public. For values that are written in code, a macro can move the
+  check to the compiler: `variable_name!("a")` has no error to handle, and an empty name does not
+  compile.
 - Input from a file never causes a panic, a stack overflow, or memory use out of proportion to the
   input: function tables and archive sizes have limits that options can raise. The depth of
   expressions has a fixed limit (`Expression::MAX_DEPTH`), so functions that work with expressions

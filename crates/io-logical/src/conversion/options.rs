@@ -27,12 +27,10 @@ pub enum Dynamics {
 /// model.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{ConversionOptions, LogicalModel, Renaming, Variable, VariableName};
-/// use biodivine_lib_io_logical::bnet;
+/// use biodivine_lib_io_logical::{ConversionOptions, LogicalModel, Renaming, Variable, bnet, variable_name};
 ///
 /// let mut model = LogicalModel::new();
-/// let name = VariableName::new("NF-κB").expect("not empty");
-/// model.add_variable(Variable::new(name)).expect("a new name");
+/// model.add_variable(Variable::new(variable_name!("NF-κB"))).expect("a new name");
 ///
 /// assert!(bnet::from_logical(&model, &ConversionOptions::default()).is_err());
 ///

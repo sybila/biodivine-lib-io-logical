@@ -1,4 +1,4 @@
-use crate::{Level, VariableName};
+use crate::{Annotations, VariableName};
 
 /// The effect of a regulation: how the target may change when the level of the source increases.
 ///
@@ -40,44 +40,39 @@ pub enum Essentiality {
 /// by the update functions. The [`Sign`] and the [`Essentiality`] are requirements for the update
 /// function of the target. When the function is known, it either meets them or not. When the
 /// function is missing or has uninterpreted functions, they restrict which functions are possible.
-/// This crate does not check them.
+/// [`LogicalModel::validate`](crate::LogicalModel::validate) reports the requirements that a known
+/// function does not meet, and that an unknown one cannot meet.
+///
+/// The requirements are about all levels of the source together. The levels at which the source has an
+/// effect (its *thresholds*) are only in the update function.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, VariableName};
+/// use biodivine_lib_io_logical::{Essentiality, Regulation, Sign, variable_name};
 ///
-/// let source = VariableName::new("cI").expect("not empty");
-/// let target = VariableName::new("cro").expect("not empty");
-/// let regulation = Regulation::new(source, target)
-///     .with_sign(Sign::Negative)
-///     .with_threshold(Level::new(2));
-/// assert_eq!(regulation.threshold(), Some(Level::new(2)));
+/// let regulation = Regulation::new(variable_name!("cI"), variable_name!("cro"))
+///     .with_sign(Sign::Negative);
+/// assert_eq!(regulation.sign(), Sign::Negative);
 /// assert_eq!(regulation.essentiality(), Essentiality::Unrestricted);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Regulation {
     source: VariableName,
     target: VariableName,
-    threshold: Option<Level>,
     sign: Sign,
     essentiality: Essentiality,
+    annotations: Annotations,
 }
 
 impl Regulation {
-    /// Creates a regulation without a threshold, and with an unrestricted sign and essentiality.
+    /// Creates a regulation with an unrestricted sign and essentiality.
     pub fn new(source: VariableName, target: VariableName) -> Self {
         Self {
             source,
             target,
-            threshold: None,
             sign: Sign::Unrestricted,
             essentiality: Essentiality::Unrestricted,
+            annotations: Annotations::new(),
         }
-    }
-
-    /// Sets the threshold.
-    pub fn with_threshold(mut self, threshold: Level) -> Self {
-        self.threshold = Some(threshold);
-        self
     }
 
     /// Sets the sign.
@@ -102,16 +97,6 @@ impl Regulation {
         &self.target
     }
 
-    /// The level of the source from which the regulation is active, if the model gives one.
-    pub fn threshold(&self) -> Option<Level> {
-        self.threshold
-    }
-
-    /// The threshold, unless it is zero. This is the lowest level, so it would not say anything.
-    pub(crate) fn effective_threshold(&self) -> Option<Level> {
-        self.threshold.filter(|it| *it > Level::ZERO)
-    }
-
     /// The effect of the regulation.
     pub fn sign(&self) -> Sign {
         self.sign
@@ -120,6 +105,16 @@ impl Regulation {
     /// Whether the target depends on the source.
     pub fn essentiality(&self) -> Essentiality {
         self.essentiality
+    }
+
+    /// The annotations of the regulation.
+    pub fn annotations(&self) -> &Annotations {
+        &self.annotations
+    }
+
+    /// The annotations of the regulation, for changing them.
+    pub fn annotations_mut(&mut self) -> &mut Annotations {
+        &mut self.annotations
     }
 
     pub(crate) fn rename(&mut self, rename: impl Fn(&VariableName) -> VariableName) {

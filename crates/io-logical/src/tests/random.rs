@@ -1,6 +1,6 @@
 //! Small random models for the tests that compare a model with a changed version of it.
 
-use super::{call, model};
+use super::{call, function_name, model};
 use crate::ComparisonOperator::{Equal, Greater, GreaterOrEqual, Less, LessOrEqual};
 use crate::{Condition, Level, LevelExpression, LogicalModel, UpdateFunction};
 
@@ -52,12 +52,12 @@ impl Random {
                 let mut create = || {
                     let argument = LevelExpression::from(self.condition(names, 0));
                     let second = LevelExpression::from(self.condition(names, depth - 1));
-                    LevelExpression::call("m", [argument, second])
+                    LevelExpression::call(function_name("m"), [argument, second])
                 };
                 let [inner, outer] = [create(), create()];
                 let second =
                     LevelExpression::from(!Condition::comparison(outer, Equal, Level::ONE));
-                let call = LevelExpression::call("m", [inner, second]);
+                let call = LevelExpression::call(function_name("m"), [inner, second]);
                 let operators = [Less, LessOrEqual, Equal, GreaterOrEqual, Greater];
                 let operator = operators[usize::try_from(self.below(5)).expect("small")];
                 Condition::comparison(call, operator, Level::new(self.below(4)))
@@ -66,6 +66,29 @@ impl Random {
                 let arguments = parts(self);
                 call(&format!("f{}", arguments.len()), &arguments)
             }
+        }
+    }
+
+    pub(crate) fn choose<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        let count = u32::try_from(items.len()).expect("small");
+        &items[usize::try_from(self.below(count)).expect("small")]
+    }
+
+    /// A condition on the Boolean variables `a` and `b` and the variable `x` with three levels. It can
+    /// use the Boolean functions `f1` and `f2`, which have one and two arguments.
+    pub(crate) fn partial_condition(&mut self, depth: u32) -> Condition {
+        let part = |random: &mut Self| random.partial_condition(depth - 1);
+        match if depth == 0 { 0 } else { self.below(8) } {
+            0 | 1 => match self.below(4) {
+                0 => super::at_least("a", 1),
+                1 => super::at_least("b", 1),
+                level => super::at_least("x", level - 1),
+            },
+            2 => call("f1", &[part(self)]),
+            3 => call("f2", &[part(self), part(self)]),
+            4 | 5 => Condition::and([part(self), part(self)]),
+            6 => Condition::or([part(self), part(self)]),
+            _ => !part(self),
         }
     }
 
