@@ -207,6 +207,21 @@ fn annotations_that_are_not_possible_are_reported() {
 }
 
 #[test]
+fn annotations_of_the_model_do_not_move_to_added_regulations() {
+    let mut model = model(&[
+        ("a", 1, None),
+        ("b", 1, Some(UpdateFunction::boolean(at_least("a", 1)))),
+    ]);
+    let property = Property::new(["regulation", "a", "b", "color"], "red");
+    model.annotations_mut().properties.push(property);
+    let written = from_logical(&model, &permissive()).unwrap();
+    let text = written.value().to_string();
+    assert!(text.contains("a -?? b") && !text.contains("#!"), "{text}");
+    let dropped = "1 annotation is not included [annotations-dropped]";
+    assert!(report(Ok(written)).contains(&dropped.to_owned()));
+}
+
+#[test]
 fn unknown_functions_and_regulations_of_multi_valued_models_are_written() {
     let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
     for (source, target, sign) in [
