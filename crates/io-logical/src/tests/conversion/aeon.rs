@@ -370,7 +370,7 @@ fn functions_are_declared_in_the_order_of_their_use() {
     assert_eq!(functions.collect::<Vec<_>>(), expected);
     assert_eq!(model.validate(), Ok(vec![]));
 
-    let unused = FunctionSymbol::boolean(function_name("not valid"), 3);
+    let unused = FunctionSymbol::new(function_name("not valid"), [2], 2).unwrap();
     model.add_function(unused).unwrap();
     let report = report(from_logical(&model, &ConversionOptions::default()));
     let message = "1 unused uninterpreted function is not included [functions-dropped]";
