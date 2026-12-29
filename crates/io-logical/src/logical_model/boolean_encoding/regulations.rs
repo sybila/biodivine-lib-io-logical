@@ -70,7 +70,7 @@ fn encode_pair(pair: &Pair<'_>, names: &Names<'_>, result: &mut Vec<Regulation>)
             // The new variable for the level `k` decides if the level of the source is below `k`, or
             // `k` or any higher one. So the regulations with a lower threshold have no effect.
             let is_relevant = |it: &&&Regulation| {
-                it.effective_threshold().is_none_or(|threshold| {
+                it.threshold().is_none_or(|threshold| {
                     usize::try_from(threshold.value()).is_ok_and(|it| it > source_index)
                 })
             };

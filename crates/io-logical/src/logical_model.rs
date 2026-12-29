@@ -205,8 +205,8 @@ impl LogicalModel {
 
     /// The regulation with the given source, target and threshold. There is at most one.
     ///
-    /// A regulation without a threshold is a different one than those with a threshold. Only the
-    /// threshold 0 is the same as no threshold, because every level reaches it.
+    /// Without a threshold, this only finds a regulation that has none. Use
+    /// [`LogicalModel::regulations_of`] to find all regulations of a target.
     pub fn find_regulation(
         &self,
         source: &VariableName,
@@ -223,25 +223,26 @@ impl LogicalModel {
         target: &VariableName,
         threshold: Option<Level>,
     ) -> Option<usize> {
-        let threshold = threshold.filter(|it| *it > Level::ZERO);
         self.regulations.iter().position(|it| {
-            it.source() == source && it.target() == target && it.effective_threshold() == threshold
+            it.source() == source && it.target() == target && it.threshold() == threshold
         })
     }
 
     /// Adds a regulation to the end of the list.
     ///
-    /// There can be several regulations with the same source and target, but only with different
-    /// thresholds. For example, a variable can have a positive effect from its level 1, and a negative
-    /// one from its level 2. When the effect of a single threshold is both positive and negative, use
-    /// [`Sign::Dual`](crate::Sign::Dual).
+    /// There can be several regulations with the same source and target when each has a different
+    /// threshold. For example, a variable can have a positive effect from its level 1, and a negative
+    /// one from its level 2. A regulation without a threshold is about all levels, so it must be the
+    /// only one. When an effect is both positive and negative, use [`Sign::Dual`](crate::Sign::Dual).
     ///
     /// # Errors
     ///
     /// - [`ModelError::UnknownVariable`] when the source or the target is not in the model.
     /// - [`ModelError::LevelTooHigh`] when the source does not have the level of the threshold.
-    /// - [`ModelError::DuplicateRegulation`] when [`LogicalModel::find_regulation`] already finds a
-    ///   regulation with this source, target and threshold.
+    /// - [`ModelError::ZeroThreshold`] when the threshold is 0. Every level reaches it, so it would
+    ///   not say anything.
+    /// - [`ModelError::DuplicateRegulation`] when there is a regulation with the same source and
+    ///   target, and both have the same threshold, or one of them has none.
     pub fn add_regulation(&mut self, regulation: Regulation) -> Result<(), ModelError> {
         let (source, target) = (regulation.source(), regulation.target());
         let max_level = self.check_variable(source)?.max_level();
@@ -249,12 +250,24 @@ impl LogicalModel {
         let threshold = regulation.threshold();
         if let Some(threshold) = threshold {
             LevelKind::Threshold.check(threshold, max_level)?;
+            if threshold == Level::ZERO {
+                let (source_name, target) = (source.clone(), target.clone());
+                return Err(ModelError::ZeroThreshold {
+                    source_name,
+                    target,
+                });
+            }
         }
-        if self.find_regulation(source, target, threshold).is_some() {
+        let overlaps = |it: &&Regulation| {
+            let is_same = it.threshold() == threshold;
+            let is_about_all_levels = it.threshold().is_none() || threshold.is_none();
+            it.source() == source && (is_same || is_about_all_levels)
+        };
+        if let Some(existing) = self.regulations_of(target).find(overlaps) {
             return Err(ModelError::DuplicateRegulation {
                 source_name: source.clone(),
                 target: target.clone(),
-                threshold: regulation.effective_threshold(),
+                threshold: existing.threshold(),
             });
         }
         self.regulations.push(regulation);

@@ -20,9 +20,9 @@ impl LogicalModel {
     /// thresholds of its regulations:
     ///
     /// - A regulation without a threshold says that every level can have a different effect. The
-    ///   argument is then the level of the regulator, even if other regulations have a threshold.
+    ///   argument is then the level of the regulator.
     /// - A regulation with the threshold `t` only says that there can be a difference between the
-    ///   levels below `t` and the other ones. If all regulations of a regulator have a threshold, the
+    ///   levels below `t` and the other ones. If the regulations of a regulator have thresholds, the
     ///   function must not distinguish any other levels. There is then one argument for each threshold:
     ///   the condition that the level is at least `t`.
     /// - If there is a threshold for every level above 0, the function can distinguish all levels, so
@@ -40,7 +40,6 @@ impl LogicalModel {
     /// | 2 | `f_x(a >= 2)` | 0-1, 2-3 |
     /// | 1 and 3 | `f_x(a >= 1, a >= 3)` | 0, 1-2, 3 |
     /// | 1, 2 and 3 | `f_x(a)` | 0, 1, 2, 3 |
-    /// | 2, and another regulation without a threshold | `f_x(a)` | 0, 1, 2, 3 |
     /// | 1, and an inessential regulation with 3 | `f_x(a >= 1)` | 0, 1-3 |
     ///
     /// # Example
@@ -118,7 +117,7 @@ fn create_arguments(
         if of_source.is_empty() {
             sources.push(regulation.source());
         }
-        of_source.push(regulation.effective_threshold());
+        of_source.push(regulation.threshold());
     }
     let mut arguments = Vec::new();
     for source in sources {

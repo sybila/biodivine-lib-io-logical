@@ -46,7 +46,7 @@ pub(super) fn validate_regulations(
     }
     let selected = find_selected(function, used_states, sets)?;
     for regulation in regulations {
-        let threshold = regulation.effective_threshold();
+        let threshold = regulation.threshold();
         let Some(max_level) = max_levels.of_variable(regulation.source()) else {
             continue;
         };

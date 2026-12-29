@@ -42,8 +42,6 @@ fn arguments_have_only_the_information_of_the_regulations() {
         (vec![Level::ONE; thresholds.len()], conditions.collect())
     };
     assert_eq!(arguments(3, &[None]), level(3));
-    assert_eq!(arguments(3, &[None, Some(2)]), level(3));
-    assert_eq!(arguments(3, &[Some(0)]), level(3));
     assert_eq!(arguments(3, &[Some(2)]), conditions(&[2]));
     assert_eq!(arguments(3, &[Some(3), Some(1)]), conditions(&[1, 3]));
     assert_eq!(arguments(2, &[Some(2), Some(1)]), level(2));

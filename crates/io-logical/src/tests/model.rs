@@ -198,29 +198,36 @@ fn regulations_have_different_thresholds() {
     let plain = Regulation::new(a.clone(), b.clone());
     let one = plain.clone().with_threshold(1).with_sign(Sign::Positive);
     let two = plain.clone().with_threshold(2).with_sign(Sign::Negative);
-    for regulation in [&one, &two, &plain] {
-        model.add_regulation(regulation.clone()).unwrap();
-    }
-    let all = [one.clone(), two.clone(), plain.clone()];
-    assert_eq!(model.regulations(), all);
+    model.add_regulation(one.clone()).unwrap();
+    model.add_regulation(two.clone()).unwrap();
 
-    // The sign is not important, and the threshold 0 is the same as none.
-    let again = one.clone().with_sign(Sign::Negative);
-    let error = model.add_regulation(again).unwrap_err();
+    // The sign is not important, and no threshold means all levels.
+    let mut expect_error = |regulation: Regulation, message: &str| {
+        let error = model.add_regulation(regulation).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    };
     let message = "the model already has a regulation of `b` by `a` with the threshold 1";
-    assert_eq!(error.to_string(), message);
-    let zero = plain.clone().with_threshold(0);
-    let error = model.add_regulation(zero).unwrap_err();
-    let message = "the model already has a regulation of `b` by `a` without a threshold";
-    assert_eq!(error.to_string(), message);
-    assert_eq!(model.regulations(), all);
+    expect_error(one.clone().with_sign(Sign::Negative), message);
+    expect_error(plain.clone(), message);
+    let message = "the regulation of `b` by `a` has the threshold 0, but every level reaches it";
+    expect_error(plain.clone().with_threshold(0), message);
+    assert_eq!(model.regulations(), [one.clone(), two.clone()]);
 
     let find = |threshold| model.find_regulation(&a, &b, threshold);
-    assert_eq!(find(None), Some(&plain));
-    assert_eq!(find(Some(Level::ZERO)), Some(&plain));
     assert_eq!(find(Some(Level::new(2))), Some(&two));
-    assert_eq!(find(Some(Level::new(3))), None);
-    assert_eq!(model.find_regulation(&b, &a, None), None);
+    assert_eq!(find(Some(Level::ZERO)), None);
+    assert_eq!(find(None), None);
+    assert_eq!(model.find_regulation(&b, &a, Some(Level::ONE)), None);
+
+    for threshold in [Level::ONE, Level::new(2)] {
+        model.remove_regulation(&a, &b, Some(threshold)).unwrap();
+    }
+    model.add_regulation(plain.clone()).unwrap();
+    assert_eq!(model.find_regulation(&a, &b, None), Some(&plain));
+    let error = model.add_regulation(two).unwrap_err();
+    let message = "the model already has a regulation of `b` by `a` without a threshold";
+    assert_eq!(error.to_string(), message);
+    assert_eq!(model.regulations(), [plain]);
 }
 
 #[test]

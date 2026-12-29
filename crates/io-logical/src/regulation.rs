@@ -44,8 +44,9 @@ pub enum Essentiality {
 /// meet them.
 ///
 /// With a threshold, the requirements are about the difference between the threshold and the level
-/// before it. Without a threshold, they are about all levels of the source together. A model can have
-/// several regulations with the same source and target, but each needs a different threshold.
+/// before it. Without a threshold, they are about all levels of the source together, from 1 to its
+/// maximum level. For a Boolean source, this is the same as the threshold 1. A model can have several
+/// regulations with the same source and target, but only when each has a different threshold.
 ///
 /// ```
 /// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, variable_name};
@@ -79,7 +80,7 @@ impl Regulation {
         }
     }
 
-    /// Sets the threshold.
+    /// Sets the threshold, which has to be at least 1 when the regulation is added to a model.
     pub fn with_threshold(mut self, threshold: impl Into<Level>) -> Self {
         self.threshold = Some(threshold.into());
         self
@@ -107,14 +108,10 @@ impl Regulation {
         &self.target
     }
 
-    /// The level of the source from which the regulation is active, if the model gives one.
+    /// The level of the source from which the regulation is active. Without it, the regulation is
+    /// about all levels from 1.
     pub fn threshold(&self) -> Option<Level> {
         self.threshold
-    }
-
-    /// The threshold, unless it is zero. This is the lowest level, so it would not say anything.
-    pub(crate) fn effective_threshold(&self) -> Option<Level> {
-        self.threshold.filter(|it| *it > Level::ZERO)
     }
 
     /// The effect of the regulation.

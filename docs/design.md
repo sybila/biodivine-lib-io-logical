@@ -153,18 +153,20 @@ format crate and conversion.
 - `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
   is a separate operation, because a missing function and a named one are different things in the
   files, and most conversions should report the first one as it is. The arguments of the new function
-  follow from the thresholds: when all regulations of a regulator have one, the function only knows
+  follow from the thresholds: when the regulations of a regulator have them, the function only knows
   which of the thresholds are reached, and not the exact level.
 - A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
   unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
   have the same meaning for known and unknown functions. Every sign is correct for a source without
   influence, so a regulation can be both dual and inessential.
-- There is at most one regulation with the same source, target and threshold. Regulations with
-  different thresholds describe different changes of the source, but two with the same threshold are
-  either a copy, or requirements that contradict each other. Some formats use a positive and a
-  negative regulation to describe an effect in both directions, which is a single dual regulation in
-  the model.
+- A regulation without a threshold is about all levels of its source, from 1 to the maximum. This is
+  what a missing threshold means in SBML, where the level is then only in the update function. Such
+  a regulation is the only one with its source and target. Otherwise, there can be several, but each
+  needs a different threshold: two with the same one are either a copy, or requirements that
+  contradict each other. The threshold 0 is not valid, because every level reaches it. Some formats
+  use a positive and a negative regulation to describe an effect in both directions, which is a
+  single dual regulation in the model.
 - The model can have a name. Like the display name of a variable, it is only text for the reader.
 - The model, its variables, its regulations and its function symbols have annotations. Those of
   regulations are common in SBML and GINsim files, where they describe the mechanism of an
