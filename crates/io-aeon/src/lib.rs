@@ -32,7 +32,7 @@
 //! assert_eq!(names, ["a", "b"]);
 //! let regulation = model.regulations().nth(1).expect("there are two regulations");
 //! assert_eq!(regulation.sign(), Sign::Negative);
-//! assert!(!regulation.is_observable());
+//! assert!(!regulation.is_essential());
 //!
 //! assert_eq!(model.to_string(), "a -> b\nb -|? a\n$b: a\n$a: f(b) | !b\n");
 //! ```
@@ -71,7 +71,7 @@
 //!
 //! - The *sign* of a regulation says that the source can only increase the target (`>`), can only
 //!   decrease it (`|`), or that nothing is known (`?`). A second `?` means that the regulation does
-//!   not have to be *observable*: the source may have no influence at all. There can be only one
+//!   not have to be *essential*: the source may have no influence at all. There can be only one
 //!   regulation with the same source and target.
 //! - The *variables* are the names in regulations and before the `:` of update functions. A
 //!   variable has at most one update function. Without one, its behavior is unknown.

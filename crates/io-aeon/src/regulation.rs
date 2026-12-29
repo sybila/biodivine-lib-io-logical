@@ -30,9 +30,9 @@ impl Display for Sign {
 
 /// A regulation: one variable (the source) can influence another one (the target).
 ///
-/// A regulation is *observable* (other formats say *essential*) when the source must have an
-/// influence on the target in at least one state. When it is not observable, the update function
-/// may also ignore the source.
+/// A regulation is *essential* when the source must have an influence on the target in at least one
+/// state. When it is not essential, the update function may also ignore the source. Older versions of
+/// AEON use the word *observable*.
 ///
 /// ```
 /// use biodivine_lib_io_aeon::{Regulation, Sign, VariableName};
@@ -42,7 +42,7 @@ impl Display for Sign {
 ///
 /// let regulation = Regulation::new(a.clone(), b.clone(), Sign::Positive);
 /// assert_eq!(regulation.to_string(), "a -> b");
-/// let regulation = Regulation::unobservable(a, b, Sign::Negative);
+/// let regulation = Regulation::new(a, b, Sign::Negative).with_essential(false);
 /// assert_eq!(regulation.to_string(), "a -|? b");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,26 +50,24 @@ pub struct Regulation {
     source: VariableName,
     target: VariableName,
     sign: Sign,
-    is_observable: bool,
+    is_essential: bool,
 }
 
 impl Regulation {
-    /// Creates an observable regulation.
+    /// Creates an essential regulation.
     pub fn new(source: VariableName, target: VariableName, sign: Sign) -> Self {
         Self {
             source,
             target,
             sign,
-            is_observable: true,
+            is_essential: true,
         }
     }
 
-    /// Creates a regulation that does not have to be observable.
-    pub fn unobservable(source: VariableName, target: VariableName, sign: Sign) -> Self {
-        Self {
-            is_observable: false,
-            ..Self::new(source, target, sign)
-        }
+    /// Sets whether the source must have an influence on the target.
+    pub fn with_essential(mut self, is_essential: bool) -> Self {
+        self.is_essential = is_essential;
+        self
     }
 
     /// The variable that influences the target.
@@ -88,14 +86,14 @@ impl Regulation {
     }
 
     /// Whether the source must have an influence on the target.
-    pub fn is_observable(&self) -> bool {
-        self.is_observable
+    pub fn is_essential(&self) -> bool {
+        self.is_essential
     }
 }
 
 impl Display for Regulation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mark = if self.is_observable { "" } else { "?" };
+        let mark = if self.is_essential { "" } else { "?" };
         write!(f, "{} -{}{mark} {}", self.source, self.sign, self.target)
     }
 }

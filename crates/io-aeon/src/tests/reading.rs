@@ -38,7 +38,7 @@ fn the_order_of_the_file_is_kept() {
 
 #[test]
 fn every_kind_of_regulation_is_read() {
-    for (text, sign, is_observable) in [
+    for (text, sign, is_essential) in [
         ("a -> b", Sign::Positive, true),
         ("a -| b", Sign::Negative, true),
         ("a -? b", Sign::Unknown, true),
@@ -51,7 +51,7 @@ fn every_kind_of_regulation_is_read() {
         assert_eq!(regulation.source(), &name("a"));
         assert_eq!(regulation.target(), &name("b"));
         assert_eq!(regulation.sign(), sign);
-        assert_eq!(regulation.is_observable(), is_observable);
+        assert_eq!(regulation.is_essential(), is_essential);
         assert_eq!(regulation.to_string(), text);
         // The spaces are optional.
         assert_eq!(read(&text.replace(' ', "")), model);
