@@ -10,11 +10,8 @@
 
 mod simple_functions;
 
-use self::simple_functions::SimpleFunctions;
-use crate::{
-    ComparisonOperator, Condition, FunctionName, FunctionSymbol, Level, LevelExpression,
-    LogicalModel, Variable, VariableName,
-};
+use crate::logical_model::declarations::Declarations;
+use crate::{ComparisonOperator, Condition, Level, LevelExpression, Variable, VariableName};
 use biodivine_lib_bdd::{Bdd, BddPartialValuation, BddVariable, op_function};
 use cancel_this::{Cancelled, is_cancelled};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -37,43 +34,6 @@ pub(crate) enum Interrupted {
 impl From<Cancelled> for Interrupted {
     fn from(cancelled: Cancelled) -> Self {
         Self::Cancelled(cancelled)
-    }
-}
-
-/// The highest levels of the variables of a model, and its uninterpreted functions.
-pub(crate) struct MaxLevels<'a> {
-    variables: HashMap<&'a VariableName, Level>,
-    functions: HashMap<&'a FunctionName, &'a FunctionSymbol>,
-}
-
-impl<'a> MaxLevels<'a> {
-    pub(crate) fn new(model: &'a LogicalModel) -> Self {
-        let variables = model.variables().iter();
-        let functions = model.functions().iter();
-        Self {
-            variables: variables.map(|it| (it.name(), it.max_level())).collect(),
-            functions: functions.map(|it| (it.name(), it)).collect(),
-        }
-    }
-
-    pub(crate) fn of_variable(&self, name: &VariableName) -> Option<Level> {
-        self.variables.get(name).copied()
-    }
-
-    /// The declaration of an uninterpreted function.
-    pub(crate) fn function(&self, name: &FunctionName) -> Option<&'a FunctionSymbol> {
-        self.functions.get(name).copied()
-    }
-
-    /// The highest level of a variable or call, or `None` when it is not in the model.
-    pub(crate) fn of(&self, expression: &LevelExpression) -> Option<Level> {
-        match expression {
-            LevelExpression::Variable(name) => self.of_variable(name),
-            LevelExpression::Call { function, .. } => {
-                self.function(function).map(FunctionSymbol::max_level)
-            }
-            LevelExpression::Condition(_) => Some(Level::ONE),
-        }
     }
 }
 
@@ -101,19 +61,19 @@ impl Bits {
     }
 
     /// The states in which the level given by the bits is at least `level`.
-    fn at_least(&self, level: Level) -> Bdd {
+    fn at_least(&self, level: Level) -> StateSet {
         if level == Level::ZERO {
-            return Bdd::mk_true(MAX_BITS);
+            return StateSet::full();
         }
         let levels = self.max_level.up_from_one().filter(|it| *it >= level);
         let values: Vec<_> = levels.map(|it| (self.of_level(it), true)).collect();
         let values = BddPartialValuation::from_values(&values);
-        Bdd::mk_disjunctive_clause(MAX_BITS, &values)
+        StateSet(Bdd::mk_disjunctive_clause(MAX_BITS, &values))
     }
 }
 
 fn to_usize(level: Level) -> usize {
-    usize::try_from(level.value()).expect("levels are small")
+    usize::try_from(level.value()).expect("a level has at most 32 bits")
 }
 
 /// A set of states, given by the levels of variables and the results of uninterpreted functions.
@@ -152,35 +112,27 @@ pub(crate) struct UnknownResults(BTreeSet<BddVariable>);
 /// result. When all operations together need more steps than the limit, the result is
 /// [`Interrupted::TooLarge`]. This does not depend on the speed of the computer.
 pub(crate) struct StateSetManager<'a> {
-    levels: &'a MaxLevels<'a>,
+    declarations: &'a Declarations<'a>,
     variables: BTreeMap<VariableName, Bits>,
     /// The calls of uninterpreted functions, and also variables that are not in the model. A
     /// function has the same result for the same arguments, but nothing else is known about it.
     unknown: HashMap<LevelExpression, Bits>,
-    /// Set when the uninterpreted functions are replaced by simple ones.
-    simple_functions: Option<SimpleFunctions>,
+    /// The calls that are not unknown, because their function was replaced. Each has the sets in which
+    /// its result is at least `1, 2, ...`.
+    replaced: HashMap<LevelExpression, Vec<StateSet>>,
     used_bits: usize,
     remaining_steps: usize,
 }
 
 impl<'a> StateSetManager<'a> {
-    pub(crate) fn new(levels: &'a MaxLevels<'a>, max_steps: usize) -> Self {
+    pub(crate) fn new(declarations: &'a Declarations<'a>, max_steps: usize) -> Self {
         Self {
-            levels,
+            declarations,
             variables: BTreeMap::new(),
             unknown: HashMap::new(),
-            simple_functions: None,
+            replaced: HashMap::new(),
             used_bits: 0,
             remaining_steps: max_steps,
-        }
-    }
-
-    /// Creates a manager that replaces all uninterpreted functions by simple ones. Each set then
-    /// describes pairs of a state and a choice of these functions. All functions must be declared.
-    pub(crate) fn with_simple_functions(levels: &'a MaxLevels<'a>, max_steps: usize) -> Self {
-        Self {
-            simple_functions: Some(SimpleFunctions::default()),
-            ..Self::new(levels, max_steps)
         }
     }
 
@@ -199,7 +151,7 @@ impl<'a> StateSetManager<'a> {
         if let Some(bits) = known.or_else(|| self.unknown.get(expression)) {
             return Ok(*bits);
         }
-        let max_level = self.levels.of(expression);
+        let max_level = self.declarations.highest_level(expression);
         let bits = self.new_bits(max_level.unwrap_or(Variable::HIGHEST_MAX_LEVEL))?;
         match expression {
             LevelExpression::Variable(name) if max_level.is_some() => {
@@ -221,7 +173,7 @@ impl<'a> StateSetManager<'a> {
 
     /// The highest level of a variable, or `None` when it is not in the model.
     pub(crate) fn max_level(&self, variable: &VariableName) -> Option<Level> {
-        self.levels.of_variable(variable)
+        self.declarations.level_of_variable(variable)
     }
 
     /// Whether the conditions use an uninterpreted function, or something that is not in the model.
@@ -272,32 +224,36 @@ impl<'a> StateSetManager<'a> {
                 [true, true] => Ok(StateSet::full()),
             };
         }
-        if let LevelExpression::Call {
-            function,
-            arguments,
-        } = expression
-            && self.simple_functions.is_some()
-        {
-            return self.compare_simple(function, arguments, operator, level);
-        }
-        let bits = self.bits_of(expression)?;
-        let next = Level::new(level.value().saturating_add(1));
-        let set = match operator {
-            ComparisonOperator::GreaterOrEqual => bits.at_least(level),
-            ComparisonOperator::Greater => bits.at_least(next),
-            ComparisonOperator::Less => bits.at_least(level).not(),
-            ComparisonOperator::LessOrEqual => bits.at_least(next).not(),
-            ComparisonOperator::Equal if level > bits.max_level => Bdd::mk_false(MAX_BITS),
-            ComparisonOperator::Equal => {
-                let mut values = bits.values(level);
-                // The bits for the lower levels have no effect.
-                values.retain(|(bit, _)| level == Level::ZERO || *bit <= bits.of_level(level));
-                let values = BddPartialValuation::from_values(&values);
-                Bdd::mk_conjunctive_clause(MAX_BITS, &values)
+        let (lowest, above) = operator.range(level);
+        let at_least = self.at_least(expression, lowest)?;
+        match above {
+            None => Ok(at_least),
+            Some(above) if lowest == Level::ZERO => {
+                Ok(self.at_least(expression, above)?.complement())
             }
-        };
-        self.use_steps(set.size())?;
-        Ok(StateSet(set))
+            Some(above) => {
+                let above = self.at_least(expression, above)?;
+                self.difference(&at_least, &above)
+            }
+        }
+    }
+
+    /// The states in which the value of a variable or call is at least `level`.
+    fn at_least(
+        &mut self,
+        expression: &LevelExpression,
+        level: Level,
+    ) -> Result<StateSet, Interrupted> {
+        if level == Level::ZERO {
+            return Ok(StateSet::full());
+        }
+        if let Some(results) = self.replaced.get(expression) {
+            let result = results.get(to_usize(level) - 1);
+            return Ok(result.cloned().unwrap_or_else(StateSet::empty));
+        }
+        let set = self.bits_of(expression)?.at_least(level);
+        self.use_steps(set.0.size())?;
+        Ok(set)
     }
 
     /// Combines neighbors until there is only one set, or `None` when there are no sets. This is much

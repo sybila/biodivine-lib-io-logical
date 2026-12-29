@@ -1,3 +1,4 @@
+use crate::logical_model::declarations::Declarations;
 use crate::logical_model::unique_names::UniqueNames;
 use crate::{
     Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
@@ -46,8 +47,7 @@ impl LogicalModel {
             let of_target = regulations.entry(regulation.target()).or_default();
             of_target.push(regulation);
         }
-        let levels = self.variables.iter().map(|it| (it.name(), it.max_level()));
-        let max_levels: HashMap<&VariableName, Level> = levels.collect();
+        let declarations = Declarations::new(self);
         let variables = self.variables.iter().map(|it| it.name().as_str());
         let functions = self.functions.iter().map(|it| it.name().as_str());
         let mut names = UniqueNames::new(variables.chain(functions));
@@ -59,7 +59,7 @@ impl LogicalModel {
             }
             let regulations = regulations.get(variable.name());
             let regulations = regulations.map_or(&[][..], Vec::as_slice);
-            let arguments = create_arguments(regulations, &max_levels);
+            let arguments = create_arguments(regulations, &declarations);
             let (arguments, levels): (Vec<_>, Vec<_>) = arguments.into_iter().unzip();
             let name = names.create(&format!("f_{}", variable.name()));
             let name = FunctionName::new(name).expect("the name is not empty");
@@ -82,14 +82,15 @@ impl LogicalModel {
 /// levels.
 fn create_arguments(
     regulations: &[&Regulation],
-    max_levels: &HashMap<&VariableName, Level>,
+    declarations: &Declarations<'_>,
 ) -> Vec<(LevelExpression, Level)> {
     let is_inessential = |it: &&&Regulation| it.essentiality() == Essentiality::Inessential;
     let relevant = regulations.iter().filter(|it| !is_inessential(it));
     let create = |regulation: &&Regulation| {
         let source = regulation.source();
         // The source can be missing when the model is not valid.
-        let max_level = max_levels.get(source).copied().unwrap_or(Level::ONE);
+        let max_level = declarations.level_of_variable(source);
+        let max_level = max_level.unwrap_or(Level::ONE);
         (source.clone().into(), max_level)
     };
     relevant.map(create).collect()

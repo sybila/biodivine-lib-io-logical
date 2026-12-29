@@ -1,4 +1,5 @@
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSetManager};
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::state_set::{Interrupted, StateSet, StateSetManager};
 use crate::{Condition, LogicalModel, Term, UpdateFunction};
 use cancel_this::Cancellable;
 
@@ -33,9 +34,9 @@ impl LogicalModel {
     /// The result is an error only when a trigger of the [`cancel_this`] crate stops the analysis. The
     /// model is not changed in this case.
     pub fn make_terms_disjoint_with_limit(&mut self, max_steps: usize) -> Cancellable<()> {
-        let max_levels = MaxLevels::new(self);
+        let declarations = Declarations::new(self);
         let make_disjoint = |function: &UpdateFunction| {
-            let overlaps = find_overlaps(function, &max_levels, max_steps)?;
+            let overlaps = find_overlaps(function, &declarations, max_steps)?;
             Ok(add_negations(function, &overlaps))
         };
         let functions = self.variables.iter().map(|it| it.update_function());
@@ -55,11 +56,11 @@ impl LogicalModel {
 /// used. When the analysis is too large, these are all earlier terms.
 fn find_overlaps(
     function: &UpdateFunction,
-    max_levels: &MaxLevels<'_>,
+    declarations: &Declarations<'_>,
     max_steps: usize,
 ) -> Cancellable<Vec<Option<Vec<usize>>>> {
     let mut overlaps = Vec::new();
-    match compare_terms(function, max_levels, max_steps, &mut overlaps) {
+    match compare_terms(function, declarations, max_steps, &mut overlaps) {
         Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
         Err(Interrupted::TooLarge) => {
             let remaining = overlaps.len()..function.terms().len();
@@ -72,11 +73,11 @@ fn find_overlaps(
 
 fn compare_terms(
     function: &UpdateFunction,
-    max_levels: &MaxLevels<'_>,
+    declarations: &Declarations<'_>,
     max_steps: usize,
     overlaps: &mut Vec<Option<Vec<usize>>>,
 ) -> Result<(), Interrupted> {
-    let mut manager = StateSetManager::new(max_levels, max_steps);
+    let mut manager = StateSetManager::new(declarations, max_steps);
     // The positions of the terms that are used, and the states in which they hold.
     let mut states: Vec<(usize, StateSet)> = Vec::new();
     let mut covered = StateSet::empty();

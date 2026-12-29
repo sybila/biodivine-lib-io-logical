@@ -1,4 +1,5 @@
 mod boolean_encoding;
+mod declarations;
 mod disjoint_terms;
 mod state_set;
 mod unique_names;

@@ -4,6 +4,7 @@ use super::ValidationIssue;
 use crate::logical_model::state_set::{Interrupted, StateSet, StateSetManager};
 use crate::{Essentiality, Level, Regulation, Sign, UpdateFunction, VariableName};
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 /// How the selected level changes when the level of a regulator increases by one, in some states.
 #[derive(Default, Clone, Copy)]
@@ -110,12 +111,13 @@ pub(super) fn validate_regulations(
 /// Whether some simple functions in place of the uninterpreted ones meet the requirements of all
 /// regulations of one target. If not, it is still possible that other functions do.
 ///
-/// The manager must use simple functions.
+/// The manager must be new.
 pub(super) fn can_be_met(
     regulations: &[&Regulation],
     function: &UpdateFunction,
     manager: &mut StateSetManager<'_>,
 ) -> Result<bool, Interrupted> {
+    manager.use_simple_functions(function)?;
     let mut used_states = Vec::new();
     let mut covered = StateSet::empty();
     for term in function.terms() {
@@ -131,16 +133,19 @@ pub(super) fn can_be_met(
             continue;
         };
         let [mut increases, mut decreases] = [StateSet::empty(), StateSet::empty()];
-        for states in &selected {
-            for level in max_level.up_from_one() {
-                let before = manager.with_level(states, source, Level::new(level.value() - 1))?;
-                let after = manager.with_level(states, source, level)?;
-                let increase = manager.difference(&after, &before)?;
+        for_each_increase(
+            &selected,
+            source,
+            max_level,
+            manager,
+            |manager, before, after| {
+                let increase = manager.difference(after, before)?;
                 increases = manager.union(&increases, &increase)?;
-                let decrease = manager.difference(&before, &after)?;
+                let decrease = manager.difference(before, after)?;
                 decreases = manager.union(&decreases, &decrease)?;
-            }
-        }
+                Ok(ControlFlow::Continue(()))
+            },
+        )?;
         let increases = manager.for_any_state(&increases)?;
         let decreases = manager.for_any_state(&decreases)?;
         let has_effect = manager.union(&increases, &decreases)?;
@@ -205,6 +210,31 @@ fn find_selected(
     Ok(result)
 }
 
+/// Compares the function before and after the level of `source` increases by one, for all of its
+/// levels up to `max_level`. `compare` gets the states in which one of the levels is selected.
+fn for_each_increase<'a>(
+    selected: &[StateSet],
+    source: &VariableName,
+    max_level: Level,
+    manager: &mut StateSetManager<'a>,
+    mut compare: impl FnMut(
+        &mut StateSetManager<'a>,
+        &StateSet,
+        &StateSet,
+    ) -> Result<ControlFlow<()>, Interrupted>,
+) -> Result<(), Interrupted> {
+    for states in selected {
+        for level in max_level.up_from_one() {
+            let before = manager.with_level(states, source, Level::new(level.value() - 1))?;
+            let after = manager.with_level(states, source, level)?;
+            if compare(manager, &before, &after)?.is_break() {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The effect of increasing the level of `source` by one. `max_level` is its maximum level.
 fn find_effects(
     selected: &[StateSet],
@@ -217,14 +247,16 @@ fn find_effects(
     let [changing, fixed] = manager.split_unknown(source);
     let mut possible = Effect::default();
     let [mut increases, mut decreases] = [StateSet::empty(), StateSet::empty()];
-    for states in selected {
-        for level in max_level.up_from_one() {
-            let before = manager.with_level(states, source, Level::new(level.value() - 1))?;
-            let after = manager.with_level(states, source, level)?;
-            let always_before = manager.for_all(&before, &changing)?;
-            let always_after = manager.for_all(&after, &changing)?;
-            let ever_before = manager.for_any(&before, &changing)?;
-            let ever_after = manager.for_any(&after, &changing)?;
+    for_each_increase(
+        selected,
+        source,
+        max_level,
+        manager,
+        |manager, before, after| {
+            let always_before = manager.for_all(before, &changing)?;
+            let always_after = manager.for_all(after, &changing)?;
+            let ever_before = manager.for_any(before, &changing)?;
+            let ever_after = manager.for_any(after, &changing)?;
             possible.increases |= !manager.is_subset(&ever_after, &always_before)?;
             possible.decreases |= !manager.is_subset(&ever_before, &always_after)?;
             if !is_known {
@@ -233,10 +265,12 @@ fn find_effects(
                 let decrease = manager.difference(&always_before, &ever_after)?;
                 decreases = manager.union(&decreases, &decrease)?;
             } else if possible.increases && possible.decreases {
-                break;
+                // Nothing else can be found.
+                return Ok(ControlFlow::Break(()));
             }
-        }
-    }
+            Ok(ControlFlow::Continue(()))
+        },
+    )?;
     if is_known {
         return Ok(Effects {
             certain: possible,

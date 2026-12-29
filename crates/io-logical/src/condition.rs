@@ -36,6 +36,19 @@ impl ComparisonOperator {
             ComparisonOperator::Greater => left > right,
         }
     }
+
+    /// The levels for which the comparison with `level` holds: the ones that are at least the first
+    /// result, but not at least the second one.
+    pub(crate) fn range(self, level: Level) -> (Level, Option<Level>) {
+        let next = Level::new(level.value().saturating_add(1));
+        match self {
+            ComparisonOperator::Less => (Level::ZERO, Some(level)),
+            ComparisonOperator::LessOrEqual => (Level::ZERO, Some(next)),
+            ComparisonOperator::Equal => (level, Some(next)),
+            ComparisonOperator::GreaterOrEqual => (level, None),
+            ComparisonOperator::Greater => (next, None),
+        }
+    }
 }
 
 impl Display for ComparisonOperator {

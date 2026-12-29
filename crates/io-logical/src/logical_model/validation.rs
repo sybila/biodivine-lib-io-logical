@@ -3,7 +3,8 @@ mod terms;
 
 use self::regulations::{can_be_met, validate_regulations};
 use self::terms::validate_terms;
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSetManager};
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::state_set::{Interrupted, StateSetManager};
 use crate::{
     Essentiality, FunctionName, Level, LevelExpression, LogicalModel, Regulation, Sign,
     UpdateFunction, Variable, VariableName,
@@ -336,7 +337,7 @@ impl LogicalModel {
     ///
     /// The result is an error only when a trigger of the [`cancel_this`] crate stops the check.
     pub fn validate_with_limit(&self, max_steps: usize) -> Cancellable<Vec<ValidationIssue>> {
-        let max_levels = MaxLevels::new(self);
+        let declarations = Declarations::new(self);
         let mut regulations: HashMap<&VariableName, Vec<&Regulation>> = HashMap::new();
         for regulation in self.regulations().iter().filter(|it| has_requirement(it)) {
             let same_target = regulations.entry(regulation.target()).or_default();
@@ -352,7 +353,7 @@ impl LogicalModel {
             let mut unknown = Vec::new();
             visit_expressions(variable, &mut |expression| {
                 if let LevelExpression::Variable(name) = expression
-                    && max_levels.of_variable(name).is_none()
+                    && declarations.level_of_variable(name).is_none()
                 {
                     unknown.push(name);
                 }
@@ -366,7 +367,7 @@ impl LogicalModel {
                 }
             }));
             let count = issues.len();
-            validate_calls(variable, &max_levels, &mut issues);
+            validate_calls(variable, &declarations, &mut issues);
             let calls_are_valid = issues.len() == count;
             // When a variable is unknown, the result of the analysis would only be confusing.
             if reported.is_empty()
@@ -379,8 +380,8 @@ impl LogicalModel {
                     function,
                     regulations,
                     calls_are_valid,
-                    StateSetManager::new(&max_levels, max_steps),
-                    &max_levels,
+                    StateSetManager::new(&declarations, max_steps),
+                    &declarations,
                     &mut issues,
                 );
                 match result {
@@ -394,7 +395,7 @@ impl LogicalModel {
             }
         }
         for regulation in self.regulations() {
-            let is_unknown = |name| max_levels.of_variable(name).is_none();
+            let is_unknown = |name| declarations.level_of_variable(name).is_none();
             if is_unknown(regulation.source()) || is_unknown(regulation.target()) {
                 issues.push(ValidationIssue::UnknownVariableInRegulation {
                     source_name: regulation.source().clone(),
@@ -414,7 +415,7 @@ fn validate_function(
     regulations: &[&Regulation],
     calls_are_valid: bool,
     mut manager: StateSetManager<'_>,
-    max_levels: &MaxLevels<'_>,
+    declarations: &Declarations<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
     let used_states = validate_terms(variable, function, &mut manager, issues)?;
@@ -428,7 +429,7 @@ fn validate_function(
     }
     // No problem was found, but some are difficult to find when a function is not known.
     let steps = manager.remaining_steps();
-    let mut manager = StateSetManager::with_simple_functions(max_levels, steps);
+    let mut manager = StateSetManager::new(declarations, steps);
     match can_be_met(regulations, function, &mut manager) {
         Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled.into()),
         Ok(true) => {}
@@ -459,7 +460,7 @@ fn visit_expressions<'a>(variable: &'a Variable, visit: &mut dyn FnMut(&'a Level
 /// reported once for each variable.
 fn validate_calls(
     variable: &Variable,
-    max_levels: &MaxLevels<'_>,
+    declarations: &Declarations<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) {
     let mut reported = HashSet::new();
@@ -477,7 +478,7 @@ fn validate_calls(
             return;
         };
         let (variable, function) = (variable.name().clone(), function.clone());
-        let Some(symbol) = max_levels.function(&function) else {
+        let Some(symbol) = declarations.function(&function) else {
             report(ValidationIssue::UnknownFunction { variable, function });
             return;
         };
@@ -492,7 +493,7 @@ fn validate_calls(
         }
         let maximums = symbol.argument_levels().iter();
         for (argument, (expression, maximum)) in arguments.iter().zip(maximums).enumerate() {
-            if let Some(found) = max_levels.of(expression)
+            if let Some(found) = declarations.highest_level(expression)
                 && found > *maximum
             {
                 report(ValidationIssue::ArgumentLevelTooHigh {
