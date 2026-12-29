@@ -254,6 +254,29 @@ fn variables_are_renamed_everywhere() {
 }
 
 #[test]
+fn functions_are_renamed_everywhere() {
+    let create = |f: &str, g: &str| {
+        // The variable `f` is not a function.
+        let function = UpdateFunction::boolean(!call(f, &[call(g, &[]), at_least("f", 1)]));
+        model(&[("f", 1, Some(function))])
+    };
+    let names = |pairs: &[(&str, &str)]| -> BTreeMap<_, _> {
+        let pairs = pairs.iter();
+        let pairs = pairs.map(|(old, new)| (function_name(old), function_name(new)));
+        pairs.collect()
+    };
+    let mut model = create("f", "g");
+    let error = model.rename_functions(&names(&[("f", "g")])).unwrap_err();
+    let name = function_name("g");
+    assert_eq!(error, ModelError::DuplicateFunction { name });
+    assert_eq!(model, create("f", "g"));
+    model
+        .rename_functions(&names(&[("f", "g"), ("g", "f")]))
+        .unwrap();
+    assert_eq!(model, create("g", "f"));
+}
+
+#[test]
 fn functions_are_declared_once() {
     let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
     let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
