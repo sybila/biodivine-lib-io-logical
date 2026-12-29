@@ -189,14 +189,10 @@ fn uninterpreted_functions_are_not_guessed() {
 /// A model with a function that depends on all combinations of the given number of variables.
 fn parity(count: usize) -> LogicalModel {
     let names: Vec<String> = (0..count).map(|index| format!("x{index}")).collect();
-    let xor = |a: Condition, b: Condition| {
-        let first = Condition::and([a.clone(), !b.clone()]);
-        Condition::or([first, Condition::and([!a, b])])
-    };
     let odd = names
         .iter()
         .map(|name| at_least(name, 1))
-        .reduce(xor)
+        .reduce(Condition::xor)
         .unwrap();
     let mut variables: Vec<_> = names.iter().map(|name| (name.as_str(), 1, None)).collect();
     let even = !odd.clone();

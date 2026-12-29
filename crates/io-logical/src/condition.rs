@@ -54,8 +54,12 @@ impl Display for ComparisonOperator {
 ///
 /// The macro [`condition!`](crate::condition!) creates short conditions. In other code, conditions
 /// are created with [`Condition::comparison`], [`Condition::and`], [`Condition::or`] and the
-/// operator `!`. These keep the condition simple: nested "and" and "or"
-/// are merged, constants are evaluated, and a double negation is removed.
+/// operator `!`. These keep the condition simple: nested "and" and "or" are merged, constants are
+/// evaluated, and a double negation is removed.
+///
+/// There are no variants for other operators, so code that reads a condition only has to handle a
+/// few cases. [`Condition::implies`], [`Condition::iff`] and [`Condition::xor`] create them from
+/// "and", "or" and "not".
 ///
 /// All methods of this type are recursive, so code that nests conditions in a loop must take care
 /// of the depth. Conditions that are created from files are never too deep, because the parsers
@@ -188,6 +192,52 @@ impl Condition {
             1 => parts.remove(0),
             _ => Condition::Or(parts),
         }
+    }
+
+    /// True when `conclusion` is true, or `premise` is false. The result is `!premise | conclusion`.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let implication = Condition::implies(condition!("a"), condition!("b"));
+    /// assert_eq!(implication, condition!(!"a" | "b"));
+    /// ```
+    pub fn implies(premise: Condition, conclusion: Condition) -> Self {
+        Self::or([!premise, conclusion])
+    }
+
+    /// True when both conditions are true, or both are false ("if and only if"). The result is
+    /// `(first & second) | (!first & !second)`.
+    ///
+    /// The result has two copies of both conditions, so its size doubles with each level when these
+    /// operations are nested. Avoid it for long chains.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let equivalence = Condition::iff(condition!("a"), condition!("b"));
+    /// assert_eq!(equivalence, condition!(("a" & "b") | (!"a" & !"b")));
+    /// ```
+    pub fn iff(first: Condition, second: Condition) -> Self {
+        let both = Self::and([first.clone(), second.clone()]);
+        Self::or([both, Self::and([!first, !second])])
+    }
+
+    /// True when exactly one of the conditions is true ("exclusive or"). The result is
+    /// `(first & !second) | (!first & second)`.
+    ///
+    /// The result has two copies of both conditions, so its size doubles with each level when these
+    /// operations are nested. Avoid it for long chains.
+    ///
+    /// ```
+    /// use biodivine_lib_io_logical::{Condition, condition};
+    ///
+    /// let exclusive = Condition::xor(condition!("a"), condition!("b"));
+    /// assert_eq!(exclusive, condition!(("a" & !"b") | (!"a" & "b")));
+    /// ```
+    pub fn xor(first: Condition, second: Condition) -> Self {
+        let only_first = Self::and([first.clone(), !second.clone()]);
+        Self::or([only_first, Self::and([!first, second])])
     }
 
     /// The conditions that this one directly consists of: the parts of "and", "or" and "not". A
