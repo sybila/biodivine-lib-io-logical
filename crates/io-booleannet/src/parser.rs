@@ -1,7 +1,11 @@
 use crate::dialect::dialect;
-use crate::model::{BooleannetModel, Element, InitialValue, Rule, VariableName};
+use crate::model::{
+    BooleannetModel, Element, InitialValue, Rule, VariableName, find_constant,
+    standardize_constants,
+};
 use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Severity, Span, TextInput, parse_expression_at,
+    Diagnostic, Expression, ParseError, Parsed, Severity, Span, TextInput, TokenKind,
+    parse_expression_at, tokenize,
 };
 
 /// Parses a BooleanNet file. See [`BooleannetModel::parse`].
@@ -127,8 +131,10 @@ impl<'a> Parser<'a> {
         }
         match parse_expression_at(dialect(), self.input, span) {
             Ok(function) => {
-                self.warn_about_numbers(function.value());
-                Some(function.into_value())
+                self.warn_about_variants(span);
+                let mut function = function.into_value();
+                standardize_constants(&mut function);
+                Some(function)
             }
             Err(error) => {
                 self.diagnostics.extend_from_slice(error.diagnostics());
@@ -137,16 +143,45 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn warn_about_numbers(&mut self, function: &Expression) {
-        if let Expression::Literal { text, span } = function {
-            let message = format!(
-                "the number `{text}` is not a part of the grammar, but it is accepted; the \
-                 constants are `True` and `False`"
-            );
-            self.report("number-outside-grammar", Severity::Warning, *span, message);
+    /// Reports the parts of a valid function that BooleanNet itself does not accept.
+    fn warn_about_variants(&mut self, function: Span) {
+        let text = self.text(function);
+        let tokens = tokenize(dialect(), text).expect("the function is valid");
+        for token in tokens {
+            let text = token.text(text).expect("the token is a part of the text");
+            let start = function.start() + token.span().start();
+            let span = Span::new(start, start + text.len());
+            match token.kind() {
+                TokenKind::Number => {
+                    let message = format!(
+                        "the number `{text}` is not a part of the grammar, but it is accepted; the \
+                         constants are `True` and `False`"
+                    );
+                    self.report("number-outside-grammar", Severity::Warning, span, message);
+                }
+                TokenKind::Operator => {
+                    let is_binary = dialect().infix_operator(text);
+                    let operator = is_binary.or_else(|| dialect().prefix_operator(text));
+                    let operator = operator.expect("the token is an operator");
+                    self.warn_about_spelling(span, operator.symbol());
+                }
+                TokenKind::Identifier => {
+                    if let Some(constant) = find_constant(text) {
+                        self.warn_about_spelling(span, constant);
+                    }
+                }
+                _ => {}
+            }
         }
-        for child in function.children() {
-            self.warn_about_numbers(child);
+    }
+
+    /// Reports an operator or a constant that is not in the `standard` form.
+    fn warn_about_spelling(&mut self, span: Span, standard: &str) {
+        let text = self.text(span);
+        if text != standard {
+            let message =
+                format!("`{text}` is not a part of the grammar; it is read as `{standard}`");
+            self.report("alternative-spelling", Severity::Warning, span, message);
         }
     }
 
@@ -168,6 +203,8 @@ impl<'a> Parser<'a> {
                  an update rule is written with `*=`"
             );
             self.error("invalid-initial-value", rest, message);
+        } else if let Some(constant) = find_constant(text) {
+            self.warn_about_spelling(rest, constant);
         }
         Some(Element::Initial {
             targets: names.into_iter().collect::<Option<_>>()?,

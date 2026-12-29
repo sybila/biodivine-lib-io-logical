@@ -6,12 +6,37 @@ use std::slice;
 use std::str::FromStr;
 
 /// The words that cannot be names.
+/// The words that cannot be names, in any letter case.
 const RESERVED: [&str; 6] = ["and", "or", "not", "True", "False", "Random"];
+
+/// The constants, as they are written in a file.
+const CONSTANTS: [&str; 3] = ["True", "False", "Random"];
+
+/// The standard form of a constant that can have another letter case.
+pub(crate) fn find_constant(text: &str) -> Option<&'static str> {
+    let mut constants = CONSTANTS.into_iter();
+    constants.find(|constant| constant.eq_ignore_ascii_case(text))
+}
+
+/// Replaces the constants of an update function by their standard form.
+pub(crate) fn standardize_constants(function: &mut Expression) {
+    match function {
+        Expression::Identifier { name, .. } => {
+            if let Some(constant) = find_constant(name) {
+                *name = constant.to_owned();
+            }
+        }
+        Expression::Prefix { operand, .. } => standardize_constants(operand),
+        Expression::Nary { operands, .. } => operands.iter_mut().for_each(standardize_constants),
+        // The format has no other expressions with parts.
+        _ => {}
+    }
+}
 
 /// The name of a variable (a *node* in the words of BooleanNet).
 ///
 /// A name is a letter, `_`, `+` or `-`, followed by letters, digits and the same symbols (ASCII
-/// only). The words `and`, `or`, `not`, `True`, `False` and `Random` are not names.
+/// only). The words `and`, `or`, `not`, `True`, `False` and `Random` are not names, in any letter case.
 ///
 /// ```
 /// use biodivine_lib_io_booleannet::VariableName;
@@ -31,7 +56,8 @@ impl VariableName {
     /// Returns [`ModelError::InvalidName`] when the text is not a valid name.
     pub fn new(name: impl Into<String>) -> Result<Self, ModelError> {
         let name = name.into();
-        if dialect().identifier().matches(&name) && !RESERVED.contains(&name.as_str()) {
+        let is_reserved = RESERVED.iter().any(|word| word.eq_ignore_ascii_case(&name));
+        if dialect().identifier().matches(&name) && !is_reserved {
             Ok(Self(name))
         } else {
             Err(ModelError::InvalidName { name })
@@ -76,13 +102,12 @@ pub enum InitialValue {
 }
 
 impl InitialValue {
-    /// Returns `None` when `text` is not one of the three constants.
+    /// Returns `None` when `text` is not one of the three constants. The letter case can differ.
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        match text {
+        match find_constant(text)? {
             "True" => Some(Self::True),
             "False" => Some(Self::False),
-            "Random" => Some(Self::Random),
-            _ => None,
+            _ => Some(Self::Random),
         }
     }
 }
@@ -289,12 +314,13 @@ impl BooleannetModel {
     pub fn add_rule(
         &mut self,
         target: VariableName,
-        function: Expression,
+        mut function: Expression,
         rank: Option<u64>,
     ) -> Result<(), ModelError> {
         if let Err(reason) = check_function(&function) {
             return Err(ModelError::InvalidFunction { reason });
         }
+        standardize_constants(&mut function);
         self.elements.push(Element::Rule(Rule {
             target,
             rank,

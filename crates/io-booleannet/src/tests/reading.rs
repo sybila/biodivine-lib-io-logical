@@ -129,7 +129,7 @@ fn names_can_contain_signs_and_start_like_operators() {
     // Each of these is a single name.
     for function in [
         "Ca2+c", "IL-2", "-x", "+", "-1", "+-2", "a-b", "_", "andy", "notch", "not-a", "or1",
-        "Truely", "AND", "Not", "true", "RANDOM",
+        "Truely", "ANDY", "trueE",
     ] {
         assert_eq!(rewrite(function), function);
         let model = read(&format!("{function}* = {function}"));
@@ -171,6 +171,41 @@ fn numbers_are_accepted_with_a_warning() {
     // The text of a number is kept.
     assert_eq!(parsed.value().to_string(), text);
     assert_eq!(text.parse(), Ok(parsed.into_value()));
+}
+
+#[test]
+fn variants_of_other_tools_are_accepted_with_a_warning() {
+    let text = "A = TRUE\nB=C=random\n2: A* = !B & ~(C || true) and D|E&&Not-x\n\
+                B* = Not A AND (False OR b)\n";
+    let parsed = BooleannetModel::parse(text).expect("valid");
+    let written = "A = True\nB = C = Random\n2: A* = not B and not (C or True) and D or E and Not-x\n\
+                   B* = not A and (False or b)\n";
+    assert_eq!(parsed.value().to_string(), written);
+    let lines: Vec<_> = text.lines().collect();
+    let warnings = parsed.warnings().iter().map(|it| {
+        assert_eq!(it.code(), "alternative-spelling");
+        let position = it.position();
+        let line = lines[position.line() - 1];
+        line[position.column() - 1..].to_owned()
+    });
+    let warnings: Vec<_> = warnings.collect();
+    let expected = [
+        "TRUE", "random", "!B", "& ~", "~(", "|| ", "true)", "|E", "&&N", "Not A", "AND", "OR",
+    ];
+    assert_eq!(warnings.len(), expected.len());
+    for (warning, expected) in warnings.iter().zip(expected) {
+        assert!(warning.starts_with(expected), "{warning}: {expected}");
+    }
+    let first = &parsed.warnings()[0];
+    let message = "`TRUE` is not a part of the grammar; it is read as `True`";
+    assert_eq!(first.message(), message);
+    // The result is a standard file.
+    let model = read(written);
+    let functions = |model: &BooleannetModel| {
+        let functions = model.rules().map(|it| it.function().clone());
+        functions.collect::<Vec<_>>()
+    };
+    assert_eq!(functions(&model), functions(parsed.value()));
 }
 
 #[test]
