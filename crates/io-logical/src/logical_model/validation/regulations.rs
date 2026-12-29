@@ -1,7 +1,7 @@
 //! Finds regulations whose sign or essentiality does not agree with the update function.
 
 use super::ValidationIssue;
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSets};
+use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSetManager};
 use crate::{Essentiality, Level, Regulation, Sign, UpdateFunction, VariableName};
 use std::collections::BTreeMap;
 
@@ -33,7 +33,7 @@ pub(super) fn validate_regulations(
     function: &UpdateFunction,
     used_states: &[StateSet],
     max_levels: &MaxLevels<'_>,
-    sets: &mut StateSets<'_>,
+    manager: &mut StateSetManager<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<(), Interrupted> {
     let has_requirement = |it: &&&Regulation| {
@@ -41,15 +41,15 @@ pub(super) fn validate_regulations(
     };
     let mut regulations = regulations.iter().filter(has_requirement).peekable();
     // When a function is not fully known, a regulation restricts which functions are possible.
-    if regulations.peek().is_none() || sets.has_unknown() {
+    if regulations.peek().is_none() || manager.has_unknown() {
         return Ok(());
     }
-    let selected = find_selected(function, used_states, sets)?;
+    let selected = find_selected(function, used_states, manager)?;
     for regulation in regulations {
         let Some(max_level) = max_levels.of_variable(regulation.source()) else {
             continue;
         };
-        let found = find_effect(&selected, regulation.source(), max_level, sets)?.sign();
+        let found = find_effect(&selected, regulation.source(), max_level, manager)?.sign();
         let source_name = || regulation.source().clone();
         let target = || regulation.target().clone();
         let is_essential = match regulation.essentiality() {
@@ -85,24 +85,24 @@ pub(super) fn validate_regulations(
 fn find_selected(
     function: &UpdateFunction,
     used_states: &[StateSet],
-    sets: &mut StateSets<'_>,
+    manager: &mut StateSetManager<'_>,
 ) -> Result<Vec<StateSet>, Interrupted> {
     let mut by_level: BTreeMap<Level, StateSet> = BTreeMap::new();
-    let mut covered = sets.empty();
+    let mut covered = manager.empty();
     for (term, used) in function.terms().iter().zip(used_states) {
         if used.is_empty() {
             continue;
         }
-        covered = sets.union(&covered, used)?;
+        covered = manager.union(&covered, used)?;
         let same_level = match by_level.get(&term.level()) {
-            Some(others) => sets.union(others, used)?,
+            Some(others) => manager.union(others, used)?,
             None => used.clone(),
         };
         by_level.insert(term.level(), same_level);
     }
-    let default = sets.complement(&covered)?;
+    let default = manager.complement(&covered)?;
     let default = match by_level.get(&function.default_level()) {
-        Some(others) => sets.union(others, &default)?,
+        Some(others) => manager.union(others, &default)?,
         None => default,
     };
     by_level.insert(function.default_level(), default);
@@ -110,7 +110,7 @@ fn find_selected(
     let mut result: Vec<StateSet> = Vec::new();
     for states in by_level.values().skip(1).rev() {
         let states = match result.last() {
-            Some(higher) => sets.union(higher, states)?,
+            Some(higher) => manager.union(higher, states)?,
             None => states.clone(),
         };
         result.push(states);
@@ -123,16 +123,16 @@ fn find_effect(
     selected: &[StateSet],
     source: &VariableName,
     max_level: Level,
-    sets: &mut StateSets<'_>,
+    manager: &mut StateSetManager<'_>,
 ) -> Result<Effect, Interrupted> {
     let mut effect = Effect::default();
     for states in selected {
         for level in max_level.up_from_one() {
             let previous = Level::new(level.value() - 1);
-            let before = sets.with_level(states, source, previous)?;
-            let after = sets.with_level(states, source, level)?;
-            effect.increases = effect.increases || !sets.is_subset(&after, &before)?;
-            effect.decreases = effect.decreases || !sets.is_subset(&before, &after)?;
+            let before = manager.with_level(states, source, previous)?;
+            let after = manager.with_level(states, source, level)?;
+            effect.increases = effect.increases || !manager.is_subset(&after, &before)?;
+            effect.decreases = effect.decreases || !manager.is_subset(&before, &after)?;
             if effect.increases && effect.decreases {
                 return Ok(effect);
             }

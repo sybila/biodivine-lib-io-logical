@@ -1,7 +1,7 @@
 //! Finds terms that are in conflict with an earlier one, and terms that are never used.
 
 use super::ValidationIssue;
-use crate::logical_model::state_set::{Interrupted, StateSet, StateSets};
+use crate::logical_model::state_set::{Interrupted, StateSet, StateSetManager};
 use crate::{Level, UpdateFunction, VariableName};
 use std::collections::BTreeMap;
 
@@ -10,18 +10,18 @@ use std::collections::BTreeMap;
 pub(super) fn validate_terms(
     variable: &VariableName,
     function: &UpdateFunction,
-    sets: &mut StateSets<'_>,
+    manager: &mut StateSetManager<'_>,
     issues: &mut Vec<ValidationIssue>,
 ) -> Result<Vec<StateSet>, Interrupted> {
     let terms = function.terms();
     let mut states: Vec<StateSet> = Vec::new();
     let mut used_states = Vec::new();
     // The states in which some of the earlier terms hold, all together and for each level.
-    let mut covered = sets.empty();
+    let mut covered = manager.empty();
     let mut by_level: BTreeMap<Level, StateSet> = BTreeMap::new();
     for (index, term) in terms.iter().enumerate() {
-        let holds = sets.satisfying(term.condition())?;
-        let used = sets.difference(&holds, &covered)?;
+        let holds = manager.satisfying(term.condition())?;
+        let used = manager.difference(&holds, &covered)?;
         if used.is_empty() {
             issues.push(ValidationIssue::UnreachableTerm {
                 variable: variable.clone(),
@@ -32,7 +32,7 @@ pub(super) fn validate_terms(
         // Most terms are not in a conflict, so it is not necessary to compare all pairs.
         let mut conflicting_levels = Vec::new();
         for (level, others) in &by_level {
-            if *level != term.level() && !sets.are_disjoint(&holds, others)? {
+            if *level != term.level() && !manager.are_disjoint(&holds, others)? {
                 conflicting_levels.push(*level);
             }
         }
@@ -41,11 +41,11 @@ pub(super) fn validate_terms(
             if !conflicting_levels.contains(&earlier.level()) {
                 continue;
             }
-            let both = sets.intersection(&holds, &states[first])?;
+            let both = manager.intersection(&holds, &states[first])?;
             if both.is_empty() {
                 continue;
             }
-            match sets.find_state(&both)? {
+            match manager.find_state(&both)? {
                 Some(state) => issues.push(ValidationIssue::ConflictingTerms {
                     variable: variable.clone(),
                     first,
@@ -63,10 +63,10 @@ pub(super) fn validate_terms(
         }
 
         if !used.is_empty() {
-            covered = sets.union(&covered, &used)?;
+            covered = manager.union(&covered, &used)?;
         }
         let same_level = match by_level.get(&term.level()) {
-            Some(others) => sets.union(others, &holds)?,
+            Some(others) => manager.union(others, &holds)?,
             None => holds.clone(),
         };
         by_level.insert(term.level(), same_level);

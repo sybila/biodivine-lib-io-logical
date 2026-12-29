@@ -1,4 +1,4 @@
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSets};
+use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSet, StateSetManager};
 use crate::{Condition, LogicalModel, Term, UpdateFunction};
 use cancel_this::Cancellable;
 
@@ -76,26 +76,26 @@ fn compare_terms(
     max_steps: usize,
     overlaps: &mut Vec<Option<Vec<usize>>>,
 ) -> Result<(), Interrupted> {
-    let mut sets = StateSets::new(max_levels, function, max_steps)?;
+    let mut manager = StateSetManager::new(max_levels, function, max_steps)?;
     // The positions of the terms that are used, and the states in which they hold.
     let mut states: Vec<(usize, StateSet)> = Vec::new();
-    let mut covered = sets.empty();
+    let mut covered = manager.empty();
     for (index, term) in function.terms().iter().enumerate() {
-        let holds = sets.satisfying(term.condition())?;
-        if sets.is_subset(&holds, &covered)? {
+        let holds = manager.satisfying(term.condition())?;
+        if manager.is_subset(&holds, &covered)? {
             overlaps.push(None);
             continue;
         }
         let mut overlapping = Vec::new();
         // Most terms do not overlap, so it is not necessary to compare all pairs.
-        if !sets.are_disjoint(&holds, &covered)? {
+        if !manager.are_disjoint(&holds, &covered)? {
             for (index, earlier) in &states {
-                if !sets.are_disjoint(&holds, earlier)? {
+                if !manager.are_disjoint(&holds, earlier)? {
                     overlapping.push(*index);
                 }
             }
         }
-        covered = sets.union(&covered, &holds)?;
+        covered = manager.union(&covered, &holds)?;
         states.push((index, holds));
         overlaps.push(Some(overlapping));
     }

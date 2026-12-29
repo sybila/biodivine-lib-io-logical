@@ -91,7 +91,7 @@ fn to_usize(level: Level) -> usize {
 
 /// A set of states, given by the levels of variables and the results of uninterpreted functions.
 ///
-/// It can only be used with the [`StateSets`] that created it.
+/// It can only be used with the [`StateSetManager`] that created it.
 #[derive(Clone)]
 pub(crate) struct StateSet(Bdd);
 
@@ -106,7 +106,7 @@ impl StateSet {
 /// Every operation takes some *steps*, which limit its time and also the size of its result. When
 /// all operations together need more steps than the limit, the result is
 /// [`Interrupted::TooLarge`]. This does not depend on the speed of the computer.
-pub(crate) struct StateSets<'a> {
+pub(crate) struct StateSetManager<'a> {
     bdds: BddVariableSet,
     variables: BTreeMap<&'a VariableName, Bits>,
     /// The calls of uninterpreted functions, and also variables that are not in the model. A
@@ -116,7 +116,7 @@ pub(crate) struct StateSets<'a> {
     remaining_steps: usize,
 }
 
-impl<'a> StateSets<'a> {
+impl<'a> StateSetManager<'a> {
     pub(crate) fn new(
         levels: &MaxLevels<'_>,
         function: &'a UpdateFunction,

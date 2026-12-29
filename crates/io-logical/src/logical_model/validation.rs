@@ -3,7 +3,7 @@ mod terms;
 
 use self::regulations::validate_regulations;
 use self::terms::validate_terms;
-use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSets};
+use crate::logical_model::state_set::{Interrupted, MaxLevels, StateSetManager};
 use crate::{
     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
     UpdateFunction, Variable, VariableName,
@@ -352,19 +352,20 @@ impl LogicalModel {
             {
                 let regulations = regulations.get(variable.name());
                 let regulations = regulations.map_or([].as_slice(), Vec::as_slice);
-                let result =
-                    StateSets::new(&max_levels, function, max_steps).and_then(|mut sets| {
-                        let (name, sets) = (variable.name(), &mut sets);
-                        let used = validate_terms(name, function, sets, &mut issues)?;
+                let result = StateSetManager::new(&max_levels, function, max_steps).and_then(
+                    |mut manager| {
+                        let (name, manager) = (variable.name(), &mut manager);
+                        let used = validate_terms(name, function, manager, &mut issues)?;
                         validate_regulations(
                             regulations,
                             function,
                             &used,
                             &max_levels,
-                            sets,
+                            manager,
                             &mut issues,
                         )
-                    });
+                    },
+                );
                 match result {
                     Err(Interrupted::Cancelled(cancelled)) => return Err(cancelled),
                     Err(Interrupted::TooLarge) => {
