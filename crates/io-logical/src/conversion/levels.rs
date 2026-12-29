@@ -2,15 +2,15 @@
 //! with conditions, and the conditions contain comparisons such as `x >= 2`.
 
 use crate::conversion::boolean::{Expansion, TooLarge, turn_constants_into_inputs};
-use crate::conversion::log::Log;
-use crate::disjoint::disjoint_function;
-use crate::search::Search;
+use crate::conversion::log::{Log, count_items};
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::disjoint_terms::make_disjoint;
 use crate::{
     ComparisonOperator, Condition, Level, LevelExpression, LogicalModel, Regulation, Term,
     UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 /// Translates expressions to conditions.
@@ -159,15 +159,12 @@ pub(crate) fn selected_levels(
     level: Level,
     maximum: Level,
 ) -> Option<RangeInclusive<u32>> {
-    let (level, maximum) = (level.value(), maximum.value());
-    let (first, last) = match operator {
-        ComparisonOperator::Less => (0, level.checked_sub(1)?),
-        ComparisonOperator::LessOrEqual => (0, level),
-        ComparisonOperator::Equal => (level, level),
-        ComparisonOperator::GreaterOrEqual => (level, maximum),
-        ComparisonOperator::Greater => (level.checked_add(1)?, maximum),
+    let (first, above) = operator.range(level);
+    let last = match above {
+        Some(above) => maximum.value().min(above.value().checked_sub(1)?),
+        None => maximum.value(),
     };
-    (first <= maximum).then(|| first..=last.min(maximum))
+    (first <= maximum).then(|| first.value()..=last)
 }
 
 /// The maximum level of each variable.
@@ -205,7 +202,7 @@ pub(crate) fn normalize_functions(
         set_terms(variable, terms);
     }
 
-    let search = Search::new(model);
+    let declarations = Declarations::new(model);
     let mut changed = Vec::new();
     for (index, variable) in model.variables().iter().enumerate() {
         let Some(function) = variable.update_function() else {
@@ -213,7 +210,12 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = function.terms().to_vec();
         if is_ambiguous(&terms) {
-            match disjoint_function(&search, function, expansion.remaining()) {
+            match make_disjoint(
+                function,
+                &declarations,
+                LogicalModel::DEFAULT_ANALYSIS_LIMIT,
+                expansion.remaining(),
+            ) {
                 Ok(Some(disjoint)) => terms = disjoint.terms().to_vec(),
                 Ok(None) => {
                     let message = "the update function has too many terms with large conditions";
@@ -318,6 +320,57 @@ pub(crate) fn remove_input_functions(
                 .expect("a missing function is always valid");
         }
     }
-    model.regulations.retain(|it| !inputs.contains(it.target()));
+    let mut dropped = 0;
+    model.regulations.retain(|it| {
+        let is_kept = !inputs.contains(it.target());
+        if !is_kept {
+            dropped += count_items(it.annotations());
+        }
+        is_kept
+    });
+    log.dropped("annotations-dropped", dropped, "annotation");
     inputs
+}
+
+pub(crate) type Comparison<'a> = (&'a VariableName, ComparisonOperator, Level);
+
+/// Finds all comparisons of variables with levels.
+pub(crate) fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>>) {
+    if let Condition::Comparison {
+        expression: LevelExpression::Variable(variable),
+        operator,
+        level,
+    } = condition
+    {
+        found.push((variable, *operator, *level));
+    }
+    for child in condition.children() {
+        find_comparisons(child, found);
+    }
+}
+
+/// The levels of each regulator at which the conditions of the update function can change their value.
+pub(crate) fn find_starts<'a>(
+    variable: &'a Variable,
+    max_levels: &HashMap<VariableName, Level>,
+) -> HashMap<&'a VariableName, BTreeSet<u32>> {
+    let mut comparisons = Vec::new();
+    for term in variable
+        .update_function()
+        .into_iter()
+        .flat_map(|it| it.terms())
+    {
+        find_comparisons(term.condition(), &mut comparisons);
+    }
+    let mut result: HashMap<_, BTreeSet<u32>> = HashMap::new();
+    for (source, operator, level) in comparisons {
+        let maximum = max_levels[source];
+        if let Some(levels) = selected_levels(operator, level, maximum) {
+            let (first, last) = levels.into_inner();
+            let starts = [first, last + 1].into_iter();
+            let starts = starts.filter(|it| (1..=maximum.value()).contains(it));
+            result.entry(source).or_default().extend(starts);
+        }
+    }
+    result
 }

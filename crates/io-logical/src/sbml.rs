@@ -38,13 +38,19 @@
 //!   `leq`, `gt` and `geq`, and the constants `true` and `false`. A comparison has a species and a
 //!   number. In place of the number, it can have the `id` of an input or an output, which stands
 //!   for the `thresholdLevel` or `outputLevel`.
+//! - The common model has one regulation for all inputs of a transition with the same species. It has
+//!   no thresholds, because they follow from the update function. If they do not, this is reported.
 //! - The attribute `essential` of an input, which AEON adds to the format, gives the
 //!   [`Essentiality`](crate::Essentiality). The value `false` is read as
 //!   [`Essentiality::Unrestricted`](crate::Essentiality::Unrestricted), because AEON uses it for
 //!   regulations that do not have to be essential.
-//! - The common model has the links, notes, people and dates from the annotations of the model and
-//!   the species. The ones of a transition and its parts are added to the variables that the
-//!   transition changes.
+//! - The links and notes of the model, the species and the inputs are annotations of the model, its
+//!   variables and its regulations. The ones of a transition, its outputs and its terms are added to
+//!   the variables that the transition changes.
+//! - The people and dates in the annotation of the model are its [`ModelHistory`]. The dates of other
+//!   elements are properties with the path `created` or `modified`.
+//! - The `id` of the model is a [`Property`] with the path `id`. A note `Version: 1` of the model is a
+//!   property with the path `version`.
 //!
 //! # To SBML
 //!
@@ -60,14 +66,15 @@
 //! - A renamed variable keeps its original name as the display name if it has none.
 //! - The links of variables have the qualifiers of biology (`bqbiol`). The links of the model have
 //!   the qualifiers of models (`bqmodel`) where they exist. Each note is a paragraph.
+//! - The properties described above are written back. The format has no place for others.
 //!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
 //! | `analysis-too-large` | report | it is too difficult to decide if several terms hold at the same time |
-//! | `annotations-dropped` | report | a transition has a date, but its variable already has one |
-//! | `annotations-moved` | report | annotations of transitions and their parts are added to variables |
+//! | `annotations-dropped` | report | the format has no place for a property, or a transition has a date, but its variable already has one |
+//! | `annotations-moved` | report | annotations of transitions, outputs and terms are added to variables |
 //! | `attributes-dropped` | report | the common model has nothing for an attribute |
 //! | `characters-removed` | report | a text has characters that XML does not allow |
 //! | `comments-dropped` | report | the common model has no comments |
@@ -77,12 +84,15 @@
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `formatting-dropped` | report | notes have more than plain paragraphs |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | only the model can have creators and contributors |
 //! | `maximum-level-assumed` | report | a species has no maximum level |
 //! | `operators-replaced` | report | a formula has operators that the common model does not have |
 //! | `qualifier-changed` | report | the format does not have the qualifier of a link |
 //! | `regulations-added` | report | an update function uses variables without a regulation |
+//! | `regulations-merged` | report | a transition has several inputs with the same species |
 //! | `renamed` | report | the format does not allow a name |
 //! | `terms-changed` | report | conditions are changed so that only one term holds in each state |
+//! | `thresholds-dropped` | report | the threshold of an input is not a level that the update function uses |
 //! | `transition-dropped` | report | a transition has no output |
 //! | `transition-without-terms` | report | a variable is regulated, but has no update function. The format requires one, so some tools cannot read this |
 //! | `vocabulary-dropped` | report | a link has a qualifier of models instead of biology, or the other way around |
@@ -98,6 +108,8 @@
 //!
 //! The errors of [`ValidationIssue`](crate::ValidationIssue) are also possible.
 //!
+//! [`ModelHistory`]: crate::ModelHistory
+//! [`Property`]: crate::Property
 //! [`Renaming::Allow`]: crate::Renaming::Allow
 
 mod annotation;
@@ -150,6 +162,16 @@ pub fn from_logical(
     write::make_terms_disjoint(&mut model, &mut log)?;
     write::Writer::new(log).write(&model)
 }
+
+/// The path of the property with the identifier of the model.
+const ID: &str = "id";
+/// The path of the property with the version of the model.
+const VERSION: &str = "version";
+/// The start of the note with the version of the model.
+const VERSION_NOTE: &str = "Version: ";
+/// The paths of the properties with the dates of an element.
+const CREATED: &str = "created";
+const MODIFIED: &str = "modified";
 
 /// The local name of an element of SBML or MathML, and the full name of every other element.
 fn element_name(element: &XmlElement) -> String {

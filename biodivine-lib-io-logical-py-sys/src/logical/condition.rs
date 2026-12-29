@@ -108,6 +108,24 @@ class! {
     fn not_condition(condition: PyCondition) -> PyResult<Self> {
         limit_depth(!condition.inner)
     }
+
+    /// True when the first condition is false or the second one is true.
+    #[staticmethod]
+    fn implies(premise: PyCondition, conclusion: PyCondition) -> PyResult<Self> {
+        limit_depth(Condition::implies(premise.inner, conclusion.inner))
+    }
+
+    /// True when both conditions have the same value. The result contains each of them twice.
+    #[staticmethod]
+    fn iff(first: PyCondition, second: PyCondition) -> PyResult<Self> {
+        limit_depth(Condition::iff(first.inner, second.inner))
+    }
+
+    /// True when the conditions have different values. The result contains each of them twice.
+    #[staticmethod]
+    fn xor(first: PyCondition, second: PyCondition) -> PyResult<Self> {
+        limit_depth(Condition::xor(first.inner, second.inner))
+    }
 }
 
 class! {
@@ -133,7 +151,7 @@ class! {
         };
         /// The name of the called function, or `None`.
         function: Option<&str> = |it| match it {
-            LevelExpression::Call { function, .. } => Some(function),
+            LevelExpression::Call { function, .. } => Some(function.as_str()),
             _ => None,
         };
         /// The arguments of a call. The list is empty for the others.
@@ -155,10 +173,10 @@ class! {
 
     /// The value of an uninterpreted function for the given arguments.
     #[staticmethod]
-    fn call(function: String, arguments: Vec<LevelArgument>) -> PyResult<Self> {
+    fn call(function: &str, arguments: Vec<LevelArgument>) -> PyResult<Self> {
         let arguments = arguments.into_iter().map(LevelArgument::into_expression);
         let arguments = arguments.collect::<PyResult<Vec<_>>>()?;
-        limit_level_depth(LevelExpression::call(function, arguments))
+        limit_level_depth(LevelExpression::call(crate::convert::name(function)?, arguments))
     }
 
     /// The level 1 when the condition is true, and 0 when it is false.

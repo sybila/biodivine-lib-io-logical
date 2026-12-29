@@ -1,16 +1,22 @@
 //! Writes the elements of a document.
 
-use super::annotation::{Subject, write_annotations};
+use super::annotation::{Description, Subject, write_annotations};
 use super::formula::write_condition;
+use super::{ID, VERSION, VERSION_NOTE};
+use crate::conversion::levels::merge_neighbors;
 use crate::conversion::log::Log;
 use crate::conversion::regulations::add_missing_regulations;
-use crate::unique_names::UniqueNames;
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::disjoint_terms::make_disjoint;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{
-    Conversion, ConversionError, Level, LogicalModel, Regulation, Sign, UpdateFunction, Variable,
-    VariableName,
+    Conversion, ConversionError, Level, LogicalModel, Property, Regulation, Sign, UpdateFunction,
+    Variable, VariableName,
 };
+use biodivine_lib_sbml::core::SId;
 use biodivine_lib_sbml::{NS_MATHML, NS_QUAL, Sbml};
 use biodivine_lib_xml_dom::{Document, Element, Namespace, QualifiedName};
+use cancel_this::Cancellable;
 use std::collections::HashMap;
 
 /// A document with an empty model.
@@ -30,6 +36,7 @@ pub(super) struct Writer {
     removed_characters: usize,
     /// The number of links with a qualifier that the format does not have.
     pub(super) unknown_qualifiers: usize,
+    pub(super) dropped_properties: usize,
 }
 
 /// Creates a namespace from its prefix, which can be empty, and its URL.
@@ -58,6 +65,7 @@ impl Writer {
             math: namespace(NS_MATHML),
             removed_characters: 0,
             unknown_qualifiers: 0,
+            dropped_properties: 0,
         }
     }
 
@@ -145,16 +153,9 @@ impl Writer {
         model: &LogicalModel,
     ) -> Result<Conversion<Sbml>, ConversionError> {
         let root = self.document.root().element().child_elements().remove(0);
-        // The other identifiers are after a `-`, so they are different.
-        write_annotations(
-            &mut self,
-            &root,
-            model.annotations(),
-            Subject::Model,
-            "model",
-        );
+        let id = self.write_details(&root, model);
         let names = model.variables().iter().map(|it| it.name().as_str());
-        let mut identifiers = UniqueNames::new(names);
+        let mut identifiers = UniqueNames::new(names.chain(id.as_deref()));
         let compartments = self.core(&root, "listOfCompartments");
         let compartment = self.core(&compartments, "compartment");
         let compartment_id = identifiers.create("compartment");
@@ -194,6 +195,41 @@ impl Writer {
         self.log.finish(self.document)
     }
 
+    /// Writes the name, the history and the annotations of the model. Returns the identifier of the
+    /// model if it has one.
+    fn write_details(&mut self, root: &Element, model: &LogicalModel) -> Option<String> {
+        if let Some(name) = model.name() {
+            self.attribute(root, "name", name);
+        }
+        let mut description = Description {
+            annotations: model.annotations().clone(),
+            history: model.history().clone(),
+        };
+        let properties = &mut description.annotations.properties;
+        // All identifiers in a document are different.
+        let is_used = |id: &str| model.variables().iter().any(|it| it.name().as_str() == id);
+        let is_id = |it: &Property| {
+            it.path() == [ID] && SId::try_from(it.value()).is_ok() && !is_used(it.value())
+        };
+        let id = properties.iter().position(is_id);
+        let id = id.map(|it| properties.remove(it).value().to_owned());
+        if let Some(id) = &id {
+            self.attribute(root, "id", id);
+        }
+        let is_version = |it: &Property| {
+            let value = it.value();
+            it.path() == [VERSION] && !value.is_empty() && value.trim() == value
+        };
+        if let Some(position) = properties.iter().position(is_version) {
+            let version = properties.remove(position);
+            let note = format!("{VERSION_NOTE}{}", version.value());
+            description.annotations.notes.push(note);
+        }
+        // The other identifiers are after a `-`, so they are different.
+        write_annotations(self, root, &description, Subject::Model, "model");
+        id
+    }
+
     fn write_species(
         &mut self,
         list: &Element,
@@ -218,8 +254,8 @@ impl Writer {
         }
         self.qual_attribute(&species, "maxLevel", &variable.max_level().to_string());
         let meta_id = format!("species-{name}");
-        let annotations = variable.annotations();
-        write_annotations(self, &species, annotations, Subject::Variable, &meta_id);
+        let description = Description::from_annotations(variable.annotations());
+        write_annotations(self, &species, &description, Subject::Variable, &meta_id);
     }
 
     fn write_transition(
@@ -265,9 +301,9 @@ impl Writer {
         if let Some(sign) = sign {
             self.qual_attribute(&input, "sign", sign);
         }
-        if let Some(threshold) = regulation.threshold() {
-            self.qual_attribute(&input, "thresholdLevel", &threshold.to_string());
-        }
+        let meta_id = format!("input-{}-{}", regulation.source(), regulation.target());
+        let description = Description::from_annotations(regulation.annotations());
+        write_annotations(self, &input, &description, Subject::Variable, &meta_id);
     }
 
     fn write_function(
@@ -295,6 +331,8 @@ impl Writer {
     }
 
     fn report_losses(&mut self, model: &LogicalModel) {
+        self.log
+            .dropped("annotations-dropped", self.dropped_properties, "annotation");
         self.log.dropped_essentiality(model);
         let counts = [
             (
@@ -325,21 +363,53 @@ pub(super) fn make_terms_disjoint(
     /// The highest number of parts of conditions that can be added.
     const LIMIT: usize = 2_000_000;
 
-    let original = model.clone();
-    match model.make_terms_disjoint_within(LIMIT) {
-        Ok(Ok(())) => {}
-        Ok(Err(variable)) => {
+    let declarations = Declarations::new(model);
+    let mut limit = LIMIT;
+    let mut functions = Vec::new();
+    for variable in model.variables() {
+        let Some(function) = variable.update_function() else {
+            functions.push(None);
+            continue;
+        };
+        let disjoint = match make_function_disjoint(function, &declarations, &mut limit) {
+            Ok(disjoint) => disjoint,
+            Err(_) => {
+                log.cancelled();
+                return log.check();
+            }
+        };
+        if disjoint.is_none() {
             let message = "the terms of the update function can hold at the same time, and the \
                            function is too large to change this";
-            log.error("function-too-large", Some(&variable), message);
-        }
-        Err(_) => log.cancelled(),
-    }
-    for (old, new) in original.variables().iter().zip(model.variables()) {
-        if old != new {
+            log.error("function-too-large", Some(variable.name()), message);
+        } else if disjoint.as_ref() != Some(function) {
             let message = "conditions are changed so that only one term holds in each state";
-            log.report("terms-changed", Some(new.name()), message);
+            log.report("terms-changed", Some(variable.name()), message);
         }
+        functions.push(disjoint);
     }
-    log.check()
+    log.check()?;
+    for (variable, function) in model.variables.iter_mut().zip(functions) {
+        variable
+            .set_update_function(function)
+            .expect("the levels of the function are the same");
+    }
+    Ok(())
+}
+
+/// Returns `None` when more than `limit` parts of conditions have to be added.
+fn make_function_disjoint(
+    function: &UpdateFunction,
+    declarations: &Declarations<'_>,
+    limit: &mut usize,
+) -> Cancellable<Option<UpdateFunction>> {
+    let max_steps = LogicalModel::DEFAULT_ANALYSIS_LIMIT;
+    let disjoint = make_disjoint(function, declarations, max_steps, limit)?;
+    if disjoint.is_some() {
+        return Ok(disjoint);
+    }
+    // Terms with the same level do not have to be disjoint when they are one term.
+    let terms = merge_neighbors(function.terms());
+    let merged = UpdateFunction::new(terms, function.default_level());
+    make_disjoint(&merged, declarations, max_steps, limit)
 }

@@ -41,8 +41,9 @@
 //! - The common model: [`PyLogicalModel`] has [`PyVariable`]s with a [`PyUpdateFunction`], and
 //!   [`PyRegulation`]s. The parts of an update function are [`PyTerm`], [`PyCondition`]
 //!   and [`PyLevelExpression`]. A
-//!   [`PyFunctionSymbol`] declares an uninterpreted function, and [`PyAnnotations`] has links, notes
-//!   and authors.
+//!   [`PyFunctionSymbol`] declares an uninterpreted function. All of them can have [`PyAnnotations`]
+//!   with links ([`PyAnnotation`]), notes and [`PyProperty`] objects. The [`PyModelHistory`] of a model
+//!   has its authors ([`PyPerson`]) and dates.
 //! - One model for each format: [`PyAeonModel`], [`PyBnetModel`], [`PyBooleannetModel`],
 //!   [`PyMaBoSSModel`] (with [`PyBndModel`] and [`PyRunConfigModel`]), [`PyTabularQualModel`] and
 //!   [`PyGinsimModel`]. The classes for BMA models and SBML documents are in the crates
@@ -59,7 +60,7 @@
 //!
 //! - **Objects are never shared.** Everything that a model returns is a copy, and everything that
 //!   is added to a model is copied. A change of a copy has no effect on the model until the copy
-//!   is passed to a method such as `set_variable`:
+//!   is passed to a method such as `GinsimModel.set_variable`:
 //!
 //!   ```python
 //!   variable = model.find_variable("a")
@@ -108,8 +109,8 @@ pub use ginsim::{
 };
 pub use logical::{
     PyAnnotation, PyAnnotations, PyComparisonOperator, PyCondition, PyEssentiality,
-    PyFunctionSymbol, PyLevelExpression, PyLogicalModel, PyPerson, PyRegulation, PySign, PyTerm,
-    PyUpdateFunction, PyValidationIssue, PyVariable,
+    PyFunctionSymbol, PyLevelExpression, PyLogicalModel, PyModelHistory, PyPerson, PyProperty,
+    PyRegulation, PySign, PyTerm, PyUpdateFunction, PyValidationIssue, PyVariable,
 };
 pub use maboss::{
     PyBndAttribute, PyBndModel, PyBndNode, PyDerivedNode, PyDynamicsSource, PyIStateGroup,

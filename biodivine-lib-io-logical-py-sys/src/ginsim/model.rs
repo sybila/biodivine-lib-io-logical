@@ -167,6 +167,11 @@ class! {
         result.map_err(model_error)
     }
 
+    /// Sets the identifier of the graph, which cannot have spaces.
+    fn set_id(&mut self, id: String) -> PyResult<()> {
+        self.inner.set_id(id).map_err(model_error)
+    }
+
     fn set_annotation(&mut self, annotation: PyGinsimAnnotation) {
         self.inner.set_annotation(annotation.into());
     }

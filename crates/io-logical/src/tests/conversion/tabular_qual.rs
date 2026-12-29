@@ -7,7 +7,7 @@ use super::{
 use crate::tabular_qual::{from_logical, to_logical};
 use crate::{
     Annotation, Annotations, Condition, ConversionOptions, Essentiality, Level, LogicalModel,
-    Person, Regulation, Sign,
+    ModelHistory, Person, Property, Regulation, Sign,
 };
 use biodivine_lib_io_tabular_qual::TabularQualModel;
 
@@ -236,6 +236,10 @@ fn annotated() -> LogicalModel {
     *model.annotations_mut() = Annotations {
         links: links.map(link).to_vec(),
         notes: vec!["note".to_owned()],
+        properties: vec![Property::new(["id"], "m1"), Property::new(["version"], "2")],
+    };
+    model.set_name(Some("Model".to_owned()));
+    *model.history_mut() = ModelHistory {
         creators: vec![
             person(["Doe", "Kim", "Lab, City", "kim@example.org"]),
             person(["Doe", "", "", ""]),
@@ -251,13 +255,16 @@ fn annotated() -> LogicalModel {
 #[test]
 fn annotations_are_kept() {
     let mut original = annotated();
-    for sign in [
-        Sign::Positive,
-        Sign::Negative,
-        Sign::Dual,
-        Sign::Unrestricted,
+    for (source, target, sign) in [
+        ("a", "b", Sign::Positive),
+        ("b", "b", Sign::Negative),
+        ("b", "a", Sign::Dual),
+        ("a", "a", Sign::Unrestricted),
     ] {
-        let regulation = Regulation::new(name("a"), name("b")).with_sign(sign);
+        let mut regulation = Regulation::new(name(source), name(target)).with_sign(sign);
+        let annotations = regulation.annotations_mut();
+        annotations.links.push(Annotation::new("is", source));
+        annotations.notes.push("note".to_owned());
         original.regulations.push(regulation);
     }
     let written = from_logical(&original, &ConversionOptions::default()).unwrap();
@@ -277,7 +284,7 @@ fn people_can_have_several_forms() {
             ("Transitions.csv", "Target,Level,Rule\n"),
             ("Model.csv", &sheet),
         ]));
-        let person = result.annotations_mut().creators.remove(0);
+        let person = result.history_mut().creators.remove(0);
         let parts = [
             person.family,
             person.given,
@@ -311,17 +318,17 @@ fn losses_of_reading_are_reported() {
         ),
         (
             "Interactions.csv",
-            "Target,Source,Sign,Notes1,Comments\na,b,,note,c\n",
+            "Target,Source,Sign,Notes1,Comments\na,b,,note,c\na,b,Positive,other,\n",
         ),
         ("Other.csv", "x\n1\n"),
     ]);
     assert_eq!(
         report(to_logical(&file)),
         [
-            "annotations of transitions and interactions are added to their targets (3) \
-             [annotations-moved]",
+            "`a`: several regulations by `b` are one regulation [regulations-merged]",
+            "annotations of transitions are added to their targets (2) [annotations-moved]",
             "`Origin_model` and `Origin_publication` have the same qualifier [origins-merged]",
-            "3 model fields are not included [model-fields-dropped]",
+            "1 model field is not included [model-fields-dropped]",
             "1 compartment is not included [compartments-dropped]",
             "1 species type is not included [species-types-dropped]",
             "1 constant species mark is not included [constants-dropped]",
@@ -334,8 +341,12 @@ fn losses_of_reading_are_reported() {
     let model = read(&file);
     let annotations = model.variables()[0].annotations();
     assert_eq!(annotations.links, [Annotation::new("is", "x")]);
-    assert_eq!(annotations.notes, ["note", "note"]);
-    assert_eq!(model.regulations()[0].sign(), Sign::Unrestricted);
+    assert_eq!(annotations.notes, ["note"]);
+    let [regulation] = model.regulations() else {
+        panic!("there is one regulation")
+    };
+    assert_eq!(regulation.sign(), Sign::Unrestricted);
+    assert_eq!(regulation.annotations().notes, ["note", "other"]);
 }
 
 #[test]
@@ -345,25 +356,28 @@ fn losses_of_writing_are_reported() {
     let regulation = &mut original.regulations[0];
     *regulation = regulation
         .clone()
-        .with_threshold(Level::ONE)
         .with_essentiality(Essentiality::Essential);
     let annotations = original.variables[1].annotations_mut();
     annotations.links = vec![Annotation::new("is", "a,b"), Annotation::new("is", " ")];
-    annotations.creators = vec![Person::default()];
+    annotations.properties = vec![Property::new(["id"], "b")];
     let annotations = original.annotations_mut();
     annotations.links.push(Annotation::new("unknown", "x"));
     annotations.links.push(Annotation::new("is", "a,b"));
-    annotations.creators.push(Person::default());
+    for (key, value) in [("id", "m2"), ("other", "x")] {
+        annotations.properties.push(Property::new([key], value));
+    }
+    let history = original.history_mut();
+    history.creators.push(Person::default());
     let family = Some("\"".to_owned());
-    annotations.contributors.push(Person {
+    history.contributors.push(Person {
         family,
         ..Person::default()
     });
     assert_eq!(
         report(from_logical(&original, &ConversionOptions::default())),
         [
-            "1 threshold is not included [thresholds-dropped]",
             "1 essentiality statement is not included [essentiality-dropped]",
+            "2 history items are not included [history-dropped]",
             "7 annotations are not included [annotations-dropped]",
         ]
     );

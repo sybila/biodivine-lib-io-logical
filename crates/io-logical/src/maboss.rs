@@ -11,14 +11,14 @@
 //! This example reads a model with rates, and then writes it again.
 //!
 //! ```
-//! use biodivine_lib_io_logical::{ConversionOptions, Level, VariableName, maboss};
+//! use biodivine_lib_io_logical::{ConversionOptions, Level, maboss};
 //! use biodivine_lib_io_maboss::{BndModel, RunConfigModel};
 //!
 //! let network = "node A {}\nnode B { rate_up = A ? $fast : 0; rate_down = A ? 0 : $fast / 2; }";
 //! let network: BndModel = network.parse().expect("valid");
 //! let config: RunConfigModel = "$fast = 10; A.istate = 1;".parse().expect("valid");
 //! let model = maboss::to_logical(&network, &config).expect("the rates are valid").into_value();
-//! assert!(model.is_input(&VariableName::new("A").expect("not empty")));
+//! assert!(model.variables()[0].is_input());
 //! assert_eq!(model.variables()[0].initial_level(), Some(Level::ONE));
 //!
 //! let options = ConversionOptions::default();
@@ -60,19 +60,28 @@
 //!   [`LogicalModel::turn_unknown_constants_into_inputs`].
 //! - MaBoSS chooses a random initial value for each variable without an initial level.
 //!
+//! # Annotations
+//!
+//! A comment that starts with `#!`, such as `//#!name:Toggle`, is an annotation as in an `.aeon` file.
+//! The module [`aeon`](crate::aeon) describes how annotations are read and written. They are written
+//! at the start of the network.
+//!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no annotations |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `attributes-dropped` | report | nodes have other attributes than `logic` and the rates |
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `display-names-dropped` | report | the format has no display names |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
 //! | `invalid-initial-values-dropped` | report | initial values are for unknown nodes, or cannot be computed |
 //! | `logic-disagrees` | report | the attribute `logic` is not the same function as the rates |
 //! | `logic-not-compared` | report | it is not known if `logic` is the same function as the rates |
+//! | `model-name-dropped` | report | the name of the model has several lines |
 //! | `operators-replaced` | report | a function has operators that the common model does not have |
 //! | `parameters-dropped` | report | the common model has no parameters |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
@@ -98,6 +107,7 @@
 
 mod reader;
 
+use crate::conversion::annotations;
 use crate::conversion::boolean::{self, Syntax, TooLarge, UnknownFunctions, no_span};
 use crate::conversion::log::Log;
 use crate::{
@@ -106,13 +116,15 @@ use crate::{
 };
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_maboss::{
-    Attribute, BndModel, DerivationError, DerivedNode, DynamicsSource, Element, IStateGroup,
-    LogicComparison, ModelError, NodeAttribute, NodeDecl, NodeItem, ParameterAssignment,
-    RunConfigElement, RunConfigModel, evaluate,
+    Attribute, BndModel, Comment, DerivationError, DerivedNode, DynamicsSource, Element,
+    IStateGroup, LogicComparison, ModelError, NodeAttribute, NodeDecl, NodeItem,
+    ParameterAssignment, RunConfigElement, RunConfigModel, evaluate,
 };
 use reader::Reader;
 use std::collections::{BTreeMap, HashSet};
 
+/// The start of a comment that is an annotation.
+const ANNOTATION: &str = "#!";
 const LOGIC: &str = "logic";
 const RATE_UP: &str = "rate_up";
 const RATE_DOWN: &str = "rate_down";
@@ -178,6 +190,8 @@ pub fn to_logical(
         result.variables.push(variable);
     }
     report_dropped(network, config, &mut log);
+    let comments = find_comments(network, config);
+    annotations::read_comments(comments.into_iter(), ANNOTATION, &mut result, &mut log);
     log.finish(result)
 }
 
@@ -374,15 +388,26 @@ fn report_dropped(network: &BndModel, config: &RunConfigModel, log: &mut Log) {
     let of_nodes = config.node_attributes().filter(|it| !is_initial_state(it));
     let settings = config.settings().count() + of_nodes.count() + config.schedules().count();
     log.dropped("settings-dropped", settings, "setting");
+}
 
-    let between_nodes = network.elements().iter();
-    let between_nodes = between_nodes.filter(|it| matches!(it, Element::Comment(_)));
-    let in_nodes = network.nodes().flat_map(NodeDecl::items);
-    let in_nodes = in_nodes.filter(|it| matches!(it, NodeItem::Comment(_)));
-    let in_config = config.elements().iter();
-    let in_config = in_config.filter(|it| matches!(it, RunConfigElement::Comment(_)));
-    let comments = between_nodes.count() + in_nodes.count() + in_config.count();
-    log.dropped("comments-dropped", comments, "comment");
+/// The texts of all comments.
+fn find_comments<'a>(network: &'a BndModel, config: &'a RunConfigModel) -> Vec<&'a str> {
+    let mut comments = Vec::new();
+    for element in network.elements() {
+        match element {
+            Element::Comment(comment) => comments.push(comment.text()),
+            Element::Node(node) => comments.extend(node.items().iter().filter_map(|it| match it {
+                NodeItem::Comment(comment) => Some(comment.text()),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    comments.extend(config.elements().iter().filter_map(|it| match it {
+        RunConfigElement::Comment(comment) => Some(comment.text()),
+        _ => None,
+    }));
+    comments
 }
 
 /// Converts the common model to a MaBoSS network and its configuration. See the [module](self) for
@@ -401,15 +426,19 @@ pub fn from_logical(
     let unknown = UnknownFunctions::Forbid;
     let model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
     boolean::drop_regulations(regulations, &mut log);
-    log.dropped_descriptions(&model);
+    let annotations = annotations::write_comments(&model, ANNOTATION, &mut log);
 
     let mut network = BndModel::new();
     let mut config = RunConfigModel::new();
+    for annotation in annotations {
+        let comment = Comment::new(annotation).expect("an annotation has one line");
+        network.add_element(Element::Comment(comment));
+    }
     for variable in model.variables() {
         let name = variable.name().as_str();
         let mut node = NodeDecl::new(name).expect("invalid names were changed");
         // A variable with a single level is not an input here, because MaBoSS could activate it.
-        let is_input = variable.max_level() == Level::ONE && model.is_input(variable.name());
+        let is_input = variable.max_level() == Level::ONE && variable.is_input();
         if !is_input && let Some(function) = variable.update_function() {
             match write_function(function) {
                 Ok(logic) => add_function(&mut node, logic, &mut config),

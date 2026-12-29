@@ -38,7 +38,7 @@ fn maboss() {
 network = io.BndModel.parse("node A {}\nnode B { rate_up = A ? $u : 0; rate_down = A ? 0 : $u; }").value
 config = io.RunConfigModel.parse("$u = 10; A.istate = 1;").value
 model = io.maboss_to_logical(network, config).value
-assert model.is_input("A") and model.find_variable("A").initial_level == 1
+assert model.find_variable("A").is_input and model.find_variable("A").initial_level == 1
 
 network, config = io.maboss_from_logical(model).value
 assert type(network) is io.BndModel and type(config) is io.RunConfigModel

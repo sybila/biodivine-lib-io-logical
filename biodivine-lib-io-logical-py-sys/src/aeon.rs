@@ -84,6 +84,12 @@ class! {
         Ok(annotation.into())
     }
 
+    /// Reads the text after `#!`. Every text is valid.
+    #[staticmethod]
+    fn parse(line: &str) -> Self {
+        Annotation::parse(line).into()
+    }
+
     fn __str__(&self) -> String {
         self.inner.to_string()
     }

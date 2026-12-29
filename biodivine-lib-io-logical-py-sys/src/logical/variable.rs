@@ -24,6 +24,10 @@ class! {
         /// The update function, or `None`.
         update_function: Option<PyUpdateFunction> =
             |it| it.update_function().cloned().map(Into::into);
+        /// Whether the variable has an update function that keeps its level.
+        is_input: bool;
+        /// Whether the variable has an update function that uses no uninterpreted functions.
+        is_fully_specified: bool;
     }
 
     /// Creates a Boolean variable without an update function.

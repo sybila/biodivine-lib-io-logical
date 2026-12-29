@@ -23,6 +23,7 @@ assert repr(model) == "AeonModel(variables=2)"
 
 built = io.AeonModel()
 built.add_annotation(io.AeonAnnotation(["version"], "1"))
+assert io.AeonAnnotation.parse("version: 1") == io.AeonAnnotation(["version"], "1")
 built.add_comment(model.comments[0])
 built.add_regulation(io.AeonRegulation("a", "b", io.AeonSign.Positive))
 built.add_regulation(io.AeonRegulation.unobservable("b", "a", io.AeonSign.Negative))
@@ -279,6 +280,9 @@ fn ginsim() {
 import pathlib, tempfile
 
 model = io.GinsimModel()
+model.set_id("toy")
+assert model.id == "toy"
+fails(io.ModelError, model.set_id, "a b")
 a = io.GinsimVariable("A")
 a.set_name("Gene A")
 a.set_max_level(2)

@@ -5,7 +5,7 @@ use crate::error::{ModelError, ReadError};
 use crate::initial_state::InitialState;
 use crate::parser;
 use crate::update_function::{UpdateFunction, incoming_edges, update_function};
-use crate::variable::Variable;
+use crate::variable::{Variable, check_word};
 use crate::xml::{XmlElement, XmlNode};
 use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Position, Severity, Span};
 use std::collections::BTreeMap;
@@ -376,6 +376,16 @@ impl GinsimModel {
     /// The identifier of the graph.
     pub fn id(&self) -> Option<&str> {
         self.graph.attribute("id")
+    }
+
+    /// Sets the identifier of the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::InvalidText`] when the text is empty or contains whitespace.
+    pub fn set_id(&mut self, id: impl Into<String>) -> Result<(), ModelError> {
+        self.graph.set_attribute("id", Some(check_word(id)?));
+        Ok(())
     }
 
     /// The identifier in the document type declaration, which says the version of the format. For

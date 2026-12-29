@@ -1,8 +1,9 @@
 //! The influences between variables: [`PyRegulation`], [`PySign`] and [`PyEssentiality`].
 
+use super::PyAnnotations;
 use crate::convert::name;
 use crate::macros::{class, enumeration};
-use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign};
+use biodivine_lib_io_logical::{Essentiality, Regulation, Sign};
 use pyo3::prelude::*;
 
 enumeration! {
@@ -43,21 +44,15 @@ class! {
     properties {
         source: &str = |it| it.source().as_str();
         target: &str = |it| it.target().as_str();
-        /// The level of the source from which the regulation is active, or `None`.
-        threshold: Option<u32> = |it| it.threshold().map(Level::value);
         sign: PySign;
         essentiality: PyEssentiality;
+        annotations: PyAnnotations = |it| it.annotations().clone().into();
     }
 
-    /// Creates a regulation without a threshold, and with an unrestricted sign and essentiality.
+    /// Creates a regulation with an unrestricted sign and essentiality.
     #[new]
     fn new(source: &str, target: &str) -> PyResult<Self> {
         Ok(Regulation::new(name(source)?, name(target)?).into())
-    }
-
-    fn with_threshold(&self, threshold: u32) -> Self {
-        let threshold = Level::new(threshold);
-        self.inner.clone().with_threshold(threshold).into()
     }
 
     fn with_sign(&self, sign: PySign) -> Self {
@@ -67,5 +62,11 @@ class! {
     fn with_essentiality(&self, essentiality: PyEssentiality) -> Self {
         let essentiality = essentiality.into();
         self.inner.clone().with_essentiality(essentiality).into()
+    }
+
+    fn with_annotations(&self, annotations: PyAnnotations) -> Self {
+        let mut regulation = self.inner.clone();
+        *regulation.annotations_mut() = annotations.into();
+        regulation.into()
     }
 }

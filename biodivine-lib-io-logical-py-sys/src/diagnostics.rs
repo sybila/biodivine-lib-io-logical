@@ -14,6 +14,9 @@ enumeration! {
         Error,
         /// The input or the model can be used, but it is probably not what was intended.
         Warning,
+        /// This is not a problem, but it says more about the result, for example that a property could
+        /// not be decided.
+        Info,
     }
 }
 
