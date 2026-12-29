@@ -46,18 +46,21 @@
 //! # Annotations
 //!
 //! The annotations of the file (`#!layout:color:red`) are [`Property`](crate::Property) values. They
-//! belong to the model, unless their path starts with an object that exists: `variable:a:...`,
-//! `regulation:a:b:...` or `function:f:...`. The object is then not a part of the property. The
-//! annotation `#!name:...` is the name of the model.
+//! belong to the model, unless their path starts with another object: `variable:a:...`,
+//! `regulation:a:b:...` or `function:f:...`. The object is then not a part of the property. When it is
+//! not in the model, the annotation is not included. The annotation `#!name:...` is the name of the
+//! model.
 //!
 //! They are written in the same way. A value with several lines is written as one annotation for each
-//! line. Links, notes and the history of the model are not included.
+//! line. Links, notes and the history of the model are not included. The same holds for properties of
+//! the model whose path starts with `variable`, `regulation` or `function`, because they would be read
+//! as properties of another object.
 //!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the path of a property |
 //! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables or functions replace a multi-valued one, as in [`LogicalModel::boolean_encoding`] |
 //! | `comments-dropped` | report | the common model has no comments |
@@ -73,6 +76,7 @@
 //! | `regulations-added` | report | an update function uses variables without a regulation |
 //! | `renamed` | report | the format does not allow a name |
 //! | `sign-changed` | report | a dual sign is written as an unrestricted one |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
@@ -158,7 +162,7 @@ pub fn to_logical(model: &AeonModel) -> Result<Conversion<LogicalModel>, Convers
         result.regulations.push(regulation);
     }
     log.dropped("comments-dropped", model.comments().count(), "comment");
-    annotations::read(model.annotations().cloned(), &mut result);
+    annotations::read(model.annotations().cloned(), &mut result, &mut log);
     log.finish(result)
 }
 

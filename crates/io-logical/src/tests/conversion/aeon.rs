@@ -146,7 +146,7 @@ fn unsupported_requirements_are_written_as_unrestricted() {
 
 #[test]
 fn annotations_belong_to_the_objects_in_their_path() {
-    let file = "#!name:Toggle\n#!layout:a:1,2\n#!variable:c:x:1\n#!variable:a:color:red\n\
+    let file = "#!name:Toggle\n#!layout:a:1,2\n#!variable:a:color:red\n\
                 #!variable:a:blue\n#!regulation:a:b:source:#`doi:1`#\n#!function:f:kind:unknown\n\
                 a -> b\n$b: f(a)\n";
     let mut model = to_logical(&parse(file)).unwrap().into_value();
@@ -162,9 +162,7 @@ fn annotations_belong_to_the_objects_in_their_path() {
         assert_eq!(properties(annotations), expected.collect::<Vec<_>>());
     };
     assert_eq!(model.name(), Some("Toggle"));
-    // There is no variable `c`.
-    let of_model = [("layout/a", "1,2"), ("variable/c/x", "1")];
-    expect(model.annotations(), &of_model);
+    expect(model.annotations(), &[("layout/a", "1,2")]);
     let of_a = [("color", "red"), ("", "blue")];
     expect(find(&model, "a").annotations(), &of_a);
     expect(model.regulations()[0].annotations(), &[("source", "doi:1")]);
@@ -180,6 +178,32 @@ fn annotations_belong_to_the_objects_in_their_path() {
     ] {
         assert!(written.contains(line), "{written}");
     }
+}
+
+#[test]
+fn annotations_of_missing_objects_are_reported() {
+    let read = |annotations: &str| {
+        let result = to_logical(&parse(&format!("{annotations}a -> b\n$b: f(a)\n"))).unwrap();
+        assert_eq!(result.value().annotations(), &Annotations::default());
+        report(Ok(result))
+    };
+    assert_eq!(
+        read("#!variable:c:x:1\n"),
+        [
+            "1 annotation is not included, because the model has no such object: `variable:c` \
+             [unknown-annotation-target]"
+        ]
+    );
+    let several = "#!variable:c:x:1\n#!variable:c:y:1\n#!regulation:b:a:x:1\n#!function:a:1\n\
+                   #!variable:c\n#!regulation:a:1\n#!variable:f:1\n";
+    assert_eq!(
+        read(several),
+        [
+            "7 annotations are not included, because the model has no such object: `variable:c`, \
+             `regulation:b:a`, `function:a`, `variable`, `regulation:a`, ... \
+             [unknown-annotation-target]"
+        ]
+    );
 }
 
 #[test]
@@ -207,7 +231,7 @@ fn annotations_that_are_not_possible_are_reported() {
 }
 
 #[test]
-fn annotations_of_the_model_do_not_move_to_added_regulations() {
+fn annotations_of_the_model_do_not_move_to_other_objects() {
     let mut model = model(&[
         ("a", 1, None),
         ("b", 1, Some(UpdateFunction::boolean(at_least("a", 1)))),
