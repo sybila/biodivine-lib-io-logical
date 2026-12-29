@@ -28,6 +28,7 @@ pub(crate) fn prepare(
     log.dropped_functions(model);
 
     let mut model = model.clone();
+    model.remove_unused_functions();
     report_encoding(&model, options.dynamics(), log);
     replace_missing(&mut model, log);
     if !is_boolean(&model) {

@@ -287,8 +287,8 @@ pub fn from_logical(
     let original = model;
     let replace_missing = replace_missing_functions;
     let mut model = boolean::prepare(original, options, is_valid_name, replace_missing, &mut log)?;
-    let used: HashSet<FunctionName> = model.used_functions().into_iter().cloned().collect();
-    model.functions.retain(|it| used.contains(it.name()));
+    // The Boolean encoding can remove the only use of a function.
+    model.remove_unused_functions();
     rename_functions(&mut model, options.renaming(), is_valid_name, &mut log);
     log.check()?;
     log.dropped_initial_levels(&model);

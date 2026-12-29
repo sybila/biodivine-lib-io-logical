@@ -440,6 +440,18 @@ impl LogicalModel {
         result
     }
 
+    /// Removes the uninterpreted functions that are declared, but not used.
+    pub(crate) fn remove_unused_functions(&mut self) {
+        let used = self.used_functions();
+        let is_used: Vec<bool> = self
+            .functions
+            .iter()
+            .map(|it| used.contains(it.name()))
+            .collect();
+        let mut is_used = is_used.into_iter();
+        self.functions.retain(|_| is_used.next() == Some(true));
+    }
+
     /// Whether all variables are [fully specified](Variable::is_fully_specified). The model is
     /// *partially specified* when some of them are not.
     ///
