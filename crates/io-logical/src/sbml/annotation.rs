@@ -3,7 +3,8 @@
 
 use super::read::Losses;
 use super::write::Writer;
-use crate::{Annotation, Annotations, Person};
+use super::{CREATED, MODIFIED};
+use crate::{Annotation, Annotations, ModelHistory, Person, Property};
 use biodivine_lib_sbml::xml::XmlElement;
 use biodivine_lib_xml_dom::Element;
 
@@ -49,6 +50,51 @@ pub(super) enum Subject {
     Variable,
 }
 
+/// The content of the notes and the annotation of an element.
+#[derive(Default, Clone)]
+pub(super) struct Description {
+    pub(super) annotations: Annotations,
+    pub(super) history: ModelHistory,
+}
+
+impl Description {
+    /// Turns the history into annotations, for elements other than the model. Counts the people, which
+    /// are not included.
+    pub(super) fn into_annotations(self, losses: &mut Losses) -> Annotations {
+        let mut annotations = self.annotations;
+        let history = self.history;
+        losses.people += history.creators.len() + history.contributors.len();
+        for (key, date) in [(CREATED, history.created), (MODIFIED, history.modified)] {
+            let property = date.map(|date| Property::new([key], date));
+            annotations.properties.extend(property);
+        }
+        annotations
+    }
+
+    /// The opposite of [`Description::into_annotations`]. The properties of the result are the ones
+    /// that are not dates.
+    pub(super) fn from_annotations(annotations: &Annotations) -> Self {
+        let mut history = ModelHistory::default();
+        let mut annotations = annotations.clone();
+        annotations.properties.retain(|property| {
+            let date = match property.path() {
+                [key] if key == CREATED => &mut history.created,
+                [key] if key == MODIFIED => &mut history.modified,
+                _ => return true,
+            };
+            let is_date = date.is_none() && !property.value().trim().is_empty();
+            if is_date {
+                *date = Some(property.value().to_owned());
+            }
+            !is_date
+        });
+        Self {
+            annotations,
+            history,
+        }
+    }
+}
+
 /// The vocabulary in which a qualifier is written.
 fn vocabulary(subject: Subject, qualifier: &str) -> (&'static str, &'static str) {
     if subject == Subject::Model && MODEL_QUALIFIERS.contains(&qualifier) {
@@ -59,7 +105,7 @@ fn vocabulary(subject: Subject, qualifier: &str) -> (&'static str, &'static str)
 }
 
 /// Adds the paragraphs of a `notes` element.
-pub(super) fn read_notes(notes: &XmlElement, result: &mut Annotations, losses: &mut Losses) {
+pub(super) fn read_notes(notes: &XmlElement, result: &mut Description, losses: &mut Losses) {
     let mut container = notes.clone();
     while let [only] = container.child_elements().as_slice()
         && matches!(only.tag_name().as_str(), "html" | "body")
@@ -84,7 +130,7 @@ pub(super) fn read_notes(notes: &XmlElement, result: &mut Annotations, losses: &
     for block in blocks {
         let text = block.text_content().trim().to_owned();
         if !text.is_empty() {
-            result.notes.push(text);
+            result.annotations.notes.push(text);
         }
     }
 }
@@ -93,7 +139,7 @@ pub(super) fn read_notes(notes: &XmlElement, result: &mut Annotations, losses: &
 pub(super) fn read_annotation(
     annotation: &XmlElement,
     subject: Subject,
-    result: &mut Annotations,
+    result: &mut Description,
     losses: &mut Losses,
 ) {
     for rdf in annotation.child_elements() {
@@ -116,7 +162,7 @@ pub(super) fn read_annotation(
 fn read_property(
     property: &XmlElement,
     subject: Subject,
-    result: &mut Annotations,
+    result: &mut Description,
     losses: &mut Losses,
 ) {
     let url = property.namespace_url();
@@ -137,16 +183,17 @@ fn read_property(
             losses.vocabularies += resources.len();
         }
         let links = resources.into_iter().map(|it| Annotation::new(&name, it));
-        result.links.extend(links);
+        result.annotations.links.extend(links);
         return;
     }
     let is_known = url == TERMS.1 || url == ELEMENTS_URL;
-    let date = || Some(property.text_content().trim().to_owned());
+    let date = || Some(property.text_content().trim().to_owned()).filter(|it| !it.is_empty());
+    let history = &mut result.history;
     match name.as_str() {
-        "creator" if is_known => result.creators.extend(read_people(property, losses)),
-        "contributor" if is_known => result.contributors.extend(read_people(property, losses)),
-        "created" if is_known && result.created.is_none() => result.created = date(),
-        "modified" if is_known && result.modified.is_none() => result.modified = date(),
+        "creator" if is_known => history.creators.extend(read_people(property, losses)),
+        "contributor" if is_known => history.contributors.extend(read_people(property, losses)),
+        "created" if is_known && history.created.is_none() => history.created = date(),
+        "modified" if is_known && history.modified.is_none() => history.modified = date(),
         _ => losses.drop_element(property),
     }
 }
@@ -187,14 +234,20 @@ fn read_people(property: &XmlElement, losses: &mut Losses) -> Vec<Person> {
     people
 }
 
-/// Writes notes and annotations as children of `parent`. The `meta_id` has to be unique.
+/// Writes notes and annotations as children of `parent`. The `meta_id` has to be unique. The format has
+/// no properties, so they are only counted.
 pub(super) fn write_annotations(
     writer: &mut Writer,
     parent: &Element,
-    annotations: &Annotations,
+    description: &Description,
     subject: Subject,
     meta_id: &str,
 ) {
+    let Description {
+        annotations,
+        history,
+    } = description;
+    writer.dropped_properties += annotations.properties.len();
     if !annotations.notes.is_empty() {
         let notes = writer.core(parent, "notes");
         let body = writer.child(&notes, HTML, "body");
@@ -203,11 +256,7 @@ pub(super) fn write_annotations(
             writer.text(&paragraph, note);
         }
     }
-    let only_notes = Annotations {
-        notes: annotations.notes.clone(),
-        ..Annotations::new()
-    };
-    if *annotations == only_notes {
+    if annotations.links.is_empty() && history.is_empty() {
         return;
     }
     writer.attribute(parent, "metaid", meta_id);
@@ -218,16 +267,11 @@ pub(super) fn write_annotations(
     }
     let description = writer.child(&rdf, RDF, "Description");
     writer.qualified_attribute(&description, RDF, "about", &format!("#{meta_id}"));
-    write_people(writer, &description, "creator", &annotations.creators);
-    write_people(
-        writer,
-        &description,
-        "contributor",
-        &annotations.contributors,
-    );
+    write_people(writer, &description, "creator", &history.creators);
+    write_people(writer, &description, "contributor", &history.contributors);
     let dates = [
-        ("created", &annotations.created),
-        ("modified", &annotations.modified),
+        ("created", &history.created),
+        ("modified", &history.modified),
     ];
     for (name, date) in dates {
         if let Some(date) = date {

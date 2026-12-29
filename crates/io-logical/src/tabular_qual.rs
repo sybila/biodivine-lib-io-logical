@@ -37,19 +37,24 @@
 //! - When a species has a rule or an initial level above its maximum level, the maximum is raised.
 //!   One of the official examples has this mistake: the column `MaxLevel` is 1 everywhere, but the
 //!   rules use the levels 2 and 3.
-//! - Interactions are regulations. The common model has no annotations of transitions and
-//!   interactions, so they are added to the annotations of the target.
-//! - These fields of the sheet *Model* are annotations of the model:
+//! - Interactions are regulations. Several interactions with the same source and target are one
+//!   regulation, with the sign [`Sign::Dual`] if some of them are positive and others negative.
+//! - The common model has no annotations of transitions, so they are added to the annotations of the
+//!   target.
+//! - The fields of the sheet *Model* are the name, the history and the annotations of the model:
 //!
-//!   | field | annotation |
+//!   | field | content of the model |
 //!   | --- | --- |
 //!   | `Model_source` | a link with the qualifier `is` |
 //!   | `Publication` | a link with the qualifier `isDescribedBy` |
 //!   | `Origin_publication`, `Origin_model` | a link with the qualifier `isDerivedFrom` |
 //!   | `Taxon` | a link with the qualifier `hasTaxon` |
 //!   | `Biological_process` | a link with the qualifier `isVersionOf` |
-//!   | `Creator1`, `Contributor1`, … | a [`Person`] |
-//!   | `Created`, `Modified`, `Notes1`, … | the dates and notes |
+//!   | `Model_ID`, `Version` | a [`Property`] with the path `id` or `version` |
+//!   | `Name` | the name |
+//!   | `Creator1`, `Contributor1`, … | a [`Person`] in the [`ModelHistory`] |
+//!   | `Created`, `Modified` | the dates in the [`ModelHistory`] |
+//!   | `Notes1`, … | the notes |
 //!
 //! # To TabularQual
 //!
@@ -72,19 +77,20 @@
 //! | code | kind | meaning |
 //! | --- | --- | --- |
 //! | `annotations-dropped` | report | the format cannot express an annotation |
-//! | `annotations-moved` | report | annotations of transitions and interactions are added to the target |
+//! | `annotations-moved` | report | annotations of transitions are added to the target |
 //! | `comments-dropped` | report | the common model has no comments |
 //! | `compartments-dropped` | report | the common model has no compartments |
 //! | `constants-dropped` | report | the common model does not say that a species is constant |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format cannot express a person in the history of the model |
 //! | `maximum-level-raised` | report | a species uses levels above its maximum level |
 //! | `model-fields-dropped` | report | the common model has no such information about the model |
 //! | `operators-replaced` | report | a rule has operators that the common model does not have |
 //! | `origins-merged` | report | the common model does not distinguish original models and publications |
+//! | `regulations-merged` | report | there are several interactions with the same source and target |
 //! | `renamed` | report | the format does not allow a name, or two species have the same name |
 //! | `species-types-dropped` | report | the common model has no types of species |
-//! | `thresholds-dropped` | report | the format has no thresholds of regulations |
 //! | `transition-names-dropped` | report | the common model has no ids and names of transitions |
 //! | `unknown-content-dropped` | report | a sheet or a column is not a part of the format |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
@@ -100,13 +106,14 @@
 
 use crate::conversion::boolean::{Expansion, Syntax, TooLarge, no_span};
 use crate::conversion::levels::{Reader, normalize_functions, remove_input_functions, set_levels};
-use crate::conversion::log::{Log, count_people_and_dates};
+use crate::conversion::log::{Log, count_history};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
-use crate::unique_names::UniqueNames;
+use crate::conversion::regulations::merge_regulations;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{
     Annotation, Annotations, ComparisonOperator, Condition, Conversion, ConversionError,
-    ConversionOptions, Level, LogicalModel, Person, Regulation, Sign, Term, UpdateFunction,
-    Variable, VariableName,
+    ConversionOptions, Level, LogicalModel, ModelHistory, Person, Property, Regulation, Sign, Term,
+    UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_tabular_qual as format;
@@ -126,6 +133,9 @@ const LINK_FIELDS: [(&str, &str); 6] = [
     ("Taxon", "hasTaxon"),
     ("Biological_process", "isVersionOf"),
 ];
+
+/// The fields of the sheet *Model* that are properties, and their paths.
+const PROPERTY_FIELDS: [(&str, &str); 2] = [("Model_ID", "id"), ("Version", "version")];
 
 /// Converts a TabularQual model to the common model. See the [module](self) for the details.
 ///
@@ -175,32 +185,30 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
     }
 
     let mut moved = 0;
-    let mut move_annotations = |variable: &mut Variable, annotations| {
-        let annotations: Annotations = annotations;
-        moved += annotations.links.len() + annotations.notes.len();
-        variable.annotations_mut().links.extend(annotations.links);
-        variable.annotations_mut().notes.extend(annotations.notes);
-    };
     for transition in model.transitions() {
-        let annotations = read_annotations(transition.annotations(), transition.notes());
-        let target = &mut result.variables[position(transition.target())];
-        move_annotations(target, annotations);
+        let added = read_annotations(transition.annotations(), transition.notes());
+        moved += added.links.len() + added.notes.len();
+        let target = position(transition.target());
+        let annotations = result.variables[target].annotations_mut();
+        annotations.links.extend(added.links);
+        annotations.notes.extend(added.notes);
     }
+    let mut regulations = Vec::new();
     for interaction in model.interactions() {
-        let source = result.variables[position(interaction.source())].name();
-        let source = source.clone();
-        let target = &mut result.variables[position(interaction.target())];
-        let regulation = Regulation::new(source, target.name().clone());
+        let [source, target] = [interaction.source(), interaction.target()]
+            .map(|it| result.variables[position(it)].name().clone());
         let sign = match interaction.sign() {
             Some(format::Sign::Positive) => Sign::Positive,
             Some(format::Sign::Negative) => Sign::Negative,
             Some(format::Sign::Dual) => Sign::Dual,
             Some(format::Sign::Unknown) | None => Sign::Unrestricted,
         };
-        result.regulations.push(regulation.with_sign(sign));
-        let annotations = read_annotations(interaction.annotations(), interaction.notes());
-        move_annotations(target, annotations);
+        let mut regulation = Regulation::new(source, target).with_sign(sign);
+        *regulation.annotations_mut() =
+            read_annotations(interaction.annotations(), interaction.notes());
+        regulations.push(regulation);
     }
+    result.regulations = merge_regulations(&regulations, &mut log);
     let regulated = result.regulations.iter().map(Regulation::target);
     let regulated: HashSet<&VariableName> = regulated.collect();
     for variable in &mut result.variables {
@@ -211,12 +219,10 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
         }
     }
     if moved > 0 {
-        let message = format!(
-            "annotations of transitions and interactions are added to their targets ({moved})"
-        );
+        let message = format!("annotations of transitions are added to their targets ({moved})");
         log.report("annotations-moved", None, message);
     }
-    *result.annotations_mut() = read_info(model.info(), &mut log);
+    read_info(model.info(), &mut result, &mut log);
     report_dropped_cells(model, &mut log);
     log.finish(result)
 }
@@ -264,32 +270,44 @@ fn read_annotations<'a>(
     }
 }
 
-fn read_info(info: &ModelInfo, log: &mut Log) -> Annotations {
-    let mut result = Annotations::new();
+/// Reads the name, the history and the annotations of the model.
+fn read_info(info: &ModelInfo, model: &mut LogicalModel, log: &mut Log) {
+    let field = |name: &str| info.field(name).map(str::to_owned);
+    let mut annotations = Annotations::new();
     for (field, qualifier) in LINK_FIELDS {
         let resources = info.field(field).unwrap_or_default().split(',');
         let resources = resources.map(str::trim).filter(|it| !it.is_empty());
         let links = resources.map(|resource| Annotation::new(qualifier, resource));
-        result.links.extend(links);
+        annotations.links.extend(links);
     }
     if info.field("Origin_model").is_some() {
         let message = "`Origin_model` and `Origin_publication` have the same qualifier";
         log.report("origins-merged", None, message);
     }
-    result.notes = info.notes().map(str::to_owned).collect();
-    result.creators = info.creators().map(read_person).collect();
-    result.contributors = info.contributors().map(read_person).collect();
-    result.created = info.field("Created").map(str::to_owned);
-    result.modified = info.field("Modified").map(str::to_owned);
+    annotations.notes = info.notes().map(str::to_owned).collect();
+    let properties = PROPERTY_FIELDS.iter();
+    let properties = properties.filter_map(|(name, key)| Some(Property::new([*key], field(name)?)));
+    annotations.properties = properties.collect();
+    let history = ModelHistory {
+        creators: info.creators().map(read_person).collect(),
+        contributors: info.contributors().map(read_person).collect(),
+        created: field("Created"),
+        modified: field("Modified"),
+    };
 
-    let used = LINK_FIELDS
-        .iter()
-        .filter(|(field, _)| info.field(field).is_some());
-    let used = used.count() + result.notes.len() + count_people_and_dates(&result);
+    let links = LINK_FIELDS.iter();
+    let links = links.filter(|(field, _)| info.field(field).is_some());
+    let used = links.count()
+        + annotations.notes.len()
+        + annotations.properties.len()
+        + count_history(&history)
+        + usize::from(info.name().is_some());
     let comments = usize::from(info.field("Comments").is_some());
     let dropped = info.fields().count() - used - comments;
     log.dropped("model-fields-dropped", dropped, "model field");
-    result
+    model.set_name(info.name().map(str::to_owned));
+    *model.history_mut() = history;
+    *model.annotations_mut() = annotations;
 }
 
 /// Reports the cells and sheets that the common model cannot express.
@@ -409,13 +427,18 @@ pub fn from_logical(
             Sign::Dual => format::Sign::Dual,
             Sign::Unrestricted => format::Sign::Unknown,
         }));
+        let annotations = regulation.annotations();
+        for link in find_valid_links(annotations, &mut dropped) {
+            interaction.add_annotation(link.qualifier(), link.resource());
+        }
+        for note in &annotations.notes {
+            interaction.add_note(note);
+        }
         let added = result.add_interaction(interaction);
         added.expect("the model has all variables of the regulations");
     }
-    let thresholds = model.regulations().iter().filter_map(Regulation::threshold);
-    log.dropped("thresholds-dropped", thresholds.count(), "threshold");
     log.dropped_essentiality(&model);
-    write_info(model.annotations(), result.info_mut(), &mut dropped);
+    write_info(&model, result.info_mut(), &mut dropped, &mut log);
     log.dropped("annotations-dropped", dropped, "annotation");
     log.finish(result)
 }
@@ -434,6 +457,17 @@ fn is_valid_link(link: &Annotation) -> bool {
     is_valid(link.qualifier()) && is_valid(link.resource()) && !link.resource().contains(',')
 }
 
+/// The links that can be written to a table. Counts the other annotations, except for the notes.
+fn find_valid_links<'a>(annotations: &'a Annotations, dropped: &mut usize) -> Vec<&'a Annotation> {
+    let links: Vec<&Annotation> = annotations
+        .links
+        .iter()
+        .filter(|it| is_valid_link(it))
+        .collect();
+    *dropped += annotations.links.len() - links.len() + annotations.properties.len();
+    links
+}
+
 /// Writes a variable without its update function. Counts the annotations that cannot be written.
 fn write_species(variable: &Variable, dropped: &mut usize) -> Species {
     let mut species = Species::new(variable.name().as_str());
@@ -441,17 +475,12 @@ fn write_species(variable: &Variable, dropped: &mut usize) -> Species {
     species.set_max_level(Some(variable.max_level().value()));
     species.set_initial_level(variable.initial_level().map(Level::value));
     let annotations = variable.annotations();
-    for link in &annotations.links {
-        if is_valid_link(link) {
-            species.add_annotation(link.qualifier(), link.resource());
-        } else {
-            *dropped += 1;
-        }
+    for link in find_valid_links(annotations, dropped) {
+        species.add_annotation(link.qualifier(), link.resource());
     }
     for note in &annotations.notes {
         species.add_note(note);
     }
-    *dropped += count_people_and_dates(annotations);
     species
 }
 
@@ -513,8 +542,10 @@ fn write_comparison(
     Expression::infix(variable, operator.to_string(), level)
 }
 
-/// Writes the annotations of the model. Counts the ones that cannot be written.
-fn write_info(annotations: &Annotations, info: &mut ModelInfo, dropped: &mut usize) {
+/// Writes the name, the history and the annotations of the model. Counts the annotations that cannot
+/// be written.
+fn write_info(model: &LogicalModel, info: &mut ModelInfo, dropped: &mut usize, log: &mut Log) {
+    let (annotations, history) = (model.annotations(), model.history());
     let mut fields: Vec<(&str, Vec<&str>)> = Vec::new();
     for link in &annotations.links {
         let mut known = LINK_FIELDS.iter();
@@ -534,26 +565,42 @@ fn write_info(annotations: &Annotations, info: &mut ModelInfo, dropped: &mut usi
             .iter()
             .map(|(field, resources)| (*field, resources.join(", "))),
     );
-    texts.extend(annotations.created.clone().map(|date| ("Created", date)));
-    texts.extend(annotations.modified.clone().map(|date| ("Modified", date)));
+    texts.extend(model.name().map(|name| ("Name", name.to_owned())));
+    texts.extend(history.created.clone().map(|date| ("Created", date)));
+    texts.extend(history.modified.clone().map(|date| ("Modified", date)));
+    for property in &annotations.properties {
+        let value = property.value();
+        let mut field = PROPERTY_FIELDS.iter();
+        let field = field
+            .find(|(_, key)| property.path() == [*key])
+            .map(|it| it.0);
+        // A cell cannot be empty, or have spaces around the text.
+        let is_valid = !value.is_empty() && value.trim() == value;
+        match field.filter(|it| is_valid && texts.iter().all(|(field, _)| field != it)) {
+            Some(field) => texts.push((field, value.to_owned())),
+            None => *dropped += 1,
+        }
+    }
     for (field, text) in texts {
         info.set_field(field, &text).expect("the field has a name");
     }
     for note in &annotations.notes {
         info.add_note(note);
     }
+    let mut dropped_people = 0;
     for (people, add) in [
         (
-            &annotations.creators,
+            &history.creators,
             ModelInfo::add_creator as fn(&mut ModelInfo, &str),
         ),
-        (&annotations.contributors, ModelInfo::add_contributor),
+        (&history.contributors, ModelInfo::add_contributor),
     ] {
         for person in people {
             match write_person(person) {
                 Some(person) => add(info, &person),
-                None => *dropped += 1,
+                None => dropped_people += 1,
             }
         }
     }
+    log.dropped_history(dropped_people);
 }

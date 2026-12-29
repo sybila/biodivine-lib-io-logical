@@ -8,7 +8,7 @@
 //!
 //! ```
 //! use biodivine_lib_io_bma::BmaModel;
-//! use biodivine_lib_io_logical::{ConversionOptions, VariableName, bma, bnet};
+//! use biodivine_lib_io_logical::{ConversionOptions, bma};
 //!
 //! let file = r#"{"Model": {
 //!     "Variables": [
@@ -25,7 +25,7 @@
 //! let model = bma::to_logical(&file).expect("the functions are small").into_value();
 //!
 //! // Level 2 is selected for `a >= 1 & !(b >= 1)`, and level 1 for `a >= 1 & !(b >= 2)`.
-//! let b = model.find_variable(&VariableName::new("b").expect("not empty")).expect("it exists");
+//! let b = &model.variables()[1];
 //! assert_eq!(b.update_function().expect("it has a function").terms().len(), 2);
 //!
 //! let options = ConversionOptions::default();
@@ -82,20 +82,19 @@
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has only notes, but no other annotations |
+//! | `annotations-dropped` | report | the format has only notes of variables and of the model, but no other annotations |
 //! | `display-names-dropped` | report | the format has one name for each variable |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
 //! | `initial-levels-dropped` | report | the format has no initial levels |
 //! | `layout-dropped` | report | the common model has no layout |
 //! | `metadata-dropped` | report | the common model has no other data of the file |
-//! | `model-name-dropped` | report | the common model has no name of the whole model |
 //! | `range-shifted` | report | the levels of a variable do not start at zero |
 //! | `regulations-added` | report | an update function uses variables without a regulation |
 //! | `regulations-merged` | report | several regulations have the same source and target |
 //! | `renamed` | report | a name is empty or repeated |
 //! | `sign-changed` | report | the sign of a regulation is not known |
-//! | `thresholds-dropped` | report | the format has no thresholds of regulations |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `duplicate-variable` | error | several variables have the same id |
 //! | `evaluation-failed` | error | an update function has no value, for example because it divides by zero |
@@ -117,10 +116,10 @@ use crate::bma::writer::Writer;
 use crate::conversion::boolean::{Expansion, TooLarge, require_functions};
 use crate::conversion::log::Log;
 use crate::conversion::regulations::{add_missing_regulations, merge_regulations};
-use crate::unique_names::UniqueNames;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{
-    Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, Regulation,
-    Sign, Term, UpdateFunction, Variable, VariableName,
+    Annotations, Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel,
+    Regulation, Sign, Term, UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_bma::update_function::BmaUpdateFunction;
 use biodivine_lib_io_bma::{
@@ -217,8 +216,9 @@ pub fn to_logical(model: &BmaModel) -> Result<Conversion<LogicalModel>, Conversi
         + usize::from(layout.pan().is_some());
     log.dropped("layout-dropped", elements, "layout element");
     log.dropped("metadata-dropped", model.metadata().len(), "metadata field");
-    let has_name = usize::from(!network.name().is_empty());
-    log.dropped("model-name-dropped", has_name, "name of the model");
+    if !network.name().is_empty() {
+        result.set_name(Some(network.name().to_owned()));
+    }
     log.finish(result)
 }
 
@@ -316,7 +316,7 @@ fn read_regulations(
     result
 }
 
-fn read_description(description: &str, annotations: &mut crate::Annotations) {
+fn read_description(description: &str, annotations: &mut Annotations) {
     if !description.is_empty() {
         annotations.notes.push(description.to_owned());
     }
@@ -375,14 +375,14 @@ pub fn from_logical(
     log.check_structure(model)?;
     let mut model = model.clone();
     require_functions(&mut model, &mut log);
-    let mut regulations = merge_regulations(model.regulations(), &mut log);
+    let mut regulations = model.regulations().to_vec();
     let mut written = write_functions(&model, &mut log);
     log.check()?;
 
     for variable in model.variables() {
         let name = variable.name();
         // Variables with a single level have a constant function, which does not need a regulation.
-        let is_input = variable.max_level() > Level::ZERO && model.is_input(name);
+        let is_input = variable.max_level() > Level::ZERO && variable.is_input();
         let mut own = regulations.iter().filter(|it| it.target() == name);
         if is_input && own.all(|it| it.source() != name) {
             let itself = Regulation::new(name.clone(), name.clone());
@@ -442,7 +442,8 @@ pub fn from_logical(
             Some(function),
         ));
     }
-    let network = BmaNetwork::new(variables, relationships);
+    let mut network = BmaNetwork::new(variables, relationships);
+    network.set_name(model.name().unwrap_or_default());
     let result = BmaModel::new(network, create_layout(&model), BTreeMap::new());
     log.finish(result)
 }
@@ -485,15 +486,9 @@ fn write_functions(
 
 fn report_dropped(model: &LogicalModel, log: &mut Log) {
     log.dropped_initial_levels(model);
-    let mut without_notes = model.clone();
-    without_notes.annotations_mut().notes.clear();
-    for variable in &mut without_notes.variables {
-        variable.annotations_mut().notes.clear();
-    }
-    log.dropped_descriptions(&without_notes);
-    let regulations = model.regulations();
-    let thresholds = regulations.iter().filter(|it| it.threshold().is_some());
-    log.dropped("thresholds-dropped", thresholds.count(), "threshold");
+    let notes = model.variables().iter().map(|it| it.annotations());
+    let notes = notes.chain([model.annotations()]).map(|it| it.notes.len());
+    log.dropped_details(model, notes.sum());
     log.dropped_essentiality(model);
 }
 

@@ -35,7 +35,7 @@ lives at the top level so that it can depend on the whole workspace as one unit.
 
 ```text
 io-core <- format crates <- io-logical -> biodivine-lib-sbml, biodivine-lib-io-bma,
-                                        -> biodivine-lib-xml-dom
+                                        -> biodivine-lib-xml-dom, biodivine-lib-bdd
 ```
 
 - A format crate depends on `io-core` and on nothing else from this project — except that
@@ -83,6 +83,11 @@ items, so that the report stays readable. If the
 for it. Everything else that is dropped or rewritten — a comment, a layout position, a renamed
 variable — is a report entry, never a silent loss.
 
+The properties and the name of a model have the same form in all text formats whose comments start
+with `#`: the annotations of `.aeon` files, such as `#!name:Toggle` or `#!variable:a:color:red`. For
+other tools, they are only comments. The path of a property starts with the object that it belongs
+to, and the conversion removes this part, so it is still correct after a variable is renamed.
+
 ## 6. Parsers report problems from the whole file, with positions
 
 A parser recovers at the next line or element and returns all diagnostics together, each with a
@@ -124,12 +129,20 @@ format crate and conversion.
   encoding grows with the cube of the level. Published models use much lower levels.
 - Its update function is missing, or it is an ordered list of `(level, condition)` terms and a default
   level. The first term that holds wins.
-- A missing update function is always an unknown function of the regulators, and an unknown constant
-  when there are none. An input is a variable whose update function is the identity. Many formats
-  have variables without a function that keep their level. A missing function could also have this
-  meaning when nothing regulates the variable, but then its meaning would change with the first
-  regulation. With one rule for all variables, an operation does not need a special case for inputs.
-  The cost is that reading such a format adds an update function that is not in the file.
+- When a variable has no update function, it has some function of its regulators, but it is not known
+  which one. This is the only meaning of a missing function. The cases that need care are:
+
+  | case | update function | regulators | the level of the variable |
+  | --- | --- | --- | --- |
+  | unknown function | missing | some | depends on the regulators in an unknown way |
+  | unknown constant | missing | none | tends to one level, but it is not known to which one |
+  | input | the identity (`x` tends to `x`) | itself, if listed | keeps its initial value |
+
+  In many file formats, a variable without a function and without regulators is an input. The model
+  does not use this rule, because a missing function would then have two meanings. For example, `x`
+  would keep its level, but after adding the regulation `a -> x`, it would have an unknown function
+  of `a`. Instead, inputs are explicit: reading such a format gives them the identity function,
+  although it is not in the file.
 - There are two kinds of expressions. A *level expression* has a level: it is a variable, a call of an
   uninterpreted function, or a condition (with the level 1 or 0). A *condition* is true or false: it
   is a comparison of a level expression with a constant, or a combination of conditions by "and",
@@ -140,20 +153,62 @@ format crate and conversion.
   everything is Boolean. More levels are necessary to describe the unknown function of a
   multi-valued variable. The `.aeon` format has no declarations, but with them, a wrong name or a
   missing argument is an error instead of a second unknown function.
+- Variables and functions have separate types of names (`VariableName` and `FunctionName`). Both can
+  be any text that is not empty. The names are independent, so a variable and a function can have
+  the same one, and with two types it is not possible to use one in place of the other by mistake.
 - `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
   is a separate operation, because a missing function and a named one are different things in the
   files, and most conversions should report the first one as it is.
-- A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
+- A regulation has a source, a target, a sign (positive, negative, dual,
   unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
   have the same meaning for known and unknown functions. Every sign is correct for a source without
   influence, so a regulation can be both dual and inessential.
+- There is at most one regulation with the same source and target. Some formats use a positive and a
+  negative regulation to describe an effect in both directions, which is a single dual regulation in
+  the model.
+- Regulations have no thresholds, which are the levels of the source at which the effect starts. The
+  update function already contains these levels, and a second copy could disagree with it. SBML does
+  not require them for the same reason, and for GINsim, they can be computed from the update
+  functions. The cost is that a GINsim file with a different sign for each level is read as a single
+  regulation, and that an unknown function can always use all levels of its regulators. If this is
+  needed later, a list of thresholds can be added to a regulation without a breaking change.
+- The model can have a name. Like the display name of a variable, it is only text for the reader.
+- The model, its variables, its regulations and its function symbols have annotations. Those of
+  regulations are common in SBML and GINsim files, where they describe the mechanism of an
+  interaction.
+- Only the model has a history: its creators, contributors and dates. Published models do not have
+  creators of single variables, and a date of one can be stored as a property.
+- The fields for links, notes and the history follow SBML, which has the most detailed annotations
+  of the supported formats. All other annotations are *properties*: a path of keys and a value, as
+  in the annotations of `.aeon` files. The model does not interpret them, so tools can store their own
+  data without a change of the model. The cost is that a variable name inside of a property does not
+  follow when the variable is renamed.
 - Variables keep the order of the source file.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that
   a model can be built in any order.
-- Validation also finds terms that are in conflict or never used. This is a hard problem in general,
-  so the search has a fixed limit, and it says when it could not decide. It can be cancelled.
+- Validation also finds terms that are in conflict or never used, and regulations that do not agree
+  with the update function. The states in which conditions hold are represented by binary decision
+  diagrams (BDDs) of `biodivine-lib-bdd`. The update functions of published models have small BDDs,
+  while a search through the states is slow for functions with many terms. A SAT solver would only be
+  better for functions that are much larger. BDDs are not visible in the public API, so the library
+  can be replaced or updated without breaking changes.
+- A regulation of a partially specified variable restricts which uninterpreted functions are
+  possible. Validation therefore reports it only when no choice of them agrees with it. To find all
+  such cases, it would have to try all functions, whose number grows too fast with the number of
+  arguments. The check treats the results of different calls as independent instead: it can miss a
+  problem, but it never reports a wrong one.
+- When this check finds no problem, validation looks for functions that agree with all regulations of
+  the variable. It only tries simple ones, such as constants and the "or" of some arguments, but all
+  of them at the same time. If there are none, an issue with the severity *info* says that the result
+  is not known. Most partially specified functions do not need it, so the message is still useful when
+  a model has many of them.
+- The size of a BDD can grow exponentially, so the analysis of each update function has a limit, and
+  validation says when it was reached. The limit counts steps instead of time, because the result for
+  a model must not depend on the speed of the computer. The default is the same everywhere for the
+  same reason. It is low enough for a browser, and applications can choose another one. The analysis
+  can also be cancelled.
 
 ## 9. Rules per format
 
@@ -164,10 +219,10 @@ Each format has its own conventions where the intermediate model needs one:
   because an official example has this mistake.
 - *SBML-qual:* terms keep document order, and conflicting terms give a `conflicting-terms`
   warning. On export, overlapping terms are made disjoint by conjoining each condition with the
-  negation of the earlier ones; terms that are already disjoint are written unchanged.
-  This has a size limit, above which the export fails. A variable that is regulated but has no
-  update function is a transition without a list of terms. The format requires the list, but AEON
-  writes such documents too, and the alternative is to invent a function.
+  negation of the earlier ones. Terms that are already disjoint are written unchanged, and terms that
+  are never used are left out. This has a size limit, above which the export fails. A variable that is
+  regulated but has no update function is a transition without a list of terms. The format requires
+  the list, but AEON writes such documents too, and the alternative is to invent a function.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
 - *Inputs* have identity functions in the intermediate model. They are written in this form to
   `.bnet` and BooleanNet, and in the form that the format has for them to the others. For example, a
@@ -241,10 +296,7 @@ levels in section 8. A conversion to a Boolean format does this only when an opt
 - Edition 2024 and `rust-version = "1.95"` in every crate. The verification script builds with
   1.95, so the floor is checked, not just declared.
 - Parsers are hand-written.
-- The only third-party crates are `thiserror` (errors), `cancel-this` (cancelling a long analysis,
-  as in the other Biodivine libraries), `csv` (CSV), `calamine` (read) and
-  `rust_xlsxwriter` (write) for XLSX, `zip` for archives, and `biodivine-lib-xml-dom` for XML. A
-  new dependency needs a reason in the commit message.
+- There are few dependencies. A new one needs a reason in the commit message.
 - Nothing contacts the network at run time.
 
 ## Current state

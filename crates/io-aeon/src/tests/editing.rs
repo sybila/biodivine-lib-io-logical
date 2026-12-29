@@ -1,7 +1,10 @@
 //! Tests of creating and changing a model.
 
 use super::{function, name, read};
-use crate::{AeonModel, Annotation, Expression, ModelError, Regulation, Sign, Span, VariableName};
+use crate::{
+    AeonModel, Annotation, Expression, InvalidAnnotation, ModelError, Regulation, Sign, Span,
+    VariableName,
+};
 use std::hash::{BuildHasher, RandomState};
 
 #[test]
@@ -167,7 +170,7 @@ fn comments_and_annotations_are_checked() {
     }
     for (key, value) in [("a`b", ""), ("a\n", ""), ("a\r", ""), ("a", "b\nc")] {
         let result = Annotation::new([key], value);
-        assert_eq!(result, Err(ModelError::InvalidAnnotation));
+        assert_eq!(result, Err(InvalidAnnotation));
     }
     for key in ["", " ", "a", "a:b", "é", "#", "!"] {
         for value in [

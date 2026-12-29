@@ -1,5 +1,5 @@
 use super::super::random::Random;
-use super::super::{at_least, call, equal, model, name};
+use super::super::{at_least, call, equal, find, model, name};
 use super::{
     add_descriptions, add_regulation, assert_same_behavior, check_common_errors,
     check_missing_functions, deepest_function, permissive, reasons, report,
@@ -45,8 +45,8 @@ fn a_model_is_the_same_after_writing_and_reading() {
         let converted = write_and_read(&original);
         assert_same_behavior(&expected, &converted);
         for variable in expected.variables() {
-            if variable.max_level() == Level::ONE && expected.is_input(variable.name()) {
-                assert!(converted.is_input(variable.name()));
+            if variable.max_level() == Level::ONE && variable.is_input() {
+                assert!(find(&converted, variable.name().as_str()).is_input());
             }
         }
     }
@@ -169,6 +169,14 @@ fn reports_describe_what_is_different() {
         ]
     );
 
+    let network = "//#!name:A\nnode a { //#!variable:a:color:red\n }";
+    let converted = read(network, "//#!run:5").unwrap();
+    assert!(converted.report().is_empty());
+    assert_eq!(converted.value().name(), Some("A"));
+    let written = from_logical(converted.value(), &permissive()).unwrap();
+    let expected = "//#!name:A\n//#!run:5\n//#!variable:a:color:red\nnode a {\n}\n";
+    assert_eq!(written.value().0.to_string(), expected);
+
     // The report does not depend on the values of the conditional expression.
     for (logic, is_changed) in [
         ("a ? 1 : b", true),
@@ -194,7 +202,7 @@ fn reports_describe_what_is_different() {
         format!("  rate_up = @logic ? $u_{name} : 0;\n  rate_down = @logic ? 0 : $d_{name};\n}}\n")
     };
     let expected = format!(
-        "node _NOT {{\n}}\nnode _true {{\n  logic = !_NOT;\n{}node zero {{\n  logic = 0;\n{}",
+        "//#!name:Model\n//#!key:value\nnode _NOT {{\n}}\nnode _true {{\n  logic = !_NOT;\n{}node zero {{\n  logic = 0;\n{}",
         rates("_true"),
         rates("zero"),
     );
@@ -213,7 +221,8 @@ fn reports_describe_what_is_different() {
              it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
-            "4 annotations are not included [annotations-dropped]",
+            "2 history items are not included [history-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }

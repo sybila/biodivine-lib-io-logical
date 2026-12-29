@@ -1,19 +1,21 @@
 //! Reads the elements of a document.
 
-use super::annotation::{Subject, read_annotation, read_notes};
-use super::element_name;
+use super::annotation::{Description, Subject, read_annotation, read_notes};
 use super::formula::{FormulaError, FormulaReader};
+use super::{CREATED, ID, MODIFIED, VERSION, VERSION_NOTE, element_name};
 use crate::conversion::boolean::Expansion;
+use crate::conversion::levels::{find_starts, max_levels};
 use crate::conversion::log::{Log, count_items};
-use crate::search::{Satisfiability, Search};
+use crate::conversion::regulations::merge_regulations;
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::validation::find_conflict;
 use crate::{
     Annotations, Condition, Conversion, ConversionError, Essentiality, Level, LevelExpression,
-    LogicalModel, Regulation, Sign, Term, UpdateFunction, ValidationIssue, Variable, VariableName,
+    LogicalModel, Property, Regulation, Sign, Term, UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_sbml::qual::{self, TransitionInputEffect, TransitionOutputEffect};
 use biodivine_lib_sbml::xml::{XmlElement, XmlPropertyType};
-use cancel_this::Cancellable;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The content of a document that the common model does not have.
 #[derive(Default)]
@@ -26,6 +28,8 @@ pub(super) struct Losses {
     pub(super) vocabularies: usize,
     attributes: BTreeMap<String, usize>,
     moved_annotations: usize,
+    /// The number of creators and contributors of elements other than the model.
+    pub(super) people: usize,
     /// The number of dates of transitions whose variable already has a date.
     dates: usize,
 }
@@ -64,12 +68,13 @@ impl Losses {
         }
         if self.moved_annotations > 0 {
             let message = format!(
-                "the variables have the annotations of their transitions, inputs, outputs and \
-                 terms (count: {})",
+                "the variables have the annotations of their transitions, outputs and terms \
+                 (count: {})",
                 self.moved_annotations
             );
             log.report("annotations-moved", None, message);
         }
+        log.dropped_history(self.people);
         log.dropped("annotations-dropped", self.dates, "transition date");
         if self.vocabularies > 0 {
             let message = format!(
@@ -88,6 +93,7 @@ struct Input {
     sign: Sign,
     threshold: Option<Level>,
     essentiality: Essentiality,
+    annotations: Annotations,
 }
 
 pub(super) struct Reader {
@@ -101,6 +107,9 @@ pub(super) struct Reader {
     constant: HashSet<usize>,
     /// The variables that are the output of a transition.
     targets: HashSet<usize>,
+    regulations: Vec<Regulation>,
+    /// The thresholds of the inputs for each target and source.
+    thresholds: BTreeMap<(usize, usize), BTreeSet<Level>>,
     expansion: Expansion,
 }
 
@@ -116,6 +125,8 @@ impl Reader {
             without_maximum: HashSet::new(),
             constant: HashSet::new(),
             targets: HashSet::new(),
+            regulations: Vec::new(),
+            thresholds: BTreeMap::new(),
             expansion: Expansion::new(),
         }
     }
@@ -158,6 +169,8 @@ impl Reader {
             }
         }
         self.log.check_structure(&self.model)?;
+        self.model.regulations = merge_regulations(&self.regulations, &mut self.log);
+        self.report_thresholds();
         self.report_conflicts()?;
 
         self.losses.report(&mut self.log);
@@ -167,12 +180,42 @@ impl Reader {
         self.log.finish(self.model)
     }
 
+    /// Reports the thresholds that do not follow from the update functions.
+    fn report_thresholds(&mut self) {
+        let max_levels = max_levels(&self.model);
+        let mut used_by_target = HashMap::new();
+        for ((target, source), thresholds) in &self.thresholds {
+            let target = &self.model.variables[*target];
+            let source = self.model.variables[*source].name();
+            let used = used_by_target
+                .entry(target.name())
+                .or_insert_with(|| find_starts(target, &max_levels));
+            let is_known = |level: &Level| match used.get(source) {
+                Some(levels) => levels.contains(&level.value()),
+                // The lowest thresholds do not say anything.
+                None => *level <= Level::ONE,
+            };
+            if !thresholds.iter().all(is_known) {
+                let message = format!(
+                    "the threshold of the input `{source}` is not a level that the update function \
+                     uses, so it is not included"
+                );
+                self.log
+                    .report("thresholds-dropped", Some(target.name()), message);
+            }
+        }
+    }
+
     /// Reports terms that hold at the same time, because the format does not say which one is used.
     /// One pair of terms for each function is enough.
     fn report_conflicts(&mut self) -> Result<(), ConversionError> {
-        let search = Search::new(&self.model);
+        let declarations = Declarations::new(&self.model);
         for variable in self.model.variables() {
-            match find_conflict(&search, variable) {
+            match find_conflict(
+                variable,
+                &declarations,
+                LogicalModel::DEFAULT_ANALYSIS_LIMIT,
+            ) {
                 Ok(Some(issue)) => {
                     let message = issue.to_string();
                     self.log
@@ -189,8 +232,8 @@ impl Reader {
     }
 
     fn read_model(&mut self, model: &XmlElement) {
-        self.losses.drop_attributes(model, &[]);
-        let mut annotations = Annotations::new();
+        self.losses.drop_attributes(model, &["name"]);
+        let mut description = Description::default();
         let mut species = Vec::new();
         let mut transitions = Vec::new();
         for child in model.child_elements() {
@@ -201,10 +244,23 @@ impl Reader {
                 "listOfTransitions" => transitions.extend(self.items(&child, &["transition"])),
                 // Every document needs a compartment, so this one has no information.
                 "listOfCompartments" if is_plain_compartment(&child) => {}
-                _ => self.read_annotations(&child, Subject::Model, &mut annotations),
+                _ => self.read_annotations(&child, Subject::Model, &mut description),
             }
         }
+        let mut annotations = description.annotations;
+        let attribute = |name: &str| model.get_attribute(name).filter(|it| !it.is_empty());
+        let id = attribute("id").map(|id| Property::new([ID], id));
+        annotations.properties.extend(id);
+        let version = |note: &String| Some(note.strip_prefix(VERSION_NOTE)?.trim().to_owned());
+        let mut notes = annotations.notes.iter().enumerate();
+        if let Some((index, version)) = notes.find_map(|(index, it)| Some((index, version(it)?))) {
+            annotations.notes.remove(index);
+            let version = Property::new([VERSION], version);
+            annotations.properties.push(version);
+        }
         *self.model.annotations_mut() = annotations;
+        *self.model.history_mut() = description.history;
+        self.model.set_name(attribute("name"));
         for (index, species) in species.iter().enumerate() {
             self.read_species(species, &describe(species, index));
         }
@@ -224,7 +280,7 @@ impl Reader {
     }
 
     /// Reads a child element that has notes or annotations. Other elements are not read.
-    fn read_annotations(&mut self, child: &XmlElement, subject: Subject, result: &mut Annotations) {
+    fn read_annotations(&mut self, child: &XmlElement, subject: Subject, result: &mut Description) {
         match element_name(child).as_str() {
             "notes" => read_notes(child, result, &mut self.losses),
             "annotation" => read_annotation(child, subject, result, &mut self.losses),
@@ -284,14 +340,19 @@ impl Reader {
         let mut variable = Variable::new(VariableName::new(&*id).expect("it is not empty"));
         let display_name = species.get_attribute("name");
         variable.set_display_name(display_name.filter(|it| !it.is_empty() && *it != id));
-        let mut annotations = Annotations::new();
+        let mut description = Description::default();
         for child in species.child_elements() {
-            self.read_annotations(&child, Subject::Variable, &mut annotations);
+            self.read_annotations(&child, Subject::Variable, &mut description);
         }
-        *variable.annotations_mut() = annotations;
+        *variable.annotations_mut() = description.into_annotations(&mut self.losses);
 
         let position = self.model.variables.len();
-        self.species.entry(id).or_insert(position);
+        if self.species.contains_key(&id) {
+            let message = format!("there is more than one species `{id}`");
+            self.log.error(Self::INVALID, None, message);
+            return;
+        }
+        self.species.insert(id, position);
         if self.attribute(species, "constant", described) == Some(true) {
             self.constant.insert(position);
         }
@@ -348,7 +409,7 @@ impl Reader {
 
     fn read_transition(&mut self, transition: &XmlElement, described: &str) {
         self.losses.drop_attributes(transition, &[]);
-        let mut annotations = Annotations::new();
+        let mut description = Description::default();
         let [mut inputs, mut outputs, mut terms] = [const { Vec::new() }; 3];
         for child in transition.child_elements() {
             match element_name(&child).as_str() {
@@ -357,7 +418,7 @@ impl Reader {
                 "listOfFunctionTerms" => {
                     terms.extend(self.items(&child, &["defaultTerm", "functionTerm"]));
                 }
-                _ => self.read_annotations(&child, Subject::Variable, &mut annotations),
+                _ => self.read_annotations(&child, Subject::Variable, &mut description),
             }
         }
         if outputs.is_empty() {
@@ -370,23 +431,25 @@ impl Reader {
         let mut sources = Vec::new();
         for (index, input) in inputs.iter().enumerate() {
             let described = format!("{} of {described}", describe(input, index));
-            sources.extend(self.read_input(input, &described, &mut constants, &mut annotations));
+            sources.extend(self.read_input(input, &described, &mut constants));
         }
         let mut targets = Vec::new();
         for (index, output) in outputs.iter().enumerate() {
             let described = format!("{} of {described}", describe(output, index));
-            targets.extend(self.read_output(output, &described, &mut constants, &mut annotations));
+            targets.extend(self.read_output(output, &described, &mut constants, &mut description));
         }
         let Some(first) = targets.first() else {
             return;
         };
         let first = self.model.variables[*first].name().clone();
-        let function = self.read_terms(&terms, &first, described, &constants, &mut annotations);
+        let function = self.read_terms(&terms, &first, described, &constants, &mut description);
+        let annotations = description.into_annotations(&mut self.losses);
         self.losses.moved_annotations += count_items(&annotations);
 
         let size = |it: &UpdateFunction| it.terms().iter().map(|it| it.condition().size()).sum();
         let size: usize = function.as_ref().map_or(0, size);
-        let size = size + sources.len() + count_items(&annotations);
+        let of_inputs = sources.iter().map(|it| 1 + count_items(&it.annotations));
+        let size = size + of_inputs.sum::<usize>() + count_items(&annotations);
         for (index, target) in targets.into_iter().enumerate() {
             if index > 0 && self.expansion.spend(size).is_err() {
                 let message = format!("{described} is too large to repeat it for each output");
@@ -405,7 +468,6 @@ impl Reader {
         input: &XmlElement,
         described: &str,
         constants: &mut HashMap<String, Option<Level>>,
-        annotations: &mut Annotations,
     ) -> Option<Input> {
         let known = [
             "qualitativeSpecies",
@@ -416,8 +478,9 @@ impl Reader {
             "essential",
         ];
         self.losses.drop_attributes(input, &known);
+        let mut description = Description::default();
         for child in input.child_elements() {
-            self.read_annotations(&child, Subject::Variable, annotations);
+            self.read_annotations(&child, Subject::Variable, &mut description);
         }
         let threshold = self.level(input, "thresholdLevel", described);
         if let Some(id) = input.get_attribute("id") {
@@ -447,6 +510,7 @@ impl Reader {
             sign,
             threshold,
             essentiality,
+            annotations: description.into_annotations(&mut self.losses),
         })
     }
 
@@ -455,12 +519,12 @@ impl Reader {
         output: &XmlElement,
         described: &str,
         constants: &mut HashMap<String, Option<Level>>,
-        annotations: &mut Annotations,
+        description: &mut Description,
     ) -> Option<usize> {
         let known = ["qualitativeSpecies", "transitionEffect", "outputLevel"];
         self.losses.drop_attributes(output, &known);
         for child in output.child_elements() {
-            self.read_annotations(&child, Subject::Variable, annotations);
+            self.read_annotations(&child, Subject::Variable, description);
         }
         let level = self.level(output, "outputLevel", described);
         if let Some(id) = output.get_attribute("id") {
@@ -495,7 +559,7 @@ impl Reader {
         target: &VariableName,
         described: &str,
         constants: &HashMap<String, Option<Level>>,
-        annotations: &mut Annotations,
+        description: &mut Description,
     ) -> Option<UpdateFunction> {
         if terms.is_empty() {
             return None;
@@ -510,7 +574,7 @@ impl Reader {
             for child in element.child_elements() {
                 match element_name(&child).as_str() {
                     "math" => formulas.push(child),
-                    _ => self.read_annotations(&child, Subject::Variable, annotations),
+                    _ => self.read_annotations(&child, Subject::Variable, description),
                 }
             }
             let level = self.required(element, "resultLevel", &described);
@@ -582,49 +646,23 @@ impl Reader {
         self.change(target, |it| it.set_update_function(function));
     }
 
-    fn add_regulations(&mut self, target: usize, inputs: &[Input]) {
+    fn add_regulations(&mut self, target_position: usize, inputs: &[Input]) {
         for input in inputs {
-            let names = [input.source, target].map(|it| self.model.variables[it].name().clone());
+            let names =
+                [input.source, target_position].map(|it| self.model.variables[it].name().clone());
             let [source, target] = names;
             let mut regulation = Regulation::new(source, target)
                 .with_sign(input.sign)
                 .with_essentiality(input.essentiality);
+            *regulation.annotations_mut() = input.annotations.clone();
             if let Some(threshold) = input.threshold {
                 self.mention(input.source, threshold);
-                regulation = regulation.with_threshold(threshold);
+                let pair = (target_position, input.source);
+                self.thresholds.entry(pair).or_default().insert(threshold);
             }
-            self.model.regulations.push(regulation);
+            self.regulations.push(regulation);
         }
     }
-}
-
-/// Finds two terms with different levels that hold at the same time.
-fn find_conflict(search: &Search<'_>, variable: &Variable) -> Cancellable<Option<ValidationIssue>> {
-    let terms = variable.update_function().map_or(&[][..], |it| it.terms());
-    let name = || variable.name().clone();
-    for (second, term) in terms.iter().enumerate() {
-        for (first, earlier) in terms[..second].iter().enumerate() {
-            if earlier.level() == term.level() {
-                continue;
-            }
-            let issue =
-                match search.satisfy(&[(earlier.condition(), true), (term.condition(), true)])? {
-                    Satisfiability::Satisfiable(state) => ValidationIssue::ConflictingTerms {
-                        variable: name(),
-                        first,
-                        second,
-                        state,
-                    },
-                    Satisfiability::TooLarge => ValidationIssue::AnalysisTooLarge {
-                        variable: name(),
-                        term: second,
-                    },
-                    Satisfiability::Unsatisfiable | Satisfiability::NotDecidable => continue,
-                };
-            return Ok(Some(issue));
-        }
-    }
-    Ok(None)
 }
 
 /// Describes an element by its identifier, or by its position when it has none.
@@ -651,17 +689,13 @@ fn is_plain_compartment(list: &XmlElement) -> bool {
 fn add_annotations(result: &mut Annotations, other: Annotations) -> usize {
     result.links.extend(other.links);
     result.notes.extend(other.notes);
-    result.creators.extend(other.creators);
-    result.contributors.extend(other.contributors);
     let mut dropped = 0;
-    for (date, other) in [
-        (&mut result.created, other.created),
-        (&mut result.modified, other.modified),
-    ] {
-        if date.is_none() {
-            *date = other;
-        } else if other.is_some() {
+    for date in other.properties {
+        debug_assert!(date.path() == [CREATED] || date.path() == [MODIFIED]);
+        if result.properties.iter().any(|it| it.path() == date.path()) {
             dropped += 1;
+        } else {
+            result.properties.push(date);
         }
     }
     dropped

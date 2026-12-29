@@ -1,8 +1,10 @@
 use super::random::Random;
-use super::{at_least, call, equal, evaluate, function, model, name, selected, states};
+use super::{
+    at_least, call, equal, evaluate, function, function_name, model, name, selected, states,
+};
 use crate::{
-    Annotation, Annotations, Condition, Essentiality, FunctionSymbol, Level, LevelKind,
-    LogicalModel, ModelError, Regulation, Sign, UpdateFunction, Variable,
+    Annotation, Annotations, Condition, Essentiality, FunctionName, FunctionSymbol, Level,
+    LevelKind, LogicalModel, ModelError, Property, Regulation, Sign, UpdateFunction, Variable,
 };
 use std::collections::BTreeMap;
 
@@ -175,8 +177,9 @@ fn variables_are_added_and_removed() {
     let describe = |it: &Regulation| format!("{} -> {}", it.source(), it.target());
     let regulations: Vec<_> = model.regulations().iter().map(describe).collect();
     assert_eq!(regulations, ["b -> c", "c -> b"]);
-    assert_eq!(model.remove_regulation(2), None);
-    assert!(model.remove_regulation(0).is_some());
+    let (b, c) = (name("b"), name("c"));
+    assert!(model.remove_regulation(&b, &c).is_some());
+    assert_eq!(model.remove_regulation(&b, &c), None);
     assert_eq!(model.regulations_of(&name("b")).count(), 1);
     assert_eq!(model.regulations_of(&name("c")).count(), 0);
     let error = model.set_update_function(&name("a"), None).unwrap_err();
@@ -191,22 +194,31 @@ fn regulations_are_checked() {
         let error = model.add_regulation(regulation(source, target));
         assert_eq!(error, Err(ModelError::UnknownVariable { name: name("c") }));
     }
-    let high = regulation("a", "b").with_threshold(Level::new(3));
-    let error = model.add_regulation(high).unwrap_err();
-    assert_eq!(error, too_high(LevelKind::Threshold, 3, 2));
-    assert_eq!(
-        error.to_string(),
-        "the threshold of the regulation is 3, but it can be at most 2"
-    );
     let valid = regulation("a", "b")
-        .with_threshold(Level::new(2))
         .with_sign(Sign::Dual)
         .with_essentiality(Essentiality::Essential);
     model.add_regulation(valid.clone()).unwrap();
-    model.add_regulation(valid.clone()).unwrap();
-    assert_eq!(model.regulations(), [valid.clone(), valid.clone()]);
+    assert_eq!(model.regulations(), std::slice::from_ref(&valid));
     assert_eq!(valid.sign(), Sign::Dual);
     assert_eq!(valid.essentiality(), Essentiality::Essential);
+}
+
+#[test]
+fn regulations_have_different_variables() {
+    let mut model = model(&[("a", 2, None), ("b", 1, None)]);
+    let (a, b) = (name("a"), name("b"));
+    let forward = Regulation::new(a.clone(), b.clone()).with_sign(Sign::Positive);
+    let back = Regulation::new(b.clone(), a.clone());
+    model.add_regulation(forward.clone()).unwrap();
+    model.add_regulation(back.clone()).unwrap();
+    // The sign is not important.
+    let again = forward.clone().with_sign(Sign::Negative);
+    let error = model.add_regulation(again).unwrap_err();
+    let message = "the model already has a regulation of `b` by `a`";
+    assert_eq!(error.to_string(), message);
+    assert_eq!(model.regulations(), [forward.clone(), back]);
+    assert_eq!(model.find_regulation(&a, &b), Some(&forward));
+    assert_eq!(model.find_regulation(&a, &a), None);
 }
 
 #[test]
@@ -246,24 +258,26 @@ fn functions_are_declared_once() {
     let b = UpdateFunction::boolean(!call("f", &[call("g", &[])]));
     let mut model = model(&[("a", 1, None), ("b", 1, Some(b))]);
     model.turn_unknown_constants_into_inputs();
-    let [f, g] =
-        [("f", 1), ("g", 0)].map(|(name, arity)| FunctionSymbol::boolean(name, arity).unwrap());
+    let [f, g] = [("f", 1), ("g", 0)]
+        .map(|(name, arity)| FunctionSymbol::boolean(function_name(name), arity));
     assert_eq!(model.functions(), [f.clone(), g.clone()]);
-    assert_eq!(model.find_function("g"), Some(&g));
+    assert_eq!(model.find_function(&function_name("g")), Some(&g));
     assert_eq!(model.boolean_encoding().functions(), model.functions());
 
-    let error = model.add_function(FunctionSymbol::boolean("f", 3).unwrap());
-    let name = "f".to_owned();
+    let error = model.add_function(FunctionSymbol::boolean(function_name("f"), 3));
+    let name = function_name("f");
     assert_eq!(error, Err(ModelError::DuplicateFunction { name }));
-    assert_eq!(model.remove_function("f"), Some(f));
-    assert_eq!(model.remove_function("f"), None);
+    assert_eq!(model.remove_function(&function_name("f")), Some(f));
+    assert_eq!(model.remove_function(&function_name("f")), None);
     assert_eq!(model.functions(), [g]);
-    assert_eq!(FunctionSymbol::boolean("", 0), Err(ModelError::EmptyName));
-    let error = FunctionSymbol::new("f", [Level::new(101)], Level::ONE);
+    assert_eq!(FunctionName::new(""), Err(ModelError::EmptyName));
+    let error = FunctionSymbol::new(function_name("f"), [Level::new(101)], Level::ONE);
     assert_eq!(error, Err(too_high(LevelKind::Maximum, 101, 100)));
 
-    assert!(model.is_partially_specified(&super::name("b")));
-    assert!(!model.is_partially_specified(&super::name("a")));
+    // The update function of `b` uses `f` and `g`.
+    let specified = model.variables().iter().map(Variable::is_fully_specified);
+    assert_eq!(specified.collect::<Vec<_>>(), [true, false]);
+    assert!(!model.is_fully_specified());
 }
 
 #[test]
@@ -276,17 +290,17 @@ fn unknown_constants_can_be_inputs() {
     model.add_regulation(inessential("y", "x")).unwrap();
     let original = model.clone();
     model.add_regulation(inessential("x", "x")).unwrap();
-    for variable in ["x", "y", "z"] {
-        assert!(model.is_partially_specified(&name(variable)));
-        assert!(!model.is_input(&name(variable)));
+    for variable in model.variables() {
+        assert!(!variable.is_fully_specified() && !variable.is_input());
     }
-    assert!(!model.is_input(&name("u")) && !model.is_partially_specified(&name("u")));
 
     model.turn_unknown_constants_into_inputs();
-    assert!(model.is_input(&name("x")) && model.is_input(&name("z")));
-    assert!(!model.is_partially_specified(&name("x")));
-    // It has a regulator, so it is not a constant.
-    assert!(model.is_partially_specified(&name("y")) && !model.is_input(&name("y")));
+    // The variable `y` has a regulator, so it is not a constant.
+    let inputs = model.variables().iter().map(Variable::is_input);
+    assert_eq!(inputs.collect::<Vec<_>>(), [true, false, true]);
+    let specified = model.variables().iter().map(Variable::is_fully_specified);
+    assert_eq!(specified.collect::<Vec<_>>(), [true, false, true]);
+    assert!(!model.is_fully_specified() && LogicalModel::new().is_fully_specified());
     assert_eq!(model.validate(), Ok(vec![]));
     // An input depends on itself.
     assert_eq!(model.regulations(), original.regulations());
@@ -308,14 +322,13 @@ fn values_have_a_text_form() {
         operators.map(|it| it.to_string()),
         ["<", "<=", "=", ">=", ">"]
     );
-    use LevelKind::{Function, Initial, Maximum, Threshold};
+    use LevelKind::{Function, Initial, Maximum};
     assert_eq!(
-        [Maximum, Initial, Function, Threshold].map(|it| it.to_string()),
+        [Maximum, Initial, Function].map(|it| it.to_string()),
         [
             "maximum level",
             "initial level",
             "level in the update function",
-            "threshold of the regulation",
         ]
     );
     let link = Annotation::new("is", "x");
@@ -323,20 +336,68 @@ fn values_have_a_text_form() {
 }
 
 #[test]
-fn annotations_belong_to_models_and_variables() {
+fn models_and_their_parts_have_annotations() {
     let mut model = model(&[("x", 1, None)]);
     assert!(model.annotations().is_empty());
-    model.annotations_mut().created = Some("2020-01-01".to_owned());
+    assert_eq!(model.name(), None);
+    model.set_name(Some("A model".to_owned()));
+    assert_eq!(model.name(), Some("A model"));
+    assert!(model.history().is_empty());
+    model.history_mut().created = Some("2020-01-01".to_owned());
+    assert!(!model.history().is_empty());
+    assert!(model.annotations().is_empty());
+    model.annotations_mut().notes.push("note".to_owned());
     assert!(!model.annotations().is_empty());
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.annotations_mut().notes.push("note".to_owned());
-    variable.set_display_name(Some("X".to_owned()));
+    let x = name("x");
+    let annotations = model.variable_annotations_mut(&x).unwrap();
+    annotations.notes.push("note".to_owned());
+    let property = Property::new(["layout", "a"], "10,20");
+    annotations.properties.push(property.clone());
+    model.set_display_name(&x, Some("X".to_owned())).unwrap();
+    assert_eq!(model.variable_annotations_mut(&name("y")), None);
+    assert_eq!(
+        model.set_display_name(&name("y"), None),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    assert_eq!(
+        model.set_max_level(&name("y"), 2),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    assert_eq!(
+        model.set_initial_level(&name("y"), Some(Level::ONE)),
+        Err(ModelError::UnknownVariable { name: name("y") })
+    );
+    model.set_max_level(&x, 2).unwrap();
+    model.set_initial_level(&x, Some(Level::new(2))).unwrap();
+    assert_eq!(model.variables()[0].max_level(), Level::new(2));
+    assert_eq!(model.variables()[0].initial_level(), Some(Level::new(2)));
     assert_eq!(model.variables()[0].annotations().notes, ["note"]);
+    assert_eq!(model.variables()[0].annotations().properties, [property]);
     assert_eq!(model.variables()[0].display_name(), Some("X"));
     assert_eq!(
         Annotations::new(),
         LogicalModel::new().annotations().clone()
     );
+
+    let regulation = Regulation::new(x.clone(), x.clone());
+    model.add_regulation(regulation).unwrap();
+    let annotations = model.regulation_annotations_mut(&x, &x).unwrap();
+    annotations.notes.push("binds the promoter".to_owned());
+    assert_eq!(model.regulation_annotations_mut(&x, &name("y")), None);
+    let new_names = BTreeMap::from([(name("x"), name("y"))]);
+    model.rename_variables(&new_names).unwrap();
+    let regulation = &model.regulations()[0];
+    assert_eq!(regulation.source(), &name("y"));
+    assert_eq!(regulation.annotations().notes, ["binds the promoter"]);
+
+    let f = function_name("f");
+    model
+        .add_function(FunctionSymbol::boolean(f.clone(), 1))
+        .unwrap();
+    let annotations = model.function_annotations_mut(&f).unwrap();
+    annotations.notes.push("a cofactor".to_owned());
+    assert_eq!(model.functions()[0].annotations().notes, ["a cofactor"]);
+    assert_eq!(model.function_annotations_mut(&function_name("g")), None);
 }
 
 #[test]

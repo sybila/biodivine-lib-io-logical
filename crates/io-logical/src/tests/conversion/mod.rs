@@ -13,7 +13,8 @@ mod tabular_qual;
 use super::{name, selected, states};
 use crate::{
     Annotation, ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions,
-    Dynamics, Level, LevelExpression, LogicalModel, Person, Regulation, Renaming, ReportEntry,
+    Dynamics, Level, LevelExpression, LogicalModel, Person, Property, Regulation, Renaming,
+    ReportEntry,
 };
 
 /// The options that allow every change.
@@ -59,8 +60,10 @@ fn add_descriptions(model: &mut LogicalModel) {
     variable.annotations_mut().notes.push(note.clone());
     let annotations = model.annotations_mut();
     annotations.links.push(Annotation::new("is", "x"));
-    annotations.creators.push(Person::default());
-    annotations.modified = Some(note);
+    annotations.properties.push(Property::new(["key"], "value"));
+    model.history_mut().creators.push(Person::default());
+    model.history_mut().modified = Some(note);
+    model.set_name(Some("Model".to_owned()));
 }
 
 /// Checks the errors that all Boolean formats have in common.
@@ -125,6 +128,25 @@ fn codes(entries: &[ReportEntry]) -> Vec<&str> {
 }
 
 /// Checks the errors that the multi-valued formats have in common.
+/// A model in which `a` has 400 large terms with the given levels. Each of them holds in some states
+/// of all earlier ones, but also in other states.
+fn model_with_overlaps(level: impl Fn(u32) -> u32) -> LogicalModel {
+    let names: Vec<_> = (0..400).map(|it| format!("x{it}")).collect();
+    let condition = |name: &String| {
+        let repeated = (0..30).map(|_| super::at_least("y", 1));
+        let either = Condition::or(repeated.chain([super::at_least("z", 1)]));
+        Condition::and([super::at_least(name, 1), either])
+    };
+    let terms = (0..).zip(&names);
+    let terms: Vec<_> = terms
+        .map(|(index, name)| (level(index), condition(name)))
+        .collect();
+    let function = super::function(&terms, 0);
+    let mut variables = vec![("a", 2, Some(function)), ("y", 1, None), ("z", 1, None)];
+    variables.extend(names.iter().map(|name| (name.as_str(), 1, None)));
+    super::model(&variables)
+}
+
 fn check_multi_valued_errors<T: std::fmt::Debug>(
     convert: impl Fn(&LogicalModel, &ConversionOptions) -> Result<Conversion<T>, ConversionError>,
 ) {
@@ -141,9 +163,7 @@ fn check_multi_valued_errors<T: std::fmt::Debug>(
     assert_eq!(codes(error.reasons()), ["unknown-variable"]);
 
     // The conditions are too large when each one is repeated in all others.
-    let part = Condition::and((0..600).map(|_| super::at_least("a", 1)));
-    let terms: Vec<_> = (0..100).map(|it| (it % 2 + 1, part.clone())).collect();
-    let large = super::model(&[("a", 2, Some(super::function(&terms, 0)))]);
+    let large = model_with_overlaps(|index| index % 2 + 1);
     let error = convert(&large, &strict).unwrap_err();
     assert_eq!(codes(error.reasons()), ["function-too-large"]);
 
@@ -186,7 +206,7 @@ fn check_level_expressions<T>(
     };
     // The variable `x` is used only as an argument.
     let call = write(LevelExpression::call(
-        "m",
+        super::function_name("m"),
         [name("x").into(), name("a").into()],
     ));
     let expected = "`a`: the format has no uninterpreted functions, such as `m` \
