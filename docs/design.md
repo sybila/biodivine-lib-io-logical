@@ -29,7 +29,8 @@ The SBML and BMA formats keep their own existing repositories
 A crate boundary keeps the formats independent: each format has its own version and can move to
 its own repository later without dragging the others along. One repository avoids repeating CI,
 wrappers and documentation for each crate. The Python binding crate (`biodivine-lib-io-logical-py-sys`)
-lives at the top level so that it can depend on the whole workspace as one unit.
+lives at the top level so that it can depend on the whole workspace as one unit. It is not one of
+the `default-members` of the workspace, so building the libraries does not need Python.
 
 ## 2. Dependencies point one way
 

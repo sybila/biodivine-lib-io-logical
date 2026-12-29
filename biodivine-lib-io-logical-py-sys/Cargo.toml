@@ -1,0 +1,43 @@
+# The thin PyO3 layer of all crates in `crates/`: the Python classes, and a `register(module)`
+# function. The Python extension of the `biodivine-py` repository links it, and the convenient
+# Python package lives there.
+#
+# A change to the public Rust API of a crate usually needs a matching change here.
+[package]
+name = "biodivine-lib-io-logical-py-sys"
+description = "Thin PyO3 wrappers of the libraries for reading, writing and converting logical models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+biodivine-lib-io-aeon = { path = "../crates/io-aeon" }
+# The class of BMA models. The root `Cargo.toml` has a patch with the same tag.
+biodivine-lib-io-bma-py-sys = { git = "https://github.com/sybila/biodivine-lib-io-bma", tag = "v0.2.0" }
+biodivine-lib-io-bnet = { path = "../crates/io-bnet" }
+biodivine-lib-io-booleannet = { path = "../crates/io-booleannet" }
+biodivine-lib-io-core = { path = "../crates/io-core" }
+biodivine-lib-io-ginsim = { path = "../crates/io-ginsim" }
+biodivine-lib-io-logical = { path = "../crates/io-logical" }
+biodivine-lib-io-maboss = { path = "../crates/io-maboss" }
+biodivine-lib-io-tabular-qual = { path = "../crates/io-tabular-qual", features = ["xlsx"] }
+# The classes of SBML documents and XML elements. The root `Cargo.toml` has patches with the same tags.
+biodivine-lib-sbml = "0.3.1"
+biodivine-lib-sbml-py-sys = { git = "https://github.com/sybila/biodivine-lib-sbml", tag = "v0.3.1" }
+biodivine-lib-xml-dom-py-sys = { git = "https://github.com/sybila/biodivine-lib-xml-dom", tag = "v0.2.0" }
+# The feature `pyo3` lets Python signals (Ctrl+C) cancel a long operation.
+cancel-this = { version = "0.6", default-features = false, features = ["pyo3"] }
+pyo3 = { version = "0.29", features = ["macros"] }
+
+[dev-dependencies]
+# With `auto-initialize`, the tests can start a Python interpreter. The features `extension-module`
+# and `abi3` belong to the extension that links this crate.
+pyo3 = { version = "0.29", features = ["auto-initialize"] }

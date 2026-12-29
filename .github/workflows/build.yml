@@ -20,3 +20,24 @@ jobs:
       min-rust-version: "1.95.0"
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # The shared workflow checks only the crates in `crates/`, so this job checks the Python wrapper.
+  python-wrapper:
+    name: Python wrapper
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: "-D warnings"
+      RUSTDOCFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v5
+      # The tests start a Python interpreter, so they need its shared library.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.0"
+          components: clippy
+      - run: cargo test -p biodivine-lib-io-logical-py-sys
+      - run: cargo clippy -p biodivine-lib-io-logical-py-sys --all-targets
+      - run: cargo doc -p biodivine-lib-io-logical-py-sys --no-deps
