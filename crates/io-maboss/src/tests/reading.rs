@@ -169,8 +169,8 @@ fn a_config_has_all_declarations() {
 #[test]
 fn a_config_has_its_own_words_and_numbers() {
     // The words `AND` and `node` are only reserved in a `.bnd` file, and `#` is not a comment.
-    let config = config("a = TRUE;;b = !false; c = 0x1.8p3; and.node = f(1, 2) < 3 ^ 1 ? 2 : 3;");
-    let expected = "a = TRUE;\nb = !false;\nc = 0x1.8p3;\nand.node = f(1, 2) < 3 ^ 1 ? 2 : 3;\n";
+    let config = config("a = TRUE;;b = !false; c = 1.5e3; and.node = f(1, 2) < 3 ^ 1 ? 2 : 3;");
+    let expected = "a = TRUE;\nb = !false;\nc = 1.5e3;\nand.node = f(1, 2) < 3 ^ 1 ? 2 : 3;\n";
     assert_eq!(config.to_string(), expected);
 }
 

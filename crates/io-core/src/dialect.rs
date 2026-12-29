@@ -414,10 +414,6 @@ pub enum NumberSpec {
     /// exponent sign is only part of the number when digits follow it; in `1e5` the whole text is
     /// one number, while `1e` is the number `1` followed by the identifier `e`.
     Real,
-    /// Everything that [`NumberSpec::Real`] allows, and hexadecimal fractions as in the language C.
-    /// These always have a binary exponent: `0x1.8p3` is the hexadecimal fraction `1.8`, which is
-    /// 1.5, times 2 to the power of 3.
-    RealOrHexadecimal,
 }
 
 /// A function that may be called in expressions of a [`Dialect`], with a fixed number of
