@@ -1,4 +1,4 @@
-use crate::{Annotations, Level, VariableName};
+use crate::{Annotations, VariableName};
 
 /// The effect of a regulation: how the target may change when the level of the source increases.
 ///
@@ -43,47 +43,36 @@ pub enum Essentiality {
 /// [`LogicalModel::validate`](crate::LogicalModel::validate) reports the known functions that do not
 /// meet them.
 ///
-/// With a threshold, the requirements are about the difference between the threshold and the level
-/// before it. Without a threshold, they are about all levels of the source together, from 1 to its
-/// maximum level. For a Boolean source, this is the same as the threshold 1. A model can have several
-/// regulations with the same source and target, but only when each has a different threshold.
+/// The requirements are about all levels of the source together. The levels at which the source has an
+/// effect (its *thresholds*) are only in the update function.
 ///
 /// ```
-/// use biodivine_lib_io_logical::{Essentiality, Level, Regulation, Sign, variable_name};
+/// use biodivine_lib_io_logical::{Essentiality, Regulation, Sign, variable_name};
 ///
 /// let regulation = Regulation::new(variable_name!("cI"), variable_name!("cro"))
-///     .with_sign(Sign::Negative)
-///     .with_threshold(2);
-/// assert_eq!(regulation.threshold(), Some(Level::new(2)));
+///     .with_sign(Sign::Negative);
+/// assert_eq!(regulation.sign(), Sign::Negative);
 /// assert_eq!(regulation.essentiality(), Essentiality::Unrestricted);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Regulation {
     source: VariableName,
     target: VariableName,
-    threshold: Option<Level>,
     sign: Sign,
     essentiality: Essentiality,
     annotations: Annotations,
 }
 
 impl Regulation {
-    /// Creates a regulation without a threshold, and with an unrestricted sign and essentiality.
+    /// Creates a regulation with an unrestricted sign and essentiality.
     pub fn new(source: VariableName, target: VariableName) -> Self {
         Self {
             source,
             target,
-            threshold: None,
             sign: Sign::Unrestricted,
             essentiality: Essentiality::Unrestricted,
             annotations: Annotations::new(),
         }
-    }
-
-    /// Sets the threshold, which has to be at least 1 when the regulation is added to a model.
-    pub fn with_threshold(mut self, threshold: impl Into<Level>) -> Self {
-        self.threshold = Some(threshold.into());
-        self
     }
 
     /// Sets the sign.
@@ -106,12 +95,6 @@ impl Regulation {
     /// The variable that is influenced.
     pub fn target(&self) -> &VariableName {
         &self.target
-    }
-
-    /// The level of the source from which the regulation is active. Without it, the regulation is
-    /// about all levels from 1.
-    pub fn threshold(&self) -> Option<Level> {
-        self.threshold
     }
 
     /// The effect of the regulation.

@@ -40,10 +40,8 @@ impl Effect {
     }
 }
 
-/// The effect of increasing each source from the level before the threshold, for each target.
-pub(super) fn effects(
-    model: &LogicalModel,
-) -> BTreeMap<(VariableName, VariableName, Level), Effect> {
+/// The effect of increasing each source by one level, for each target.
+pub(super) fn effects(model: &LogicalModel) -> BTreeMap<(VariableName, VariableName), Effect> {
     let variables = model.variables();
     let states = states(model);
     let next = states.iter().map(|state| {
@@ -61,7 +59,7 @@ pub(super) fn effects(
                 continue;
             };
             for ((target, low), high) in variables.iter().zip(low).zip(high) {
-                let key = (source.name().clone(), target.name().clone(), level);
+                let key = (source.name().clone(), target.name().clone());
                 let effect: &mut Effect = result.entry(key).or_default();
                 effect.increases |= low < high;
                 effect.decreases |= low > high;
@@ -76,13 +74,11 @@ pub(super) fn effects(
 fn check_regulations(model: &LogicalModel) -> usize {
     let encoded = model.boolean_encoding();
     let mut count = 0;
-    for ((source, target, _), effect) in effects(&encoded) {
+    for ((source, target), effect) in effects(&encoded) {
         if encoded.find_variable(&target).unwrap().is_input() {
             continue;
         }
-        let mut regulations = encoded.regulations().iter();
-        let regulation = regulations.find(|it| *it.source() == source && *it.target() == target);
-        match regulation {
+        match encoded.find_regulation(&source, &target) {
             Some(regulation) => {
                 assert!(effect.meets(regulation), "{regulation:?} in {model:#?}");
                 let plain = Regulation::new(source, target);
@@ -101,31 +97,15 @@ fn check_regulations(model: &LogicalModel) -> usize {
 fn regulations_are_correct_for_the_new_variables() {
     let mut count = 0;
     for seed in 0..150 {
-        let model = Random::new(seed).model();
-        let effects = effects(&model);
-        let is_input = |target| model.find_variable(target).unwrap().is_input();
-
-        let mut with_thresholds = model.clone();
-        let mut merged: BTreeMap<_, Effect> = BTreeMap::new();
-        for ((source, target, threshold), effect) in &effects {
-            if is_input(target) {
+        let mut model = Random::new(seed).model();
+        for ((source, target), effect) in effects(&model) {
+            if model.find_variable(&target).unwrap().is_input() {
                 continue;
             }
-            let regulation = Regulation::new(source.clone(), target.clone());
-            let regulation = effect.describe(regulation.with_threshold(*threshold));
-            with_thresholds.add_regulation(regulation).unwrap();
-            let merged = merged.entry((source, target)).or_default();
-            merged.increases |= effect.increases;
-            merged.decreases |= effect.decreases;
+            let regulation = effect.describe(Regulation::new(source, target));
+            model.add_regulation(regulation).unwrap();
         }
-        let mut without_thresholds = model.clone();
-        for ((source, target), effect) in merged {
-            let regulation = Regulation::new(source.clone(), target.clone());
-            let regulation = effect.describe(regulation);
-            without_thresholds.add_regulation(regulation).unwrap();
-        }
-        count += check_regulations(&with_thresholds);
-        count += check_regulations(&without_thresholds);
+        count += check_regulations(&model);
     }
     assert!(count > 1000, "only {count} regulations have a requirement");
 }
@@ -135,8 +115,7 @@ fn regulations_between_boolean_variables_are_not_changed() {
     let mut model = model(&[("a", 1, None), ("b", 1, None), ("x", 2, None)]);
     let regulation = Regulation::new(name("a"), name("b"))
         .with_sign(Sign::Dual)
-        .with_essentiality(Essentiality::Essential)
-        .with_threshold(Level::ONE);
+        .with_essentiality(Essentiality::Essential);
     model.add_regulation(regulation.clone()).unwrap();
     assert_eq!(model.boolean_encoding().regulations()[0], regulation);
 }
@@ -154,16 +133,4 @@ fn the_levels_of_an_input_regulate_each_other() {
     let expected = [("x_b1", "x_b1"), ("x_b1", "x_b2"), ("x_b2", "x_b2")];
     let expected = expected.map(|(source, target)| positive(source, target));
     assert_eq!(encoded.regulations(), expected);
-}
-
-#[test]
-fn only_the_levels_up_to_a_threshold_are_regulators() {
-    let mut model = model(&[("b", 1, None), ("x", 3, None)]);
-    let regulation = Regulation::new(name("x"), name("b")).with_threshold(Level::new(2));
-    model.add_regulation(regulation).unwrap();
-    let encoded = model.boolean_encoding();
-    let regulations = encoded.regulations().iter();
-    let sources = regulations.filter(|it| *it.target() == name("b"));
-    let sources: Vec<_> = sources.map(Regulation::source).collect();
-    assert_eq!(sources, [&name("x_b1"), &name("x_b2")]);
 }

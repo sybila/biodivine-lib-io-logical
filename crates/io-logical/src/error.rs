@@ -11,8 +11,6 @@ pub enum LevelKind {
     Initial,
     /// A level that an update function selects.
     Function,
-    /// The threshold of a regulation.
-    Threshold,
 }
 
 impl LevelKind {
@@ -35,15 +33,7 @@ impl Display for LevelKind {
             LevelKind::Maximum => "maximum level",
             LevelKind::Initial => "initial level",
             LevelKind::Function => "level in the update function",
-            LevelKind::Threshold => "threshold of the regulation",
         })
-    }
-}
-
-fn describe_threshold(threshold: Option<Level>) -> String {
-    match threshold {
-        Some(threshold) => format!("with the threshold {threshold}"),
-        None => "without a threshold".to_owned(),
     }
 }
 
@@ -66,25 +56,9 @@ pub enum ModelError {
         /// The name of the function.
         name: FunctionName,
     },
-    /// The model already has a regulation with this source and target. It has the same threshold, or
-    /// one of the two regulations has no threshold.
-    #[error(
-        "the model already has a regulation of `{target}` by `{source_name}` {}",
-        describe_threshold(*threshold)
-    )]
+    /// The model already has a regulation with this source and target.
+    #[error("the model already has a regulation of `{target}` by `{source_name}`")]
     DuplicateRegulation {
-        /// The source of the regulation.
-        source_name: VariableName,
-        /// The target of the regulation.
-        target: VariableName,
-        /// The threshold of the regulation that is already in the model, if it has one.
-        threshold: Option<Level>,
-    },
-    /// The threshold of a regulation is 0.
-    #[error(
-        "the regulation of `{target}` by `{source_name}` has the threshold 0, but every level reaches it"
-    )]
-    ZeroThreshold {
         /// The source of the regulation.
         source_name: VariableName,
         /// The target of the regulation.

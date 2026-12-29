@@ -3,11 +3,7 @@
 use super::encoded_regulations::{Effect, effects};
 use super::random::Random;
 use super::{at_least, call, function, model, name};
-use crate::{
-    Condition, Essentiality, Level, LogicalModel, Regulation, Severity, Sign, ValidationIssue,
-    VariableName,
-};
-use std::collections::BTreeMap;
+use crate::{Condition, Essentiality, LogicalModel, Regulation, Severity, Sign, ValidationIssue};
 
 const SIGNS: [Sign; 4] = [
     Sign::Positive,
@@ -48,8 +44,7 @@ fn messages_describe_the_problem() {
     let regulations = [
         regulation("a", Sign::Negative, Essentiality::Inessential),
         regulation("b", Sign::Dual, Essentiality::Essential),
-        regulation("x", Sign::Dual, Essentiality::Essential).with_threshold(Level::ONE),
-        regulation("x", Sign::Dual, Essentiality::Essential).with_threshold(Level::new(2)),
+        regulation("x", Sign::Dual, Essentiality::Essential),
     ];
     assert_eq!(
         problems(&function, &regulations),
@@ -57,10 +52,7 @@ fn messages_describe_the_problem() {
             "the regulation of `y` by `a` is inessential, but it has an effect in the update function",
             "the regulation of `y` by `a` is negative, but its effect in the update function is positive",
             "the regulation of `y` by `b` is essential, but it has no effect in the update function",
-            "the regulation of `y` by `x` with the threshold 1 is essential, but it has no effect in the \
-             update function",
-            "the regulation of `y` by `x` with the threshold 2 is dual, but its effect in the update \
-             function is negative",
+            "the regulation of `y` by `x` is dual, but its effect in the update function is negative",
         ]
     );
 }
@@ -98,23 +90,12 @@ fn the_result_agrees_with_all_states() {
     let mut count = 0;
     for seed in 0..60 {
         let model = Random::new(seed).model();
-        let mut merged: BTreeMap<(VariableName, VariableName), Effect> = BTreeMap::new();
-        for ((source, target, threshold), effect) in effects(&model) {
+        for ((source, target), effect) in effects(&model) {
             let function = model.find_variable(&target).unwrap().update_function();
             if format!("{function:?}").contains("Call") {
                 continue;
             }
             count += 1;
-            let merged = merged.entry((source.clone(), target.clone())).or_default();
-            merged.increases |= effect.increases;
-            merged.decreases |= effect.decreases;
-            for (sign, essentiality) in requirements() {
-                let regulation = Regulation::new(source.clone(), target.clone());
-                let regulation = regulation.with_threshold(threshold).with_sign(sign);
-                check(&model, &regulation.with_essentiality(essentiality), effect);
-            }
-        }
-        for ((source, target), effect) in merged {
             for (sign, essentiality) in requirements() {
                 let regulation = Regulation::new(source.clone(), target.clone()).with_sign(sign);
                 check(&model, &regulation.with_essentiality(essentiality), effect);

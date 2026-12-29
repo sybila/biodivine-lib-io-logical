@@ -1,5 +1,5 @@
 use super::random::Random;
-use super::{State, at_least, call, equal, function, function_name, model, name, selected, states};
+use super::{State, at_least, equal, function, function_name, model, name, selected, states};
 use crate::{
     ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel,
     Regulation, UpdateFunction, Variable,
@@ -218,17 +218,6 @@ fn unknown_functions_become_symbols() {
     let expected = UpdateFunction::boolean(Condition::and([one].into_iter().chain(calls)));
     assert_eq!(function("x_b2"), Some(&expected));
     assert!(encoded.validate().unwrap().is_empty());
-}
-
-#[test]
-fn an_unknown_function_of_a_threshold_uses_only_the_threshold() {
-    let mut model = model(&[("b", 1, None), ("x", 3, None)]);
-    let regulation = Regulation::new(name("x"), name("b")).with_threshold(Level::new(2));
-    model.add_regulation(regulation).unwrap();
-    let encoded = model.boolean_encoding();
-    let active = Condition::and(["x_b1", "x_b2"].map(|name| at_least(name, 1)));
-    let expected = UpdateFunction::boolean(call("f_b", &[active]));
-    assert_eq!(encoded.variables()[0].update_function(), Some(&expected));
 }
 
 #[test]

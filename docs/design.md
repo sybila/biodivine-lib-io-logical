@@ -152,21 +152,21 @@ format crate and conversion.
   the same one, and with two types it is not possible to use one in place of the other by mistake.
 - `turn_unknown_functions_into_symbols` replaces a missing function with a new uninterpreted one. This
   is a separate operation, because a missing function and a named one are different things in the
-  files, and most conversions should report the first one as it is. The arguments of the new function
-  follow from the thresholds: when the regulations of a regulator have them, the function only knows
-  which of the thresholds are reached, and not the exact level.
-- A regulation has a source, a target, an optional threshold, a sign (positive, negative, dual,
+  files, and most conversions should report the first one as it is.
+- A regulation has a source, a target, a sign (positive, negative, dual,
   unrestricted) and an essentiality (essential, inessential, unrestricted). Both are requirements for
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
   have the same meaning for known and unknown functions. Every sign is correct for a source without
   influence, so a regulation can be both dual and inessential.
-- A regulation without a threshold is about all levels of its source, from 1 to the maximum. This is
-  what a missing threshold means in SBML, where the level is then only in the update function. Such
-  a regulation is the only one with its source and target. Otherwise, there can be several, but each
-  needs a different threshold: two with the same one are either a copy, or requirements that
-  contradict each other. The threshold 0 is not valid, because every level reaches it. Some formats
-  use a positive and a negative regulation to describe an effect in both directions, which is a
-  single dual regulation in the model.
+- There is at most one regulation with the same source and target. Some formats use a positive and a
+  negative regulation to describe an effect in both directions, which is a single dual regulation in
+  the model.
+- Regulations have no thresholds, which are the levels of the source at which the effect starts. The
+  update function already contains these levels, and a second copy could disagree with it. SBML does
+  not require them for the same reason, and for GINsim, they can be computed from the update
+  functions. The cost is that a GINsim file with a different sign for each level is read as a single
+  regulation, and that an unknown function can always use all levels of its regulators. If this is
+  needed later, a list of thresholds can be added to a regulation without a breaking change.
 - The model can have a name. Like the display name of a variable, it is only text for the reader.
 - The model, its variables, its regulations and its function symbols have annotations. Those of
   regulations are common in SBML and GINsim files, where they describe the mechanism of an

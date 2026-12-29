@@ -46,18 +46,10 @@ pub(super) fn validate_regulations(
     }
     let selected = find_selected(function, used_states, sets)?;
     for regulation in regulations {
-        let threshold = regulation.threshold();
         let Some(max_level) = max_levels.of_variable(regulation.source()) else {
             continue;
         };
-        if threshold.is_some_and(|it| it > max_level) {
-            continue;
-        }
-        let steps = match threshold {
-            Some(threshold) => vec![threshold],
-            None => max_level.up_from_one().collect(),
-        };
-        let found = find_effect(&selected, regulation.source(), &steps, sets)?.sign();
+        let found = find_effect(&selected, regulation.source(), max_level, sets)?.sign();
         let source_name = || regulation.source().clone();
         let target = || regulation.target().clone();
         let is_essential = match regulation.essentiality() {
@@ -69,7 +61,6 @@ pub(super) fn validate_regulations(
             issues.push(ValidationIssue::IncorrectEssentiality {
                 source_name: source_name(),
                 target: target(),
-                threshold: regulation.threshold(),
                 is_essential,
             });
         }
@@ -81,7 +72,6 @@ pub(super) fn validate_regulations(
             issues.push(ValidationIssue::IncorrectSign {
                 source_name: source_name(),
                 target: target(),
-                threshold: regulation.threshold(),
                 expected: regulation.sign(),
                 found,
             });
@@ -128,19 +118,19 @@ fn find_selected(
     Ok(result)
 }
 
-/// The effect of increasing the level of `source` by one, to one of the given levels.
+/// The effect of increasing the level of `source` by one. `max_level` is its maximum level.
 fn find_effect(
     selected: &[StateSet],
     source: &VariableName,
-    levels: &[Level],
+    max_level: Level,
     sets: &mut StateSets<'_>,
 ) -> Result<Effect, Interrupted> {
     let mut effect = Effect::default();
     for states in selected {
-        for level in levels {
+        for level in max_level.up_from_one() {
             let previous = Level::new(level.value() - 1);
             let before = sets.with_level(states, source, previous)?;
-            let after = sets.with_level(states, source, *level)?;
+            let after = sets.with_level(states, source, level)?;
             effect.increases = effect.increases || !sets.is_subset(&after, &before)?;
             effect.decreases = effect.decreases || !sets.is_subset(&before, &after)?;
             if effect.increases && effect.decreases {

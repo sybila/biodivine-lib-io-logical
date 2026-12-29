@@ -61,7 +61,6 @@ impl LogicalModel {
     /// - An inessential regulation stays inessential. When an essential one has a Boolean target, the
     ///   variable for the first level of the source is essential. Otherwise, only some of the new
     ///   variables have to be essential, and it is not known which ones.
-    /// - A threshold is replaced by regulations of the variables for this level and all lower ones.
     /// - The variables for the levels of the same original variable also regulate each other. This is
     ///   a positive effect, so a negative regulation of a variable by itself becomes unrestricted.
     ///

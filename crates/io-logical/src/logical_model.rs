@@ -8,8 +8,8 @@ mod validation;
 pub use self::validation::ValidationIssue;
 
 use crate::{
-    Annotations, Essentiality, FunctionName, FunctionSymbol, Level, LevelKind, ModelError,
-    Regulation, UpdateFunction, Variable, VariableName,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, ModelError, Regulation,
+    UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -203,97 +203,62 @@ impl LogicalModel {
             .filter(move |it| it.target() == target)
     }
 
-    /// The regulation with the given source, target and threshold. There is at most one.
-    ///
-    /// Without a threshold, this only finds a regulation that has none. Use
-    /// [`LogicalModel::regulations_of`] to find all regulations of a target.
+    /// The regulation with the given source and target. There is at most one.
     pub fn find_regulation(
         &self,
         source: &VariableName,
         target: &VariableName,
-        threshold: Option<Level>,
     ) -> Option<&Regulation> {
-        let index = self.regulation_index(source, target, threshold)?;
+        let index = self.regulation_index(source, target)?;
         self.regulations.get(index)
     }
 
-    fn regulation_index(
-        &self,
-        source: &VariableName,
-        target: &VariableName,
-        threshold: Option<Level>,
-    ) -> Option<usize> {
-        self.regulations.iter().position(|it| {
-            it.source() == source && it.target() == target && it.threshold() == threshold
-        })
+    fn regulation_index(&self, source: &VariableName, target: &VariableName) -> Option<usize> {
+        let mut regulations = self.regulations.iter();
+        regulations.position(|it| it.source() == source && it.target() == target)
     }
 
     /// Adds a regulation to the end of the list.
     ///
-    /// There can be several regulations with the same source and target when each has a different
-    /// threshold. For example, a variable can have a positive effect from its level 1, and a negative
-    /// one from its level 2. A regulation without a threshold is about all levels, so it must be the
-    /// only one. When an effect is both positive and negative, use [`Sign::Dual`](crate::Sign::Dual).
+    /// There is at most one regulation with the same source and target. When the effect is positive in
+    /// some states and negative in others, use [`Sign::Dual`](crate::Sign::Dual).
     ///
     /// # Errors
     ///
     /// - [`ModelError::UnknownVariable`] when the source or the target is not in the model.
-    /// - [`ModelError::LevelTooHigh`] when the source does not have the level of the threshold.
-    /// - [`ModelError::ZeroThreshold`] when the threshold is 0. Every level reaches it, so it would
-    ///   not say anything.
-    /// - [`ModelError::DuplicateRegulation`] when there is a regulation with the same source and
-    ///   target, and both have the same threshold, or one of them has none.
+    /// - [`ModelError::DuplicateRegulation`] when there already is a regulation with this source and
+    ///   target.
     pub fn add_regulation(&mut self, regulation: Regulation) -> Result<(), ModelError> {
         let (source, target) = (regulation.source(), regulation.target());
-        let max_level = self.check_variable(source)?.max_level();
+        self.check_variable(source)?;
         self.check_variable(target)?;
-        let threshold = regulation.threshold();
-        if let Some(threshold) = threshold {
-            LevelKind::Threshold.check(threshold, max_level)?;
-            if threshold == Level::ZERO {
-                let (source_name, target) = (source.clone(), target.clone());
-                return Err(ModelError::ZeroThreshold {
-                    source_name,
-                    target,
-                });
-            }
-        }
-        let overlaps = |it: &&Regulation| {
-            let is_same = it.threshold() == threshold;
-            let is_about_all_levels = it.threshold().is_none() || threshold.is_none();
-            it.source() == source && (is_same || is_about_all_levels)
-        };
-        if let Some(existing) = self.regulations_of(target).find(overlaps) {
+        if self.find_regulation(source, target).is_some() {
             return Err(ModelError::DuplicateRegulation {
                 source_name: source.clone(),
                 target: target.clone(),
-                threshold: existing.threshold(),
             });
         }
         self.regulations.push(regulation);
         Ok(())
     }
 
-    /// Removes the regulation that [`LogicalModel::find_regulation`] finds, and returns it.
+    /// Removes the regulation with the given source and target, and returns it.
     pub fn remove_regulation(
         &mut self,
         source: &VariableName,
         target: &VariableName,
-        threshold: Option<Level>,
     ) -> Option<Regulation> {
-        let index = self.regulation_index(source, target, threshold)?;
+        let index = self.regulation_index(source, target)?;
         Some(self.regulations.remove(index))
     }
 
-    /// The annotations of the regulation that [`LogicalModel::find_regulation`] finds, for changing
-    /// them.
+    /// The annotations of the regulation with the given source and target, for changing them.
     pub fn regulation_annotations_mut(
         &mut self,
         source: &VariableName,
         target: &VariableName,
-        threshold: Option<Level>,
     ) -> Option<&mut Annotations> {
-        let index = self.regulation_index(source, target, threshold)?;
+        let index = self.regulation_index(source, target)?;
         self.regulations
             .get_mut(index)
             .map(Regulation::annotations_mut)

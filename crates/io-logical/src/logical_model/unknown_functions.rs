@@ -1,9 +1,9 @@
 use crate::logical_model::unique_names::UniqueNames;
 use crate::{
-    Condition, Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel,
-    Regulation, UpdateFunction, VariableName,
+    Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation,
+    UpdateFunction, VariableName,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 impl LogicalModel {
     /// Gives every variable without an update function a function that uses a new [`FunctionSymbol`].
@@ -11,36 +11,13 @@ impl LogicalModel {
     /// Such a variable depends on its regulators in an unknown way. The new function says the same
     /// explicitly, so other operations can work with its arguments and its result. For a variable `x`,
     /// the function symbol is `f_x` (or `f_x_2`, ..., if this name is already used), and `x` always
-    /// tends to the value of `f_x`. The regulations are not changed, and their other requirements still
-    /// apply to the function.
+    /// tends to the value of `f_x`.
     ///
-    /// # Arguments
+    /// The arguments are the levels of the regulators. [Inessential](Essentiality::Inessential)
+    /// regulations have no effect, so they are skipped. If a variable has no other regulations, the
+    /// function has no arguments. It is then an unknown constant.
     ///
-    /// The arguments contain what the function can know about each regulator. This depends on the
-    /// thresholds of its regulations:
-    ///
-    /// - A regulation without a threshold says that every level can have a different effect. The
-    ///   argument is then the level of the regulator.
-    /// - A regulation with the threshold `t` only says that there can be a difference between the
-    ///   levels below `t` and the other ones. If the regulations of a regulator have thresholds, the
-    ///   function must not distinguish any other levels. There is then one argument for each threshold:
-    ///   the condition that the level is at least `t`.
-    /// - If there is a threshold for every level above 0, the function can distinguish all levels, so
-    ///   the only argument is again the level of the regulator.
-    /// - [Inessential](Essentiality::Inessential) regulations have no effect, so they are skipped. If a
-    ///   variable has no other regulations, the function has no arguments. It is then an unknown
-    ///   constant.
-    ///
-    /// For example, these are the possible functions of a variable `x` with a single regulator `a`,
-    /// which has the levels 0 to 3:
-    ///
-    /// | thresholds of the regulations | function | levels of `a` that can have different effects |
-    /// | --- | --- | --- |
-    /// | none | `f_x(a)` | 0, 1, 2, 3 |
-    /// | 2 | `f_x(a >= 2)` | 0-1, 2-3 |
-    /// | 1 and 3 | `f_x(a >= 1, a >= 3)` | 0, 1-2, 3 |
-    /// | 1, 2 and 3 | `f_x(a)` | 0, 1, 2, 3 |
-    /// | 1, and an inessential regulation with 3 | `f_x(a >= 1)` | 0, 1-3 |
+    /// The regulations are not changed, and their other requirements still apply to the function.
     ///
     /// # Example
     ///
@@ -107,30 +84,13 @@ fn create_arguments(
     regulations: &[&Regulation],
     max_levels: &HashMap<&VariableName, Level>,
 ) -> Vec<(LevelExpression, Level)> {
-    let mut sources = Vec::new();
-    let mut thresholds: HashMap<&VariableName, Vec<Option<Level>>> = HashMap::new();
-    for regulation in regulations {
-        if regulation.essentiality() == Essentiality::Inessential {
-            continue;
-        }
-        let of_source = thresholds.entry(regulation.source()).or_default();
-        if of_source.is_empty() {
-            sources.push(regulation.source());
-        }
-        of_source.push(regulation.threshold());
-    }
-    let mut arguments = Vec::new();
-    for source in sources {
+    let is_inessential = |it: &&&Regulation| it.essentiality() == Essentiality::Inessential;
+    let relevant = regulations.iter().filter(|it| !is_inessential(it));
+    let create = |regulation: &&Regulation| {
+        let source = regulation.source();
         // The source can be missing when the model is not valid.
         let max_level = max_levels.get(source).copied().unwrap_or(Level::ONE);
-        let thresholds: Option<BTreeSet<Level>> = thresholds[source].iter().copied().collect();
-        match thresholds {
-            Some(thresholds) if !max_level.up_from_one().all(|it| thresholds.contains(&it)) => {
-                let create = |level| (Condition::at_least(source, level).into(), Level::ONE);
-                arguments.extend(thresholds.into_iter().map(create));
-            }
-            _ => arguments.push((source.clone().into(), max_level)),
-        }
-    }
-    arguments
+        (source.clone().into(), max_level)
+    };
+    relevant.map(create).collect()
 }

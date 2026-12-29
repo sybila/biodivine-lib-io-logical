@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 /// | `unknown-function` | error | an update function uses an uninterpreted function that is not declared |
 /// | `wrong-argument-count` | error | an uninterpreted function has another number of arguments than its declaration |
 /// | `argument-level-too-high` | error | the level of an argument can be higher than the declaration of the function allows |
-/// | `threshold-too-high` | error | the source of a regulation does not have the level of the threshold |
 /// | `conflicting-terms` | warning | two terms with different levels hold in the same state |
 /// | `unreachable-term` | warning | a term is never used |
 /// | `incorrect-sign` | warning | an update function does not agree with the sign of a regulation |
@@ -106,21 +105,6 @@ pub enum ValidationIssue {
         /// The target of the regulation.
         target: VariableName,
     },
-    /// The threshold of a regulation is higher than the maximum level of its source.
-    #[error(
-        "the regulation of `{target}` by `{source_name}` has the threshold {threshold}, but the \
-         maximum level of `{source_name}` is {maximum}"
-    )]
-    ThresholdTooHigh {
-        /// The source of the regulation.
-        source_name: VariableName,
-        /// The target of the regulation.
-        target: VariableName,
-        /// The threshold of the regulation.
-        threshold: Level,
-        /// The maximum level of the source.
-        maximum: Level,
-    },
     /// Two terms with different levels hold in the same state. The first one is used.
     #[error(
         "terms {} and {} of `{variable}` have different levels, but both hold{}",
@@ -147,17 +131,15 @@ pub enum ValidationIssue {
     },
     /// The update function does not have the effect that the sign of a regulation describes.
     #[error(
-        "the regulation of `{target}` by `{source_name}`{} is {}, but its effect in the update \
+        "the regulation of `{target}` by `{source_name}` is {}, but its effect in the update \
          function is {}",
-        display_threshold(.threshold), display_sign(.expected), display_sign(.found)
+        display_sign(.expected), display_sign(.found)
     )]
     IncorrectSign {
         /// The source of the regulation.
         source_name: VariableName,
         /// The target of the regulation.
         target: VariableName,
-        /// The threshold of the regulation.
-        threshold: Option<Level>,
         /// The sign of the regulation.
         expected: Sign,
         /// The sign that agrees with the update function.
@@ -166,8 +148,7 @@ pub enum ValidationIssue {
     /// The update function depends on the source of an inessential regulation, or it does not depend on
     /// the source of an essential one.
     #[error(
-        "the regulation of `{target}` by `{source_name}`{} is {}",
-        display_threshold(.threshold),
+        "the regulation of `{target}` by `{source_name}` is {}",
         if *.is_essential {
             "essential, but it has no effect in the update function"
         } else {
@@ -179,8 +160,6 @@ pub enum ValidationIssue {
         source_name: VariableName,
         /// The target of the regulation.
         target: VariableName,
-        /// The threshold of the regulation.
-        threshold: Option<Level>,
         /// Whether the regulation is [essential](crate::Essentiality::Essential). Otherwise, it is
         /// [inessential](crate::Essentiality::Inessential).
         is_essential: bool,
@@ -217,7 +196,6 @@ impl ValidationIssue {
             ValidationIssue::UnknownFunction { .. } => "unknown-function",
             ValidationIssue::WrongArgumentCount { .. } => "wrong-argument-count",
             ValidationIssue::ArgumentLevelTooHigh { .. } => "argument-level-too-high",
-            ValidationIssue::ThresholdTooHigh { .. } => "threshold-too-high",
             ValidationIssue::ConflictingTerms { .. } => "conflicting-terms",
             ValidationIssue::UnreachableTerm { .. } => "unreachable-term",
             ValidationIssue::IncorrectSign { .. } => "incorrect-sign",
@@ -236,8 +214,7 @@ impl ValidationIssue {
             | ValidationIssue::UnknownVariableInRegulation { .. }
             | ValidationIssue::UnknownFunction { .. }
             | ValidationIssue::WrongArgumentCount { .. }
-            | ValidationIssue::ArgumentLevelTooHigh { .. }
-            | ValidationIssue::ThresholdTooHigh { .. } => Severity::Error,
+            | ValidationIssue::ArgumentLevelTooHigh { .. } => Severity::Error,
             ValidationIssue::ConflictingTerms { .. }
             | ValidationIssue::UnreachableTerm { .. }
             | ValidationIssue::IncorrectSign { .. }
@@ -260,7 +237,6 @@ impl ValidationIssue {
             | ValidationIssue::NotDecidable { variable, .. }
             | ValidationIssue::AnalysisTooLarge { variable } => variable,
             ValidationIssue::UnknownVariableInRegulation { target, .. }
-            | ValidationIssue::ThresholdTooHigh { target, .. }
             | ValidationIssue::IncorrectSign { target, .. }
             | ValidationIssue::IncorrectEssentiality { target, .. } => target,
         }
@@ -276,11 +252,6 @@ fn display_state(state: &[(VariableName, Level)]) -> String {
         .iter()
         .map(|(name, level)| format!("`{name}` = {level}"));
     format!(" when {}", levels.collect::<Vec<_>>().join(", "))
-}
-
-fn display_threshold(threshold: &Option<Level>) -> String {
-    let display = |level| format!(" with the threshold {level}");
-    threshold.map(display).unwrap_or_default()
 }
 
 fn display_sign(sign: &Sign) -> &'static str {
@@ -405,23 +376,11 @@ impl LogicalModel {
             }
         }
         for regulation in self.regulations() {
-            let source_name = regulation.source().clone();
-            let target = regulation.target().clone();
-            let maximum = max_levels.of_variable(&source_name);
-            if maximum.is_none() || max_levels.of_variable(&target).is_none() {
+            let is_unknown = |name| max_levels.of_variable(name).is_none();
+            if is_unknown(regulation.source()) || is_unknown(regulation.target()) {
                 issues.push(ValidationIssue::UnknownVariableInRegulation {
-                    source_name: source_name.clone(),
-                    target: target.clone(),
-                });
-            }
-            if let (Some(maximum), Some(threshold)) = (maximum, regulation.threshold())
-                && threshold > maximum
-            {
-                issues.push(ValidationIssue::ThresholdTooHigh {
-                    source_name,
-                    target,
-                    threshold,
-                    maximum,
+                    source_name: regulation.source().clone(),
+                    target: regulation.target().clone(),
                 });
             }
         }

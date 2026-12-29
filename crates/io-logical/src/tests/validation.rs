@@ -29,7 +29,7 @@ fn term_codes(terms: &[(u32, Condition)]) -> Vec<&'static str> {
 fn a_correct_model_has_no_problems() {
     let y = function(&[(2, at_least("x", 1)), (1, equal("x", 0))], 0);
     let mut model = model(&[("x", 1, None), ("y", 2, Some(y))]);
-    let regulation = Regulation::new(name("x"), name("y")).with_threshold(Level::ONE);
+    let regulation = Regulation::new(name("x"), name("y"));
     model.add_regulation(regulation).unwrap();
     assert_eq!(model.validate(), Ok(vec![]));
 }
@@ -61,20 +61,6 @@ fn missing_variables_are_reported() {
         assert_eq!(issue.severity(), Severity::Error);
         assert_eq!(issue.variable(), &name("y"));
     }
-}
-
-#[test]
-fn a_threshold_can_become_too_high() {
-    let mut model = model(&[("x", 2, None), ("y", 1, None)]);
-    let regulation = Regulation::new(name("x"), name("y")).with_threshold(Level::new(2));
-    model.add_regulation(regulation).unwrap();
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.set_max_level(Level::ONE).unwrap();
-    assert_eq!(
-        problems(&model),
-        ["the regulation of `y` by `x` has the threshold 2, but the maximum level of `x` is 1"]
-    );
-    assert_eq!(model.validate().unwrap()[0].code(), "threshold-too-high");
 }
 
 #[test]
@@ -274,19 +260,6 @@ fn functions_with_many_levels_are_analyzed() {
     let regulation = regulation.with_essentiality(Essentiality::Essential);
     model.add_regulation(regulation).unwrap();
     assert_eq!(problems(&model), [""; 0]);
-}
-
-#[test]
-fn all_problems_of_a_regulation_are_reported() {
-    let mut model = model(&[("x", 2, None), ("y", 1, None)]);
-    let regulation = Regulation::new(name("x"), name("y")).with_threshold(Level::new(2));
-    model.add_regulation(regulation).unwrap();
-    let variable = model.find_variable_mut(&name("x")).unwrap();
-    variable.set_max_level(Level::ONE).unwrap();
-    *model.find_variable_mut(&name("y")).unwrap() = crate::Variable::new(name("z"));
-    let issues = model.validate().unwrap();
-    let codes: Vec<_> = issues.iter().map(ValidationIssue::code).collect();
-    assert_eq!(codes, ["unknown-variable", "threshold-too-high"]);
 }
 
 #[test]
