@@ -291,7 +291,6 @@ pub fn from_logical(
     log.check()?;
     log.dropped_initial_levels(&model);
     let function_name = |name: &FunctionName| function_names.get(name).cloned();
-    let annotations = annotations::write(&model, true, &function_name, &mut log);
 
     for regulation in model.regulations() {
         if regulation.sign() == Sign::Dual {
@@ -307,12 +306,14 @@ pub fn from_logical(
             log.report("essentiality-changed", Some(regulation.target()), message);
         }
     }
-    let regulations = add_missing_regulations(&model, &mut log);
+    model.regulations = add_missing_regulations(&model, &mut log);
+    // The added regulations are important here, because the path of an annotation can mention them.
+    let annotations = annotations::write(&model, true, &function_name, &mut log);
     let mut result = AeonModel::new();
     for annotation in annotations {
         result.add_annotation(annotation);
     }
-    for regulation in &regulations {
+    for regulation in model.regulations() {
         result
             .add_regulation(write_regulation(regulation))
             .expect("the regulations are unique");
