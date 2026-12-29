@@ -158,6 +158,11 @@ format crate and conversion.
   the update function. "Unrestricted" is the default and means that there is no requirement, so they
   have the same meaning for known and unknown functions. Every sign is correct for a source without
   influence, so a regulation can be both dual and inessential.
+- The fields for links, notes, people and dates follow SBML, which has the most detailed annotations of
+  the supported formats. All other annotations are *properties*: a path of keys and a value, as in
+  the annotations of `.aeon` files. The model does not interpret them, so tools can store their own
+  data without a change of the model. The cost is that a variable name inside of a property does not
+  follow when the variable is renamed.
 - Variables keep the order of the source file.
 - The methods of the model prevent errors that concern one variable. Errors that depend on several
   parts, such as an update function that uses a missing variable, are found by `validate`, so that

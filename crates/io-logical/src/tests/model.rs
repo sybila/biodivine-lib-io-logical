@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Annotation, Annotations, Condition, Essentiality, FunctionName, FunctionSymbol, Level,
-    LevelKind, LogicalModel, ModelError, Regulation, Sign, UpdateFunction, Variable,
+    LevelKind, LogicalModel, ModelError, Property, Regulation, Sign, UpdateFunction, Variable,
 };
 use std::collections::BTreeMap;
 
@@ -311,8 +311,11 @@ fn annotations_belong_to_models_and_variables() {
     assert!(!model.annotations().is_empty());
     let variable = model.find_variable_mut(&name("x")).unwrap();
     variable.annotations_mut().notes.push("note".to_owned());
+    let property = Property::new(["layout", "a"], "10,20");
+    variable.annotations_mut().properties.push(property.clone());
     variable.set_display_name(Some("X".to_owned()));
     assert_eq!(model.variables()[0].annotations().notes, ["note"]);
+    assert_eq!(model.variables()[0].annotations().properties, [property]);
     assert_eq!(model.variables()[0].display_name(), Some("X"));
     assert_eq!(
         Annotations::new(),

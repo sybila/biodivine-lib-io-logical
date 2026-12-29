@@ -47,7 +47,8 @@
 //!   [`Essentiality`].
 //! - [`FunctionSymbol`] declares an uninterpreted function: a function that conditions can use, but
 //!   whose values the model does not know. It is identified by a [`FunctionName`].
-//! - [`Annotations`] are links to databases, notes, and the authors of the model.
+//! - [`Annotations`] are links to databases, notes, the authors of the model, and any other values
+//!   ([`Property`]).
 //!
 //! The macros [`condition!`], [`variable_name!`] and [`function_name!`] make models that are written in
 //! code shorter.
@@ -105,7 +106,7 @@ mod tests;
 mod update_function;
 mod variable;
 
-pub use crate::annotations::{Annotation, Annotations, Person};
+pub use crate::annotations::{Annotation, Annotations, Person, Property};
 pub use crate::condition::{ComparisonOperator, Condition};
 pub use crate::error::{LevelKind, ModelError};
 pub use crate::function_symbol::FunctionSymbol;
