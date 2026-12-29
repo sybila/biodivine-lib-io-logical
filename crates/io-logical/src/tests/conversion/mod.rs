@@ -12,7 +12,8 @@ mod tabular_qual;
 use super::{name, selected, states};
 use crate::{
     Annotation, ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions,
-    Dynamics, Level, LevelExpression, LogicalModel, Person, Regulation, Renaming, ReportEntry,
+    Dynamics, Level, LevelExpression, LogicalModel, Person, Property, Regulation, Renaming,
+    ReportEntry,
 };
 
 /// The options that allow every change.
@@ -58,8 +59,10 @@ fn add_descriptions(model: &mut LogicalModel) {
     variable.annotations_mut().notes.push(note.clone());
     let annotations = model.annotations_mut();
     annotations.links.push(Annotation::new("is", "x"));
-    annotations.creators.push(Person::default());
-    annotations.modified = Some(note);
+    annotations.properties.push(Property::new(["key"], "value"));
+    model.history_mut().creators.push(Person::default());
+    model.history_mut().modified = Some(note);
+    model.set_name(Some("Model".to_owned()));
 }
 
 /// Checks the errors that all Boolean formats have in common.
@@ -185,7 +188,7 @@ fn check_level_expressions<T>(
     };
     // The variable `x` is used only as an argument.
     let call = write(LevelExpression::call(
-        "m",
+        super::function_name("m"),
         [name("x").into(), name("a").into()],
     ));
     let expected = "`a`: the format has no uninterpreted functions, such as `m` \

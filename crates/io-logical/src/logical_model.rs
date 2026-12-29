@@ -1,15 +1,25 @@
+mod boolean_encoding;
+pub(crate) mod declarations;
+pub(crate) mod disjoint_terms;
+pub(crate) mod state_set;
+pub(crate) mod unique_names;
+mod unknown_functions;
+mod validation;
+
+pub use self::validation::ValidationIssue;
+
 use crate::{
-    Annotations, Essentiality, FunctionSymbol, LevelExpression, LevelKind, ModelError, Regulation,
-    UpdateFunction, Variable, VariableName,
+    Annotations, Essentiality, FunctionName, FunctionSymbol, Level, LevelExpression, ModelError,
+    ModelHistory, Regulation, UpdateFunction, Variable, VariableName,
 };
 use std::collections::{BTreeMap, HashSet};
 
 /// A network of variables that regulate each other.
 ///
-/// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], a list
-/// of [`Regulation`]s, and [`Annotations`] of the model as a whole. When update functions use
-/// uninterpreted functions, the model has a [`FunctionSymbol`] for each of them. All lists keep the
-/// order in which their items were added.
+/// The model has a list of [`Variable`]s, each with its levels and its [`UpdateFunction`], and a list
+/// of [`Regulation`]s. When update functions use uninterpreted functions, the model has a
+/// [`FunctionSymbol`] for each of them. All lists keep the order in which their items were added. The
+/// model as a whole can have a name, a [`ModelHistory`] and [`Annotations`].
 ///
 /// # Example
 ///
@@ -17,12 +27,10 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// ```
 /// use biodivine_lib_io_logical::{
-///     ComparisonOperator, Condition, Level, LogicalModel, Regulation, Sign, UpdateFunction,
-///     Variable, VariableName,
+///     LogicalModel, Regulation, Sign, UpdateFunction, Variable, condition, variable_name,
 /// };
 ///
-/// let a = VariableName::new("a").expect("not empty");
-/// let b = VariableName::new("b").expect("not empty");
+/// let [a, b] = [variable_name!("a"), variable_name!("b")];
 ///
 /// let mut model = LogicalModel::new();
 /// model.add_variable(Variable::new(a.clone())).expect("a new name");
@@ -30,25 +38,67 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// let regulation = Regulation::new(a.clone(), b.clone()).with_sign(Sign::Negative);
 /// model.add_regulation(regulation).expect("both variables exist");
-/// let inactive = Condition::comparison(a.clone(), ComparisonOperator::Less, Level::ONE);
-/// let function = UpdateFunction::boolean(inactive);
+/// let function = UpdateFunction::boolean(condition!(!"a"));
 /// model.set_update_function(&b, Some(function)).expect("the variable exists");
 ///
-/// assert!(model.is_partially_specified(&a) && !model.is_partially_specified(&b));
+/// let [a, b] = model.variables() else { panic!("there are two variables") };
+/// assert!(!a.is_fully_specified() && b.is_fully_specified());
+/// assert!(!model.is_fully_specified());
 /// assert_eq!(model.validate(), Ok(vec![]));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct LogicalModel {
+    name: Option<String>,
+    // The conversions add many items at once, and their names are already unique.
     pub(crate) variables: Vec<Variable>,
     pub(crate) regulations: Vec<Regulation>,
     pub(crate) functions: Vec<FunctionSymbol>,
+    history: ModelHistory,
     annotations: Annotations,
 }
 
 impl LogicalModel {
+    /// The default limit for the analysis of one update function: the number of *steps* that it can
+    /// take.
+    ///
+    /// [`LogicalModel::validate`] and [`LogicalModel::make_terms_disjoint`] compare the conditions of
+    /// an update function in all states. This is fast for functions of published models, but the time
+    /// and memory can grow exponentially with the number of variables. The limit prevents that such a
+    /// function blocks the program.
+    ///
+    /// The time and memory are roughly proportional to the number of steps. In the worst case, the
+    /// default limit corresponds to about one second and a few hundred megabytes. Most functions need
+    /// less than a hundred steps, and the largest one in a collection of over 300 published models
+    /// needs two million. A lower limit is useful when there is not much memory, such as in a browser.
+    ///
+    /// The number of steps does not depend on the computer, so the result for a model is the same
+    /// everywhere. However, it can change with a new version of this crate.
+    pub const DEFAULT_ANALYSIS_LIMIT: usize = 5_000_000;
+
     /// Creates an empty model.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The name of the model, as text for the reader. It can be any text, and it does not identify the
+    /// model.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Sets or removes the name of the model.
+    pub fn set_name(&mut self, name: Option<String>) {
+        self.name = name;
+    }
+
+    /// Who created the model, and when.
+    pub fn history(&self) -> &ModelHistory {
+        &self.history
+    }
+
+    /// Who created the model, and when, for changing it.
+    pub fn history_mut(&mut self) -> &mut ModelHistory {
+        &mut self.history
     }
 
     /// The annotations of the model as a whole.
@@ -71,9 +121,11 @@ impl LogicalModel {
         self.variables.iter().find(|it| it.name() == name)
     }
 
-    /// The variable with the given name, for changing it.
-    pub fn find_variable_mut(&mut self, name: &VariableName) -> Option<&mut Variable> {
-        self.variables.iter_mut().find(|it| it.name() == name)
+    fn find_variable_mut(&mut self, name: &VariableName) -> Result<&mut Variable, ModelError> {
+        self.variables
+            .iter_mut()
+            .find(|it| it.name() == name)
+            .ok_or_else(|| ModelError::UnknownVariable { name: name.clone() })
     }
 
     fn check_variable(&self, name: &VariableName) -> Result<&Variable, ModelError> {
@@ -137,6 +189,57 @@ impl LogicalModel {
         Ok(())
     }
 
+    /// Sets or removes the display name of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable.
+    pub fn set_display_name(
+        &mut self,
+        name: &VariableName,
+        display_name: Option<String>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?.set_display_name(display_name);
+        Ok(())
+    }
+
+    /// Sets the highest level of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable, and
+    /// [`ModelError::LevelTooHigh`] when the initial level or a level of the update function is
+    /// higher, or when the level is higher than [`Variable::HIGHEST_MAX_LEVEL`].
+    pub fn set_max_level(
+        &mut self,
+        name: &VariableName,
+        max_level: impl Into<Level>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?.set_max_level(max_level)
+    }
+
+    /// Sets or removes the initial level of a variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::UnknownVariable`] when there is no such variable, and
+    /// [`ModelError::LevelTooHigh`] when the level is higher than the maximum level.
+    pub fn set_initial_level(
+        &mut self,
+        name: &VariableName,
+        initial_level: Option<Level>,
+    ) -> Result<(), ModelError> {
+        self.find_variable_mut(name)?
+            .set_initial_level(initial_level)
+    }
+
+    /// The annotations of the variable with the given name, for changing them. Returns `None` when
+    /// there is no such variable.
+    pub fn variable_annotations_mut(&mut self, name: &VariableName) -> Option<&mut Annotations> {
+        let variable = self.find_variable_mut(name).ok()?;
+        Some(variable.annotations_mut())
+    }
+
     /// Sets or removes the update function of a variable.
     ///
     /// # Errors
@@ -149,8 +252,7 @@ impl LogicalModel {
         name: &VariableName,
         update_function: Option<UpdateFunction>,
     ) -> Result<(), ModelError> {
-        self.find_variable_mut(name)
-            .ok_or_else(|| ModelError::UnknownVariable { name: name.clone() })?
+        self.find_variable_mut(name)?
             .set_update_function(update_function)
     }
 
@@ -166,38 +268,65 @@ impl LogicalModel {
             .filter(move |it| it.target() == target)
     }
 
-    /// Adds a regulation to the end of the list. There can be several regulations with the same
-    /// source and target, for example with different thresholds.
+    /// The regulation with the given source and target. There is at most one.
+    pub fn find_regulation(
+        &self,
+        source: &VariableName,
+        target: &VariableName,
+    ) -> Option<&Regulation> {
+        let index = self.regulation_index(source, target)?;
+        self.regulations.get(index)
+    }
+
+    fn regulation_index(&self, source: &VariableName, target: &VariableName) -> Option<usize> {
+        let mut regulations = self.regulations.iter();
+        regulations.position(|it| it.source() == source && it.target() == target)
+    }
+
+    /// Adds a regulation to the end of the list.
+    ///
+    /// There is at most one regulation with the same source and target. When the effect is positive in
+    /// some states and negative in others, use [`Sign::Dual`](crate::Sign::Dual).
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::UnknownVariable`] when the source or the target is not in the model,
-    /// and [`ModelError::LevelTooHigh`] when the source does not have the level of the threshold.
+    /// - [`ModelError::UnknownVariable`] when the source or the target is not in the model.
+    /// - [`ModelError::DuplicateRegulation`] when there already is a regulation with this source and
+    ///   target.
     pub fn add_regulation(&mut self, regulation: Regulation) -> Result<(), ModelError> {
-        let source = self.check_variable(regulation.source())?;
-        self.check_variable(regulation.target())?;
-        if let Some(threshold) = regulation.threshold() {
-            LevelKind::Threshold.check(threshold, source.max_level())?;
+        let (source, target) = (regulation.source(), regulation.target());
+        self.check_variable(source)?;
+        self.check_variable(target)?;
+        if self.find_regulation(source, target).is_some() {
+            return Err(ModelError::DuplicateRegulation {
+                source_name: source.clone(),
+                target: target.clone(),
+            });
         }
         self.regulations.push(regulation);
         Ok(())
     }
 
-    /// Removes the regulation at the given position of [`LogicalModel::regulations`]. Returns
-    /// `None` when there is no such regulation.
-    pub fn remove_regulation(&mut self, index: usize) -> Option<Regulation> {
-        (index < self.regulations.len()).then(|| self.regulations.remove(index))
+    /// Removes the regulation with the given source and target, and returns it.
+    pub fn remove_regulation(
+        &mut self,
+        source: &VariableName,
+        target: &VariableName,
+    ) -> Option<Regulation> {
+        let index = self.regulation_index(source, target)?;
+        Some(self.regulations.remove(index))
     }
 
-    /// Whether the variable is an *input*: its update function always selects its current level, so
-    /// the level never changes.
-    ///
-    /// This only recognizes the form of the function that
-    /// [`LogicalModel::turn_unknown_constants_into_inputs`] creates. The result is `false` when there
-    /// is no such variable.
-    pub fn is_input(&self, name: &VariableName) -> bool {
-        self.find_variable(name)
-            .is_some_and(|it| it.update_function() == Some(&it.identity()))
+    /// The annotations of the regulation with the given source and target, for changing them.
+    pub fn regulation_annotations_mut(
+        &mut self,
+        source: &VariableName,
+        target: &VariableName,
+    ) -> Option<&mut Annotations> {
+        let index = self.regulation_index(source, target)?;
+        self.regulations
+            .get_mut(index)
+            .map(Regulation::annotations_mut)
     }
 
     /// The uninterpreted functions, in the order in which they were added.
@@ -206,8 +335,17 @@ impl LogicalModel {
     }
 
     /// The uninterpreted function with the given name.
-    pub fn find_function(&self, name: &str) -> Option<&FunctionSymbol> {
+    pub fn find_function(&self, name: &FunctionName) -> Option<&FunctionSymbol> {
         self.functions.iter().find(|it| it.name() == name)
+    }
+
+    /// The annotations of the uninterpreted function with the given name, for changing them. Returns
+    /// `None` when there is no such function.
+    pub fn function_annotations_mut(&mut self, name: &FunctionName) -> Option<&mut Annotations> {
+        self.functions
+            .iter_mut()
+            .find(|it| it.name() == name)
+            .map(FunctionSymbol::annotations_mut)
     }
 
     /// Declares an uninterpreted function, which conditions can then use.
@@ -217,13 +355,14 @@ impl LogicalModel {
     ///
     /// ```
     /// use biodivine_lib_io_logical::{
-    ///     FunctionSymbol, Level, LevelExpression, LogicalModel, UpdateFunction, Variable,
-    ///     VariableName,
+    ///     FunctionSymbol, LevelExpression, LogicalModel, UpdateFunction, Variable, function_name,
+    ///     variable_name,
     /// };
     ///
-    /// let a = VariableName::new("a").expect("not empty");
-    /// let call = LevelExpression::call("f", []);
-    /// let function = UpdateFunction::from_expression(call, Level::ONE).expect("valid");
+    /// let a = variable_name!("a");
+    /// let f = function_name!("f");
+    /// let call = LevelExpression::call(f.clone(), []);
+    /// let function = UpdateFunction::from_expression(call, 1).expect("valid");
     /// let mut variable = Variable::new(a.clone());
     /// variable.set_update_function(Some(function)).expect("valid");
     /// let mut model = LogicalModel::new();
@@ -232,10 +371,9 @@ impl LogicalModel {
     /// let issues = model.validate().expect("not cancelled");
     /// assert_eq!(issues[0].code(), "unknown-function");
     ///
-    /// let function = FunctionSymbol::boolean("f", 0).expect("not empty");
-    /// model.add_function(function).expect("a new name");
+    /// model.add_function(FunctionSymbol::boolean(f, 0)).expect("a new name");
     /// assert_eq!(model.validate(), Ok(vec![]));
-    /// assert!(model.is_partially_specified(&a));
+    /// assert!(!model.is_fully_specified());
     /// ```
     ///
     /// # Errors
@@ -243,7 +381,7 @@ impl LogicalModel {
     /// Returns [`ModelError::DuplicateFunction`] when there already is a function with this name.
     pub fn add_function(&mut self, function: FunctionSymbol) -> Result<(), ModelError> {
         if self.find_function(function.name()).is_some() {
-            let name = function.name().to_owned();
+            let name = function.name().clone();
             return Err(ModelError::DuplicateFunction { name });
         }
         self.functions.push(function);
@@ -254,43 +392,34 @@ impl LogicalModel {
     ///
     /// The update functions are not changed. When they use the function, [`LogicalModel::validate`]
     /// reports it.
-    pub fn remove_function(&mut self, name: &str) -> Option<FunctionSymbol> {
+    pub fn remove_function(&mut self, name: &FunctionName) -> Option<FunctionSymbol> {
         let index = self.functions.iter().position(|it| it.name() == name)?;
         Some(self.functions.remove(index))
     }
 
     /// The names of all uninterpreted functions that are used.
-    pub(crate) fn used_functions(&self) -> HashSet<&str> {
+    pub(crate) fn used_functions(&self) -> HashSet<&FunctionName> {
         let mut result = HashSet::new();
-        let functions = self.variables.iter().filter_map(Variable::update_function);
-        for term in functions.flat_map(UpdateFunction::terms) {
-            term.condition().visit(&mut |expression| {
+        for function in self.variables.iter().filter_map(Variable::update_function) {
+            function.visit(&mut |expression| {
                 if let LevelExpression::Call { function, .. } = expression {
-                    result.insert(function.as_str());
+                    result.insert(function);
                 }
             });
         }
         result
     }
 
-    /// Whether the variable is *partially specified*: the model does not fully describe how the
-    /// variable changes. Either it has no update function, or its update function uses an
-    /// uninterpreted function. [`LogicalModel::turn_unknown_functions_into_symbols`] turns the first
-    /// case into the second one.
+    /// Whether all variables are [fully specified](Variable::is_fully_specified). The model is
+    /// *partially specified* when some of them are not.
     ///
-    /// The result is `false` when there is no such variable.
-    pub fn is_partially_specified(&self, name: &VariableName) -> bool {
-        self.find_variable(name)
-            .is_some_and(|variable| match variable.update_function() {
-                None => true,
-                Some(function) => function
-                    .terms()
-                    .iter()
-                    .any(|it| it.condition().find_call().is_some()),
-            })
+    /// Only the update functions are important. The result can also be `true` when the model declares
+    /// uninterpreted functions, but does not use them.
+    pub fn is_fully_specified(&self) -> bool {
+        self.variables.iter().all(Variable::is_fully_specified)
     }
 
-    /// Turns every *unknown constant* into an [input](LogicalModel::is_input).
+    /// Turns every *unknown constant* into an [input](Variable::is_input).
     ///
     /// An unknown constant is a variable that has no update function, and that nothing regulates
     /// (except for [inessential](Essentiality::Inessential) regulations). Such a variable tends to a
@@ -304,15 +433,14 @@ impl LogicalModel {
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{LogicalModel, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{LogicalModel, Variable, variable_name};
     ///
-    /// let a = VariableName::new("a").expect("not empty");
     /// let mut model = LogicalModel::new();
-    /// model.add_variable(Variable::new(a.clone())).expect("a new name");
-    /// assert!(model.is_partially_specified(&a) && !model.is_input(&a));
+    /// model.add_variable(Variable::new(variable_name!("a"))).expect("a new name");
+    /// assert!(!model.is_fully_specified());
     ///
     /// model.turn_unknown_constants_into_inputs();
-    /// assert!(model.is_input(&a) && !model.is_partially_specified(&a));
+    /// assert!(model.is_fully_specified() && model.variables()[0].is_input());
     /// ```
     pub fn turn_unknown_constants_into_inputs(&mut self) {
         let is_inessential = |it: &&Regulation| it.essentiality() == Essentiality::Inessential;
@@ -332,7 +460,7 @@ impl LogicalModel {
             .retain(|it| it.source() != it.target() || !changed.contains(it.target()));
     }
 
-    /// Turns every [input](LogicalModel::is_input) into an *unknown constant*, which is a variable
+    /// Turns every [input](Variable::is_input) into an *unknown constant*, which is a variable
     /// without an update function and without regulators.
     ///
     /// This is the opposite of [`LogicalModel::turn_unknown_constants_into_inputs`]. It is useful for
@@ -342,7 +470,7 @@ impl LogicalModel {
     pub fn turn_inputs_into_unknown_constants(&mut self) {
         let mut changed = HashSet::new();
         for variable in &mut self.variables {
-            if variable.update_function() == Some(&variable.identity()) {
+            if variable.is_input() {
                 variable
                     .set_update_function(None)
                     .expect("a missing function is always valid");

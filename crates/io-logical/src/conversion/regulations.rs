@@ -2,7 +2,8 @@ use crate::conversion::log::Log;
 use crate::{Essentiality, LogicalModel, Regulation, Sign, VariableName};
 use std::collections::{HashMap, HashSet};
 
-/// Merges the regulations with the same source and target, at the position of the first one.
+/// Merges the regulations with the same source and target, at the position of the first one. Formats can
+/// have several of them, but the common model cannot. The result has the annotations of all.
 ///
 /// The sign of a positive and a negative regulation together is [`Sign::Dual`].
 pub(crate) fn merge_regulations(regulations: &[Regulation], log: &mut Log) -> Vec<Regulation> {
@@ -21,9 +22,14 @@ pub(crate) fn merge_regulations(regulations: &[Regulation], log: &mut Log) -> Ve
             .with_sign(merge_signs(first.sign(), regulation.sign()));
         let essentiality = merge_essentiality(first.essentiality(), regulation.essentiality());
         *first = first.clone().with_essentiality(essentiality);
+        let merged_annotations = first.annotations_mut();
+        let annotations = regulation.annotations().clone();
+        merged_annotations.links.extend(annotations.links);
+        merged_annotations.notes.extend(annotations.notes);
+        merged_annotations.properties.extend(annotations.properties);
         if merged.insert(pair) {
             let source = regulation.source();
-            let message = format!("several regulations by `{source}` are written as one");
+            let message = format!("several regulations by `{source}` are one regulation");
             log.report("regulations-merged", Some(regulation.target()), message);
         }
     }

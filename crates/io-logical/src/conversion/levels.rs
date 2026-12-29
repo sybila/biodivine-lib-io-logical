@@ -2,9 +2,9 @@
 //! with conditions, and the conditions contain comparisons such as `x >= 2`.
 
 use crate::conversion::boolean::{Expansion, TooLarge, turn_constants_into_inputs};
-use crate::conversion::log::Log;
-use crate::disjoint::disjoint_function;
-use crate::search::Search;
+use crate::conversion::log::{Log, count_items};
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::disjoint_terms::make_disjoint;
 use crate::{
     ComparisonOperator, Condition, Level, LevelExpression, LogicalModel, Regulation, Term,
     UpdateFunction, Variable, VariableName,
@@ -159,15 +159,12 @@ pub(crate) fn selected_levels(
     level: Level,
     maximum: Level,
 ) -> Option<RangeInclusive<u32>> {
-    let (level, maximum) = (level.value(), maximum.value());
-    let (first, last) = match operator {
-        ComparisonOperator::Less => (0, level.checked_sub(1)?),
-        ComparisonOperator::LessOrEqual => (0, level),
-        ComparisonOperator::Equal => (level, level),
-        ComparisonOperator::GreaterOrEqual => (level, maximum),
-        ComparisonOperator::Greater => (level.checked_add(1)?, maximum),
+    let (first, above) = operator.range(level);
+    let last = match above {
+        Some(above) => maximum.value().min(above.value().checked_sub(1)?),
+        None => maximum.value(),
     };
-    (first <= maximum).then(|| first..=last.min(maximum))
+    (first <= maximum).then(|| first.value()..=last)
 }
 
 /// The maximum level of each variable.
@@ -205,7 +202,7 @@ pub(crate) fn normalize_functions(
         set_terms(variable, terms);
     }
 
-    let search = Search::with_shared_limit(model);
+    let declarations = Declarations::new(model);
     let mut changed = Vec::new();
     for (index, variable) in model.variables().iter().enumerate() {
         let Some(function) = variable.update_function() else {
@@ -221,7 +218,11 @@ pub(crate) fn normalize_functions(
                 log.error(TooLarge::CODE, Some(variable.name()), message);
                 continue;
             }
-            match disjoint_function(&search, function) {
+            match make_disjoint(
+                function,
+                &declarations,
+                LogicalModel::DEFAULT_ANALYSIS_LIMIT,
+            ) {
                 Ok(disjoint) => terms = disjoint.terms().to_vec(),
                 Err(_) => return log.error("cancelled", None, "the conversion was cancelled"),
             }
@@ -321,6 +322,14 @@ pub(crate) fn remove_input_functions(
                 .expect("a missing function is always valid");
         }
     }
-    model.regulations.retain(|it| !inputs.contains(it.target()));
+    let mut dropped = 0;
+    model.regulations.retain(|it| {
+        let is_kept = !inputs.contains(it.target());
+        if !is_kept {
+            dropped += count_items(it.annotations());
+        }
+        is_kept
+    });
+    log.dropped("annotations-dropped", dropped, "annotation");
     inputs
 }

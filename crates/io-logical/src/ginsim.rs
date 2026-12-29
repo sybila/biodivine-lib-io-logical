@@ -7,7 +7,7 @@
 //!
 //! ```
 //! use biodivine_lib_io_ginsim::GinsimModel;
-//! use biodivine_lib_io_logical::{ConversionOptions, Level, ginsim};
+//! use biodivine_lib_io_logical::{ConversionOptions, Sign, ginsim};
 //!
 //! let file = r#"<gxl><graph class="regulatory" id="default_name" nodeorder="A B">
 //!     <node id="A" maxvalue="2" input="true"/>
@@ -16,7 +16,7 @@
 //! </graph></gxl>"#;
 //! let file: GinsimModel = file.parse().expect("valid");
 //! let model = ginsim::to_logical(&file).expect("the functions are valid").into_value();
-//! assert_eq!(model.regulations()[0].threshold(), Some(Level::new(2)));
+//! assert_eq!(model.regulations()[0].sign(), Sign::Negative);
 //!
 //! let options = ConversionOptions::default();
 //! let written = ginsim::from_logical(&model, &options).expect("the names are valid");
@@ -35,10 +35,12 @@
 //!   either. GINsim keeps it at the level 0.
 //! - When a level of an update function is above the maximum level of the variable, the maximum is
 //!   raised.
-//! - Edges are regulations, and `minvalue` is the threshold. An edge with several items in `effects`
-//!   becomes one regulation for each of them.
-//! - Links are annotations with the qualifier `link`, and comments are notes. The common model has
-//!   no annotations of regulations, so they are added to the annotations of the target.
+//! - All edges with the same source and target are one regulation. It has the sign [`Sign::Dual`] when
+//!   some of them are positive and others negative. The levels at which the edges begin (`minvalue`)
+//!   are not included, because they follow from the conditions of the update function. If they do
+//!   not, this is reported.
+//! - Links are annotations with the qualifier `link`, and comments are notes. The identifier of the
+//!   model is a [`Property`] with the path `id`.
 //! - A variable has an initial level when the file has only one initial state, and this state has
 //!   one level for it. There is a separate state for inputs.
 //!
@@ -56,13 +58,13 @@
 //! | `A = 1` | from 1 to 1, from 2 | `A:1` |
 //! | `A = 1`, and `A >= 3` elsewhere in the function | from 1 to 1, from 2 to 2, from 3 | `A:1` and `A:3` |
 //!
-//! These edges are created from the update functions and the regulations together:
+//! These edges are created from the regulations and the update functions together:
 //!
-//! - A regulation without a threshold gets the thresholds that the update function needs, and all
-//!   edges have its sign. When the only one is 1, the edge has no `minvalue`.
-//! - An edge for which there is no regulation has the sign `unknown`.
-//! - Regulations with the same source, target and threshold are merged. The result has an unknown
-//!   sign unless all of them have the same one.
+//! - A regulation becomes the edges that the update function needs. When the only one begins at the
+//!   level 1, it has no `minvalue`. A variable that is used without a regulation also gets edges, with
+//!   the sign `unknown`.
+//! - All edges have the sign of the regulation. When it is [`Sign::Dual`] and there are several edges,
+//!   the sign of each edge follows from the update function if possible.
 //!
 //! **Update functions.** They are written as expressions. GINsim does not define which level is used
 //! when expressions for several levels hold; version 3.1 uses the level 0. The conditions are
@@ -85,11 +87,11 @@
 //! | code | kind | meaning |
 //! | --- | --- | --- |
 //! | `annotations-dropped` | report | the format cannot express an annotation |
-//! | `annotations-moved` | report | annotations of edges are added to the target |
 //! | `archive-files-dropped` | report | the archive has other files, such as perturbations or simulation settings |
 //! | `display-names-dropped` | report | an XML file cannot contain a display name |
 //! | `essentiality-dropped` | report | the format does not say if a regulation is essential |
 //! | `functions-dropped` | report | the format cannot declare an uninterpreted function that is not used |
+//! | `history-dropped` | report | the format has no history of the model |
 //! | `initial-levels-dropped` | report | an initial state has several levels for a variable, a level that is too high, or an unknown variable |
 //! | `initial-state-names-dropped` | report | the common model has no name of the initial state |
 //! | `initial-states-dropped` | report | there are several initial states, so none is used |
@@ -97,15 +99,14 @@
 //! | `layout-dropped` | report | the common model has no positions and styles |
 //! | `maximum-level-raised` | report | an update function uses levels above the maximum level |
 //! | `missing-update-function` | report | GINsim keeps a variable without an update function at the level 0 |
-//! | `model-id-dropped` | report | the common model has no identifier of the model |
+//! | `model-name-dropped` | report | the format has no name of the model |
 //! | `notes-merged` | report | several notes are one comment |
 //! | `qualifiers-dropped` | report | the format has only links without a qualifier |
-//! | `regulations-added` | report | an update function depends on a level for which there is no regulation |
+//! | `regulations-added` | report | an update function uses variables without a regulation |
 //! | `regulations-dropped` | report | inputs have edges, which have no effect |
-//! | `regulations-merged` | report | several regulations are written as one edge |
+//! | `regulations-merged` | report | there are several edges with the same source and target |
 //! | `renamed` | report | the format does not allow a name |
-//! | `thresholds-changed` | report | a regulation gets the thresholds from the update function |
-//! | `thresholds-dropped` | report | a threshold is above the maximum level of the source |
+//! | `thresholds-dropped` | report | the edges begin at other levels than the ones that the update function uses |
 //! | `unknown-content-dropped` | report | an element or an attribute is not a part of the format, or it is a style |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `cancelled` | error | a trigger of the crate [`cancel_this`] stopped the conversion |
@@ -123,11 +124,14 @@ use crate::conversion::boolean::{Expansion, Syntax, TooLarge, UninterpretedFunct
 use crate::conversion::levels::{
     Reader, max_levels, normalize_functions, remove_input_functions, selected_levels, set_levels,
 };
-use crate::conversion::log::{Log, count_people_and_dates};
+use crate::conversion::log::{Log, count_history};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
+use crate::conversion::regulations::{add_missing_regulations, merge_regulations};
+use crate::logical_model::declarations::Declarations;
+use crate::logical_model::state_set::{Interrupted, StateSetManager};
 use crate::{
     Annotation, Annotations, ComparisonOperator, Condition, Conversion, ConversionError,
-    ConversionOptions, Level, LevelExpression, LogicalModel, Regulation, Sign, Term,
+    ConversionOptions, Level, LevelExpression, LogicalModel, Property, Regulation, Sign, Term,
     UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
@@ -139,6 +143,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The qualifier of all links, because the format does not have qualifiers.
 const LINK: &str = "link";
+/// The path of the property with the identifier of the model.
+const ID: &str = "id";
 /// The name of the initial state that is written.
 const INITIAL_STATE: &str = "initial_state";
 /// An update function with more parts than this can be written as parameters.
@@ -195,6 +201,10 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
     read_edges(model, &positions, &mut result, &mut log);
     read_initial_states(model, &positions, &mut result, &mut log);
     add_annotation(result.annotations_mut(), &model.annotation());
+    if let Some(id) = model.id().filter(|id| *id != DEFAULT_ID) {
+        let property = Property::new([ID], id);
+        result.annotations_mut().properties.push(property);
+    }
     report_dropped_content(model, &mut log);
     log.finish(result)
 }
@@ -208,14 +218,13 @@ fn report_missing_function(variable: &Variable, log: &mut Log) {
     log.report("missing-update-function", Some(variable.name()), message);
 }
 
-/// Adds the links and the comment to the annotations. Returns the number of added items.
-fn add_annotation(annotations: &mut Annotations, added: &format::Annotation) -> usize {
+/// Adds the links and the comment to the annotations.
+fn add_annotation(annotations: &mut Annotations, added: &format::Annotation) {
     let links = added.links().iter().map(|link| Annotation::new(LINK, link));
     annotations.links.extend(links);
     if !added.comment().is_empty() {
         annotations.notes.push(added.comment().to_owned());
     }
-    added.links().len() + usize::from(!added.comment().is_empty())
 }
 
 fn read_function(function: &format::UpdateFunction) -> UpdateFunction {
@@ -238,42 +247,53 @@ fn read_edges(
     result: &mut LogicalModel,
     log: &mut Log,
 ) {
-    let (mut of_inputs, mut too_high, mut moved) = (0, 0, 0);
+    let mut of_inputs = 0;
+    let mut regulations = Vec::new();
+    // The levels at which the edges of each target and source begin.
+    let mut starts: BTreeMap<(usize, usize), BTreeSet<u32>> = BTreeMap::new();
     for edge in model.edges() {
-        let target = positions[edge.target()];
-        let annotations = result.variables[target].annotations_mut();
-        moved += add_annotation(annotations, &edge.annotation());
+        let [source, target] = [edge.source(), edge.target()].map(|id| positions[id]);
         if model.variables()[target].is_input() {
             of_inputs += 1;
             continue;
         }
-
-        let source = &result.variables[positions[edge.source()]];
-        let highest = source.max_level().value();
-        let regulation = Regulation::new(source.name().clone(), name(edge.target()));
-        let mut parts: Vec<_> = edge
+        let mut effects: Vec<_> = edge
             .effects()
-            .map(|(level, sign)| (Some(level), Some(sign)))
+            .map(|(level, sign)| (level, Some(sign)))
             .collect();
-        if parts.is_empty() {
-            parts.push((edge.min_level(), edge.sign()));
+        if effects.is_empty() {
+            effects.push((edge.min_level().unwrap_or(1), edge.sign()));
         }
-        for (threshold, sign) in parts {
-            let mut regulation = regulation.clone();
-            match threshold {
-                Some(level) if level > highest => too_high += 1,
-                Some(level) => regulation = regulation.with_threshold(Level::new(level)),
-                None => {}
-            }
+        for (index, (start, sign)) in effects.into_iter().enumerate() {
+            starts.entry((target, source)).or_default().insert(start);
             let sign = sign.map_or(Sign::Unrestricted, read_sign);
-            result.regulations.push(regulation.with_sign(sign));
+            let regulation = Regulation::new(name(edge.source()), name(edge.target()));
+            let mut regulation = regulation.with_sign(sign);
+            if index == 0 {
+                add_annotation(regulation.annotations_mut(), &edge.annotation());
+            }
+            regulations.push(regulation);
         }
     }
     log.dropped("regulations-dropped", of_inputs, "regulation");
-    log.dropped("thresholds-dropped", too_high, "threshold");
-    if moved > 0 {
-        let message = format!("annotations of edges are added to their targets ({moved})");
-        log.report("annotations-moved", None, message);
+    result.regulations = merge_regulations(&regulations, log);
+
+    let max_levels = max_levels(result);
+    let mut needed = HashMap::new();
+    for ((target, source), starts) in starts {
+        let target = &result.variables[target];
+        let source = result.variables[source].name();
+        let needed = needed
+            .entry(target.name())
+            .or_insert_with(|| find_starts(target, &max_levels));
+        let is_default = starts.iter().eq(&[1]) && !needed.contains_key(source);
+        if !is_default && needed.get(source) != Some(&starts) {
+            let message = format!(
+                "the edges from `{source}` begin at other levels than the ones that the update \
+                 function uses, so these levels are not included"
+            );
+            log.report("thresholds-dropped", Some(target.name()), message);
+        }
     }
 }
 
@@ -343,8 +363,6 @@ fn report_dropped_content(model: &GinsimModel, log: &mut Log) {
     log.dropped("unknown-content-dropped", unknown, "other element");
     let files = model.other_entries().len();
     log.dropped("archive-files-dropped", files, "file");
-    let has_id = model.id().is_some_and(|id| id != DEFAULT_ID);
-    log.dropped("model-id-dropped", usize::from(has_id), "model identifier");
 }
 
 /// Converts the common model to a GINsim model. See the [module](self) for the details.
@@ -374,10 +392,11 @@ pub fn from_logical(
 
     let max_levels = max_levels(&model);
     let connections = connect(&model, &max_levels, &mut log);
+    log.check()?;
     let mut incoming: HashMap<&VariableName, BTreeMap<&VariableName, &Connection>> = HashMap::new();
     for connection in &connections {
-        let sources = incoming.entry(connection.target).or_default();
-        sources.insert(connection.source, connection);
+        let sources = incoming.entry(connection.regulation.target()).or_default();
+        sources.insert(connection.regulation.source(), connection);
     }
     let mut result = GinsimModel::new();
     let mut losses = Losses::default();
@@ -401,12 +420,20 @@ pub fn from_logical(
         result.add_variable(written).expect("the names are unique");
     }
     for connection in &connections {
-        for edge in connection.write() {
+        for edge in connection.write(&mut losses) {
             result.add_edge(edge).expect("the variables exist");
         }
     }
     write_initial_levels(&model, &inputs, &mut result);
-    result.set_annotation(losses.write_annotation(model.annotations()));
+    let mut annotations = model.annotations().clone();
+    let mut id = annotations.properties.iter();
+    let id = id.position(|it| it.path() == [ID] && result.set_id(it.value()).is_ok());
+    if let Some(id) = id {
+        annotations.properties.remove(id);
+    }
+    result.set_annotation(losses.write_annotation(&annotations));
+    log.dropped_name(&model);
+    log.dropped_history(count_history(model.history()));
     log.dropped_essentiality(&model);
     losses.report(&mut log);
     log.finish(result)
@@ -447,7 +474,7 @@ impl Losses {
             }
             Err(_) => self.annotations += annotations.notes.len(),
         }
-        self.annotations += count_people_and_dates(annotations);
+        self.annotations += annotations.properties.len();
         result
     }
 
@@ -505,30 +532,15 @@ fn write_initial_levels(
 }
 
 /// All edges between two variables.
-struct Connection<'a> {
-    source: &'a VariableName,
-    target: &'a VariableName,
+struct Connection {
+    regulation: Regulation,
     /// The first level and the sign of each edge. An edge ends where the next one begins.
     edges: BTreeMap<u32, Sign>,
-    /// The sign of the regulations without a threshold.
-    general: Option<Sign>,
-    /// Whether the file has to contain the first levels.
-    is_explicit: bool,
 }
 
-impl<'a> Connection<'a> {
-    fn new(source: &'a VariableName, target: &'a VariableName) -> Self {
-        Self {
-            source,
-            target,
-            edges: BTreeMap::new(),
-            general: None,
-            is_explicit: false,
-        }
-    }
-
+impl Connection {
     fn edge_id(&self, index: usize) -> String {
-        let Self { source, target, .. } = self;
+        let [source, target] = [self.regulation.source(), self.regulation.target()];
         if self.edges.len() > 1 {
             format!("{source}:{target}:{}", index + 1)
         } else {
@@ -536,15 +548,17 @@ impl<'a> Connection<'a> {
         }
     }
 
-    fn write(&self) -> Vec<Edge> {
+    fn write(&self, losses: &mut Losses) -> Vec<Edge> {
         let mut result = Vec::new();
-        let [source, target] = [self.source, self.target].map(VariableName::as_str);
+        let [source, target] = [self.regulation.source(), self.regulation.target()];
+        let is_default = self.edges.keys().eq(&[1]);
         let ends = self.edges.keys().skip(1).map(|next| Some(next - 1));
         for ((start, sign), end) in self.edges.iter().zip(ends.chain([None])) {
-            let mut edge = Edge::new(source, target).expect("invalid names were changed");
+            let edge = Edge::new(source.as_str(), target.as_str());
+            let mut edge = edge.expect("invalid names were changed");
             edge.set_id(self.edge_id(result.len()))
                 .expect("the names have no spaces");
-            edge.set_min_level(self.is_explicit.then_some(*start));
+            edge.set_min_level((!is_default).then_some(*start));
             edge.set_max_level(end);
             edge.set_sign(Some(match sign {
                 Sign::Positive => format::Sign::Positive,
@@ -552,6 +566,9 @@ impl<'a> Connection<'a> {
                 Sign::Dual => format::Sign::Dual,
                 Sign::Unrestricted => format::Sign::Unknown,
             }));
+            if result.is_empty() {
+                edge.set_annotation(losses.write_annotation(self.regulation.annotations()));
+            }
             result.push(edge);
         }
         result
@@ -559,109 +576,106 @@ impl<'a> Connection<'a> {
 }
 
 /// Finds the edges that are necessary for the regulations and the update functions.
-fn connect<'a>(
-    model: &'a LogicalModel,
+fn connect(
+    model: &LogicalModel,
     max_levels: &HashMap<VariableName, Level>,
     log: &mut Log,
-) -> Vec<Connection<'a>> {
+) -> Vec<Connection> {
+    let declarations = Declarations::new(model);
+    let mut needed = HashMap::new();
+    for variable in model.variables() {
+        needed.insert(
+            variable.name(),
+            (variable, find_starts(variable, max_levels)),
+        );
+    }
+    let regulations = add_missing_regulations(model, model.regulations().to_vec(), log);
     let mut result = Vec::new();
-    let mut positions = HashMap::new();
-    let mut find = |source: &'a VariableName, target: &'a VariableName, result: &mut Vec<_>| {
-        *positions.entry((source, target)).or_insert_with(|| {
-            result.push(Connection::new(source, target));
-            result.len() - 1
-        })
-    };
-    let mut merged = BTreeSet::new();
-    for regulation in model.regulations() {
-        let position = find(regulation.source(), regulation.target(), &mut result);
-        let connection = &mut result[position];
-        let old = match regulation.threshold() {
-            Some(threshold) => {
-                connection.is_explicit = true;
-                let level = threshold.value();
-                connection.edges.insert(level, regulation.sign())
-            }
-            None => connection.general.replace(regulation.sign()),
-        };
-        if let Some(old) = old {
-            merged.insert(position);
-            if old != regulation.sign() {
-                match regulation.threshold() {
-                    Some(level) => _ = connection.edges.insert(level.value(), Sign::Unrestricted),
-                    None => connection.general = Some(Sign::Unrestricted),
+    for regulation in regulations {
+        let (target, starts) = &needed[regulation.target()];
+        let starts = starts.get(regulation.source()).cloned();
+        let starts = starts.unwrap_or_else(|| BTreeSet::from([1]));
+        let mut edges: BTreeMap<u32, Sign> =
+            starts.iter().map(|it| (*it, regulation.sign())).collect();
+        if regulation.sign() == Sign::Dual
+            && starts.len() > 1
+            && let Some(function) = target.update_function()
+        {
+            match find_signs(function, regulation.source(), &starts, &declarations) {
+                Ok(Some(signs)) => edges = signs,
+                Ok(None) | Err(Interrupted::TooLarge) => {}
+                Err(Interrupted::Cancelled(_)) => {
+                    log.error("cancelled", None, "the conversion was cancelled");
+                    return result;
                 }
             }
         }
+        result.push(Connection { regulation, edges });
     }
-    for (position, connection) in result.iter().enumerate() {
-        if merged.contains(&position) || (connection.is_explicit && connection.general.is_some()) {
-            let message = format!("regulations by `{}` are merged", connection.source);
-            log.report("regulations-merged", Some(connection.target), message);
-        }
-    }
+    result
+}
 
-    for variable in model.variables() {
-        let mut comparisons = Vec::new();
-        for term in variable
-            .update_function()
-            .into_iter()
-            .flat_map(|it| it.terms())
-        {
-            find_comparisons(term.condition(), &mut comparisons);
-        }
-        // The first and the last level + 1 of each comparison is the start of an edge.
-        let mut needed: BTreeMap<usize, BTreeSet<u32>> = BTreeMap::new();
-        for (source, operator, level) in comparisons {
-            let maximum = max_levels[source];
-            let (first, last) = selected(operator, level, maximum);
-            let position = find(source, variable.name(), &mut result);
+/// The levels at which the edges to a variable must begin, by their source: the conditions of the
+/// update function change their value only at these levels.
+fn find_starts<'a>(
+    variable: &'a Variable,
+    max_levels: &HashMap<VariableName, Level>,
+) -> HashMap<&'a VariableName, BTreeSet<u32>> {
+    let mut comparisons = Vec::new();
+    for term in variable
+        .update_function()
+        .into_iter()
+        .flat_map(|it| it.terms())
+    {
+        find_comparisons(term.condition(), &mut comparisons);
+    }
+    let mut result: HashMap<_, BTreeSet<u32>> = HashMap::new();
+    for (source, operator, level) in comparisons {
+        let maximum = max_levels[source];
+        if let Some(levels) = selected_levels(operator, level, maximum) {
+            let (first, last) = levels.into_inner();
             let starts = [first, last + 1].into_iter();
             let starts = starts.filter(|it| (1..=maximum.value()).contains(it));
-            needed.entry(position).or_default().extend(starts);
-        }
-        for (position, starts) in needed {
-            let connection = &mut result[position];
-            let is_new = |level: &u32| !connection.edges.contains_key(level);
-            let new: Vec<u32> = starts.into_iter().filter(is_new).collect();
-            connection.add(&new, log);
-        }
-    }
-    for connection in &mut result {
-        if connection.edges.is_empty() {
-            let sign = connection.general.unwrap_or_default();
-            connection.edges.insert(1, sign);
+            result.entry(source).or_default().extend(starts);
         }
     }
     result
 }
 
-impl Connection<'_> {
-    /// Adds edges that the update function of the target needs.
-    fn add(&mut self, starts: &[u32], log: &mut Log) {
-        if starts.is_empty() {
-            return;
-        }
-        let source = self.source;
-        let sign = self.general.unwrap_or_default();
-        self.edges.extend(starts.iter().map(|start| (*start, sign)));
-        let is_default = !self.is_explicit && starts == [1];
-        self.is_explicit = !is_default;
-        let levels: Vec<String> = starts.iter().map(u32::to_string).collect();
-        let levels = levels.join(", ");
-        if self.general.is_none() {
-            let message = format!(
-                "the update function depends on `{source}` from the levels {levels} without a \
-                 regulation"
-            );
-            log.report("regulations-added", Some(self.target), message);
-        } else if !is_default {
-            let message = format!(
-                "the regulation by `{source}` gets the thresholds {levels} from the update function"
-            );
-            log.report("thresholds-changed", Some(self.target), message);
-        }
+/// The effect of each edge: whether the function selects a higher or a lower level after the level of
+/// `source` increases to the start of the edge. The result is `None` when the whole effect of `source` is
+/// not [`Sign::Dual`].
+fn find_signs(
+    function: &UpdateFunction,
+    source: &VariableName,
+    starts: &BTreeSet<u32>,
+    declarations: &Declarations<'_>,
+) -> Result<Option<BTreeMap<u32, Sign>>, Interrupted> {
+    let mut manager = StateSetManager::new(declarations, LogicalModel::DEFAULT_ANALYSIS_LIMIT);
+    let levels: BTreeSet<Level> = function.terms().iter().map(Term::level).collect();
+    let mut selected = Vec::new();
+    for level in levels {
+        selected.push(manager.satisfying(&function.selects_at_least(level))?);
     }
+    let mut signs = BTreeMap::new();
+    let mut effect = (false, false);
+    for start in starts {
+        let (mut increases, mut decreases) = (false, false);
+        for states in &selected {
+            let before = manager.with_level(states, source, Level::new(start - 1))?;
+            let after = manager.with_level(states, source, Level::new(*start))?;
+            increases |= !manager.is_subset(&after, &before)?;
+            decreases |= !manager.is_subset(&before, &after)?;
+        }
+        let sign = match (increases, decreases) {
+            (true, false) => Sign::Positive,
+            (false, true) => Sign::Negative,
+            _ => Sign::Dual,
+        };
+        signs.insert(*start, sign);
+        effect = (effect.0 || increases, effect.1 || decreases);
+    }
+    Ok((effect == (true, true)).then_some(signs))
 }
 
 type Comparison<'a> = (&'a VariableName, ComparisonOperator, Level);
@@ -688,7 +702,7 @@ fn selected(operator: ComparisonOperator, level: Level, maximum: Level) -> (u32,
 
 struct FunctionWriter<'a> {
     /// The edges to the variable, by their source.
-    edges: &'a BTreeMap<&'a VariableName, &'a Connection<'a>>,
+    edges: &'a BTreeMap<&'a VariableName, &'a Connection>,
     max_levels: &'a HashMap<VariableName, Level>,
 }
 
@@ -813,7 +827,7 @@ impl FunctionWriter<'_> {
 /// `active` were already chosen, and the terms were simplified for this choice.
 fn find_parameters(
     terms: &[Term],
-    connections: &[&Connection<'_>],
+    connections: &[&Connection],
     active: &mut Vec<String>,
     result: &mut Vec<Parameter>,
 ) {
@@ -825,11 +839,10 @@ fn find_parameters(
     let edges = connection.edges.keys().enumerate();
     let edges = edges.map(|(index, start)| (*start, Some(connection.edge_id(index))));
     // No edge is active at the levels below the first one.
-    let inactive = (!connection.edges.contains_key(&0)).then_some((0, None));
-    for (start, id) in inactive.into_iter().chain(edges) {
+    for (start, id) in [(0, None)].into_iter().chain(edges) {
         // The conditions do not change their value inside of the range of an edge.
         let choose = |variable: &LevelExpression, operator: ComparisonOperator, level| {
-            if variable.expect_variable() != connection.source {
+            if variable.expect_variable() != connection.regulation.source() {
                 Condition::comparison(variable.clone(), operator, level)
             } else if operator.holds(Level::new(start), level) {
                 Condition::True

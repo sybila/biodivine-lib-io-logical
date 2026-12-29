@@ -1,5 +1,5 @@
 use crate::conversion::log::Log;
-use crate::unique_names::UniqueNames;
+use crate::logical_model::unique_names::UniqueNames;
 use crate::{LogicalModel, Renaming, VariableName};
 use std::collections::BTreeMap;
 

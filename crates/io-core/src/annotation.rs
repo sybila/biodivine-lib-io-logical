@@ -1,17 +1,22 @@
-use crate::ModelError;
 use std::fmt::{self, Display};
+
+/// Why an [`Annotation`] cannot have the given content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("an annotation cannot have more than one line, or a backtick in its path")]
+pub struct InvalidAnnotation;
 
 /// An annotation: a value with a path that says what the value describes.
 ///
-/// Annotations are lines that start with `#!`. The path is a list of keys, from the most general one
-/// to the most specific one. It can be empty. The meaning of the keys depends on the tool that uses
-/// them.
+/// Annotations are lines that start with `#!`. They are a part of the `.aeon` format. In other text
+/// formats in which `#` starts a comment, they can be written as comments. The path is a list of keys,
+/// from the most general one to the most specific one. It can be empty. The meaning of the keys
+/// depends on the tool that uses them.
 ///
 /// Each annotation is one line. A longer text is written as several annotations with the same path,
 /// one for each line of the text.
 ///
 /// ```
-/// use biodivine_lib_io_aeon::Annotation;
+/// use biodivine_lib_io_core::Annotation;
 ///
 /// let position = Annotation::new(["layout", "v_a"], "10,20").expect("valid");
 /// assert_eq!(position.to_string(), "#!layout:v_a:10,20");
@@ -31,24 +36,32 @@ impl Annotation {
     ///
     /// # Errors
     ///
-    /// Returns [`ModelError::InvalidAnnotation`] when a part of the path contains a backtick, or
+    /// Returns [`InvalidAnnotation`] when a part of the path contains a backtick, or
     /// when any text contains a line end.
     pub fn new(
         path: impl IntoIterator<Item = impl Into<String>>,
         value: impl Into<String>,
-    ) -> Result<Self, ModelError> {
+    ) -> Result<Self, InvalidAnnotation> {
         let path: Vec<String> = path.into_iter().map(Into::into).collect();
         let value = value.into();
         let is_valid_path = path.iter().all(|key| !key.contains(['\n', '\r', '`']));
         if !is_valid_path || value.contains(['\n', '\r']) {
-            return Err(ModelError::InvalidAnnotation);
+            return Err(InvalidAnnotation);
         }
         Ok(Self { path, value })
     }
 
     /// Reads the text of one line after the `#!`. Every text is an annotation: what is not a part of
     /// the path is the value.
-    pub(crate) fn parse(line: &str) -> Self {
+    ///
+    /// ```
+    /// use biodivine_lib_io_core::Annotation;
+    ///
+    /// let position = Annotation::parse("layout:v_a:10,20");
+    /// assert_eq!(position.path(), ["layout", "v_a"]);
+    /// assert_eq!(position.value(), "10,20");
+    /// ```
+    pub fn parse(line: &str) -> Self {
         let mut path = Vec::new();
         let mut rest = line;
         while let Some((key, after)) = split_key(rest) {

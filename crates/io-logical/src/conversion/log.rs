@@ -1,6 +1,6 @@
 use crate::{
-    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, Regulation, ReportEntry,
-    VariableName,
+    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, ModelHistory, Regulation,
+    ReportEntry, VariableName,
 };
 
 /// Collects what happens during a conversion.
@@ -41,18 +41,32 @@ impl Log {
         }
     }
 
-    /// Reports the display names and annotations of a model, for formats that cannot express them.
-    pub(crate) fn dropped_descriptions(&mut self, model: &LogicalModel) {
-        let variables = model.variables();
-        let display_names = variables.iter().filter(|it| it.display_name().is_some());
+    /// Reports the name of the model.
+    pub(crate) fn dropped_name(&mut self, model: &LogicalModel) {
+        if let Some(name) = model.name() {
+            let message = format!("the name of the model is not included: `{name}`");
+            self.report("model-name-dropped", None, message);
+        }
+    }
+
+    /// Reports the display names, history and annotations of a model, except for the given number of
+    /// annotations that the format can express.
+    pub(crate) fn dropped_details(&mut self, model: &LogicalModel, written_annotations: usize) {
+        let display_names = model.variables().iter();
+        let display_names = display_names.filter(|it| it.display_name().is_some());
         self.dropped(
             "display-names-dropped",
             display_names.count(),
             "display name",
         );
-        let of_variables = variables.iter().map(|it| it.annotations());
-        let annotations = of_variables.chain([model.annotations()]).map(count_items);
-        self.dropped("annotations-dropped", annotations.sum(), "annotation");
+        self.dropped_history(count_history(model.history()));
+        let annotations = count_annotations(model) - written_annotations;
+        self.dropped("annotations-dropped", annotations, "annotation");
+    }
+
+    /// Reports the people and dates in the history of a model.
+    pub(crate) fn dropped_history(&mut self, count: usize) {
+        self.dropped("history-dropped", count, "history item");
     }
 
     /// Reports the initial levels of a model, for formats that cannot express them.
@@ -102,14 +116,26 @@ impl Log {
     }
 }
 
-fn count_items(annotations: &Annotations) -> usize {
-    annotations.links.len() + annotations.notes.len() + count_people_and_dates(annotations)
+/// The number of annotations of the model and all of its parts.
+fn count_annotations(model: &LogicalModel) -> usize {
+    let variables = model.variables().iter().map(|it| it.annotations());
+    let regulations = model.regulations().iter().map(|it| it.annotations());
+    let functions = model.functions().iter().map(|it| it.annotations());
+    [model.annotations()]
+        .into_iter()
+        .chain(variables)
+        .chain(regulations)
+        .chain(functions)
+        .map(count_items)
+        .sum()
 }
 
-/// The number of the annotations that are only useful for a whole model.
-pub(crate) fn count_people_and_dates(annotations: &Annotations) -> usize {
-    let dates = [&annotations.created, &annotations.modified];
-    annotations.creators.len()
-        + annotations.contributors.len()
-        + dates.into_iter().flatten().count()
+pub(crate) fn count_items(annotations: &Annotations) -> usize {
+    annotations.links.len() + annotations.notes.len() + annotations.properties.len()
+}
+
+/// The number of people and dates.
+pub(crate) fn count_history(history: &ModelHistory) -> usize {
+    let dates = [&history.created, &history.modified];
+    history.creators.len() + history.contributors.len() + dates.into_iter().flatten().count()
 }
