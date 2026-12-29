@@ -1,19 +1,21 @@
 use super::names::Names;
-use crate::{ComparisonOperator, Condition, FunctionSymbol, Level, LevelExpression, LogicalModel};
-use std::collections::HashMap;
+use crate::logical_model::declarations::Declarations;
+use crate::{
+    ComparisonOperator, Condition, FunctionName, FunctionSymbol, Level, LevelExpression,
+    LogicalModel,
+};
 
 /// Rewrites conditions so that they use the Boolean variables and functions.
 pub(super) struct Encoder<'a> {
     names: &'a Names<'a>,
-    functions: HashMap<&'a str, &'a FunctionSymbol>,
+    declarations: Declarations<'a>,
 }
 
 impl<'a> Encoder<'a> {
     pub(super) fn new(model: &'a LogicalModel, names: &'a Names<'a>) -> Self {
-        let functions = model.functions().iter().map(|it| (it.name(), it));
         Self {
             names,
-            functions: functions.collect(),
+            declarations: Declarations::new(model),
         }
     }
 
@@ -29,13 +31,18 @@ impl<'a> Encoder<'a> {
                 level => argument_levels.extend(level.up_from_one().map(|_| Level::ONE)),
             }
         }
-        let create = |name: &str, max_level| {
-            let symbol = FunctionSymbol::new(name, argument_levels.clone(), max_level);
-            symbol.expect("the name and the levels are valid")
+        let create = |name: &FunctionName, max_level| {
+            let symbol = FunctionSymbol::new(name.clone(), argument_levels.clone(), max_level);
+            symbol.expect("the levels are valid")
         };
         match self.names.functions.get(symbol.name()) {
             Some(names) => names.iter().map(|name| create(name, Level::ONE)).collect(),
-            None => vec![create(symbol.name(), symbol.max_level())],
+            None => {
+                // Only the arguments are different.
+                let mut result = create(symbol.name(), symbol.max_level());
+                *result.annotations_mut() = symbol.annotations().clone();
+                vec![result]
+            }
         }
     }
 
@@ -61,13 +68,15 @@ impl<'a> Encoder<'a> {
                 arguments,
             } => {
                 let arguments = self.encode_arguments(function, arguments);
-                match self.names.functions.get(function.as_str()) {
+                match self.names.functions.get(function) {
                     Some(names) => {
-                        let call = |name| LevelExpression::call(name, arguments.iter().cloned());
+                        let call = |name: &FunctionName| {
+                            LevelExpression::call(name.clone(), arguments.iter().cloned())
+                        };
                         names.iter().map(call).collect()
                     }
                     None => {
-                        let call = LevelExpression::call(function, arguments);
+                        let call = LevelExpression::call(function.clone(), arguments);
                         return Condition::comparison(call, operator, level);
                     }
                 }
@@ -76,16 +85,9 @@ impl<'a> Encoder<'a> {
                 return Condition::comparison(self.encode_condition(condition), operator, level);
             }
         };
-        let at_least = |level: u32| all_active(&bits, level);
-        let level = level.value();
-        let next = level.saturating_add(1);
-        match operator {
-            ComparisonOperator::GreaterOrEqual => at_least(level),
-            ComparisonOperator::Greater => at_least(next),
-            ComparisonOperator::Less => !at_least(level),
-            ComparisonOperator::LessOrEqual => !at_least(next),
-            ComparisonOperator::Equal => Condition::and([at_least(level), !at_least(next)]),
-        }
+        let (lowest, above) = operator.range(level);
+        let not_above = above.map(|level| !all_active(&bits, level));
+        Condition::and([all_active(&bits, lowest)].into_iter().chain(not_above))
     }
 
     /// An argument with more than two levels is replaced by one argument for each level above zero.
@@ -93,10 +95,10 @@ impl<'a> Encoder<'a> {
     /// represent a level.
     fn encode_arguments(
         &self,
-        function: &str,
+        function: &FunctionName,
         arguments: &[LevelExpression],
     ) -> Vec<LevelExpression> {
-        let symbol = self.functions.get(function);
+        let symbol = self.declarations.function(function);
         let mut result = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             // The declaration can be missing when the model is not valid.
@@ -114,8 +116,8 @@ impl<'a> Encoder<'a> {
 
 /// The condition that the level is at least `level`: the variables or functions for this level and
 /// all lower ones are active.
-fn all_active(bits: &[LevelExpression], level: u32) -> Condition {
-    let count = usize::try_from(level).unwrap_or(usize::MAX);
+fn all_active(bits: &[LevelExpression], level: Level) -> Condition {
+    let count = usize::try_from(level.value()).unwrap_or(usize::MAX);
     match bits.get(..count) {
         Some(bits) => {
             let is_active = |bit: &LevelExpression| {

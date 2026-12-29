@@ -63,9 +63,7 @@ impl<'a> Parser<'a> {
             ModelError::DuplicateFunction { .. } => "duplicate-function",
             ModelError::VariableFunctionClash { .. } => "variable-function-clash",
             ModelError::InconsistentArity { .. } => "inconsistent-function-arity",
-            ModelError::InvalidFunction { .. }
-            | ModelError::InvalidComment
-            | ModelError::InvalidAnnotation => {
+            ModelError::InvalidFunction { .. } | ModelError::InvalidComment => {
                 unreachable!("text that was read from one line can be written again")
             }
         };

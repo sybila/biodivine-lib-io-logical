@@ -61,7 +61,6 @@ impl LogicalModel {
     /// - An inessential regulation stays inessential. When an essential one has a Boolean target, the
     ///   variable for the first level of the source is essential. Otherwise, only some of the new
     ///   variables have to be essential, and it is not known which ones.
-    /// - A threshold is replaced by regulations of the variables for this level and all lower ones.
     /// - The variables for the levels of the same original variable also regulate each other. This is
     ///   a positive effect, so a negative regulation of a variable by itself becomes unrestricted.
     ///
@@ -69,16 +68,17 @@ impl LogicalModel {
     ///
     /// # Other data
     ///
-    /// The initial level is kept, but the display names and annotations of the replaced variables are
-    /// not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
+    /// The name, history and annotations of the model and the initial levels are kept. The display
+    /// names and annotations of the variables, regulations and functions that are replaced by new ones
+    /// are not included. When a name such as `x_b1` is already used, a number is added to it (`x_b1_2`).
     ///
     /// # Example
     ///
     /// ```
-    /// use biodivine_lib_io_logical::{Level, LogicalModel, Variable, VariableName};
+    /// use biodivine_lib_io_logical::{LogicalModel, Variable, variable_name};
     ///
-    /// let mut variable = Variable::new(VariableName::new("x").expect("not empty"));
-    /// variable.set_max_level(Level::new(2)).expect("valid");
+    /// let mut variable = Variable::new(variable_name!("x"));
+    /// variable.set_max_level(2).expect("valid");
     /// let mut model = LogicalModel::new();
     /// model.add_variable(variable).expect("a new name");
     ///
@@ -96,6 +96,8 @@ impl LogicalModel {
         let names = Names::new(self);
         let encoder = Encoder::new(self, &names);
         let mut result = LogicalModel::new();
+        result.set_name(self.name().map(str::to_owned));
+        *result.history_mut() = self.history().clone();
         *result.annotations_mut() = self.annotations().clone();
         for function in self.functions() {
             result.functions.extend(encoder.encode_symbol(function));
@@ -124,7 +126,7 @@ fn encode_variable(
     let function = variable.update_function();
     let function = function.expect("missing functions were replaced");
     // The general form is also correct for an input, but this one is shorter.
-    let is_input = *function == variable.identity();
+    let is_input = variable.is_input();
     let is_active = |name: &VariableName| Condition::at_least(name, Level::ONE);
     let encode_level = |(index, level): (usize, Level)| {
         let mut encoded = Variable::new(bits[index].clone());
