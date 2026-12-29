@@ -12,11 +12,9 @@ use crate::{
     ComparisonOperator, Condition, FunctionName, Level, LevelExpression, LogicalModel,
     UpdateFunction, Variable, VariableName,
 };
-use biodivine_lib_bdd::{
-    Bdd, BddPartialValuation, BddPointer, BddVariable, BddVariableSet, op_function,
-};
+use biodivine_lib_bdd::{Bdd, BddPartialValuation, BddVariable, BddVariableSet, op_function};
 use cancel_this::{Cancelled, is_cancelled};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 
 /// The highest number of bits. This is the limit of the BDD library.
 const MAX_BITS: usize = 1 << 15;
@@ -361,14 +359,15 @@ impl<'a> StateSets<'a> {
             set = self.apply(&zero, &one, op_function::and)?;
         }
         self.use_steps(set.size())?;
-        let Some(bits) = shortest_path(&set) else {
+        // This sets the fewest bits, so the state is short.
+        let Some(bits) = set.most_free_clause() else {
             return Ok(None);
         };
         let state = self.variables.iter().filter_map(|(name, it)| {
-            let is_used = |level: &Level| bits.contains_key(&it.of_level(*level));
+            let is_used = |level: &Level| bits.has_value(it.of_level(*level));
             it.max_level.up_from_one().find(is_used)?;
-            // The bits that are not on the path can have any value, so they are not set here.
-            let is_set = |level: &Level| bits.get(&it.of_level(*level)) == Some(&true);
+            // The bits that are not in the clause can have any value, so they are not set here.
+            let is_set = |level: &Level| bits.get_value(it.of_level(*level)) == Some(true);
             let level = it.max_level.up_from_one().rev().find(is_set);
             Some(((*name).clone(), level.unwrap_or(Level::ZERO)))
         });
@@ -418,37 +417,4 @@ fn visit_compared<'a>(condition: &'a Condition, visit: &mut impl FnMut(&'a Level
             }
         }
     }
-}
-
-/// The values of the fewest bits that decide that a BDD is true.
-fn shortest_path(bdd: &Bdd) -> Option<BTreeMap<BddVariable, bool>> {
-    let root = bdd.root_pointer();
-    // For each node, the previous one and the value of its bit.
-    let mut previous: HashMap<BddPointer, (BddPointer, bool)> = HashMap::new();
-    let mut seen = HashSet::from([root]);
-    let mut queue = VecDeque::from([root]);
-    while let Some(node) = queue.pop_front() {
-        if node.is_one() {
-            let mut result = BTreeMap::new();
-            let mut node = node;
-            while let Some((parent, value)) = previous.get(&node) {
-                result.insert(bdd.var_of(*parent), *value);
-                node = *parent;
-            }
-            return Some(result);
-        }
-        if node.is_zero() {
-            continue;
-        }
-        for (next, value) in [
-            (bdd.low_link_of(node), false),
-            (bdd.high_link_of(node), true),
-        ] {
-            if seen.insert(next) {
-                previous.insert(next, (node, value));
-                queue.push_back(next);
-            }
-        }
-    }
-    None
 }
