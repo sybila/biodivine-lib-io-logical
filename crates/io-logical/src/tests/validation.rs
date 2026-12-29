@@ -218,6 +218,25 @@ fn large_analyses_are_limited() {
 }
 
 #[test]
+fn each_function_has_its_own_limit() {
+    let names: Vec<String> = (0..60).map(|index| format!("x{index}")).collect();
+    let mut variables: Vec<_> = names.iter().map(|name| (name.as_str(), 1, None)).collect();
+    let large = Condition::and(names.iter().map(|it| at_least(it, 1)));
+    variables.push(("large", 1, Some(function(&[(1, large)], 0))));
+    // The last term is never used.
+    let small = function(&[(1, at_least("x0", 1)), (1, at_least("x0", 1))], 0);
+    let small_names: Vec<String> = (0..50).map(|index| format!("small{index}")).collect();
+    for name in &small_names {
+        variables.push((name.as_str(), 1, Some(small.clone())));
+    }
+    let issues = model(&variables).validate_with_limit(100).unwrap();
+    assert_eq!(issues[0].code(), "analysis-too-large");
+    assert_eq!(issues[0].variable(), &name("large"));
+    let codes: Vec<_> = issues[1..].iter().map(ValidationIssue::code).collect();
+    assert_eq!(codes, ["unreachable-term"; 50]);
+}
+
+#[test]
 fn the_default_limit_stops_a_function_that_grows_exponentially() {
     let names: Vec<String> = (0..60).map(|index| format!("x{index}")).collect();
     let mut variables: Vec<_> = names.iter().map(|name| (name.as_str(), 1, None)).collect();

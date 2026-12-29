@@ -296,8 +296,10 @@ impl LogicalModel {
     /// # Limits
     ///
     /// To compare the terms and regulations of an update function in all states is a hard problem in
-    /// general. The analysis of a function therefore stops after [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] steps,
-    /// and an issue says so. Use [`LogicalModel::validate_with_limit`] for another limit.
+    /// general. The analysis of a function therefore stops after
+    /// [`LogicalModel::DEFAULT_ANALYSIS_LIMIT`] steps, and an issue says so. Each function has its own
+    /// limit, so all other functions are still checked. Use [`LogicalModel::validate_with_limit`] for
+    /// another limit.
     ///
     /// # Errors
     ///
