@@ -72,6 +72,17 @@ fn all_errors_of_a_document_are_reported_together() {
 }
 
 #[test]
+fn an_empty_link_is_ignored_without_a_warning() {
+    for attribute in ["href", "xlink:href"] {
+        let links = format!("<link {attribute}=\"\"/><link {attribute}=\"x:1\"/>");
+        let graph = format!("<annotation><linklist>{links}</linklist></annotation>");
+        let parsed = GinsimModel::parse(&document(&graph)).expect("valid");
+        assert_eq!(parsed.warnings(), []);
+        assert_eq!(parsed.value().annotation().links(), ["x:1"]);
+    }
+}
+
+#[test]
 fn invalid_values_are_warnings_and_are_kept() {
     for (graph, code) in [
         ("<node id=\"A\" maxvalue=\"x\"/>", "invalid-level"),
@@ -92,10 +103,6 @@ fn invalid_values_are_warnings_and_are_kept() {
         (
             "<node id=\"A\"><value val=\"1\"><exp str=\" \"/></value></node>",
             "invalid-expression",
-        ),
-        (
-            "<annotation><linklist><link href=\"\"/></linklist></annotation>",
-            "invalid-link",
         ),
         (
             "<node id=\"A\"><annotation><linklist><link/></linklist></annotation></node>",

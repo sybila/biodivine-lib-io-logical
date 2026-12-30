@@ -117,7 +117,9 @@
 //! ## Parameters
 //!
 //! A parameter applies when all its interactions are active, and **all other edges to the variable
-//! are not active**. [`Parameter`] lists the forms of an interaction.
+//! are not active**. Edges between the same variables that begin at the same level are always active
+//! together, so it is enough when the parameter has one of them. [`Parameter`] lists the forms of an
+//! interaction.
 //!
 //! For example, let `B` have the two edges above and an edge from `C`. The parameter with the
 //! interaction `A:B:2` applies when `A >= 2 & C <= 0`. The base level applies when
@@ -165,7 +167,7 @@
 //! | `invalid-sign` | warning | the sign of an edge is not known; it is ignored |
 //! | `invalid-effect` | warning | an item of `effects` is not a level with a sign; it is ignored |
 //! | `invalid-expression` | warning | an element `exp` has no expression; it is ignored |
-//! | `invalid-link` | warning | a link has no target; it is ignored |
+//! | `invalid-link` | warning | a link has no attribute with its target; it is ignored |
 //! | `invalid-initial-state` | warning | an initial state, or the whole file with them, is ignored |
 //!
 //! Update functions are checked when they are computed. Then all problems are errors. The position
@@ -177,7 +179,7 @@
 //! | `invalid-reference` | there is something else than a level after a colon |
 //! | `ambiguous-reference` | a reference or an interaction fits more than one edge |
 //! | `unknown-edge` | a reference or an interaction does not fit any edge to the variable |
-//! | `too-many-parameters` | the number of parameters times the total length of the names of the sources of all edges is above 10,000,000 |
+//! | `too-many-parameters` | the number of parameters times the total length of the names of all regulators is above 10,000,000 |
 //! | `expression-too-deep` | a condition is nested too deeply |
 //!
 //! Problems in the syntax of an expression have the codes that are listed in the documentation of
