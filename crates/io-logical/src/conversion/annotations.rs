@@ -122,16 +122,19 @@ fn report_unknown(lines: &[Annotation], log: &mut Log) {
     log.report("unknown-annotation-target", None, message);
 }
 
-/// Adds the content of the comments that are annotations to the model, and reports all others. A
-/// comment is the text after the `#`.
+/// Adds the content of the comments that are annotations to the model, and reports all others. An
+/// annotation starts with the given mark.
 pub(crate) fn read_comments<'a>(
     comments: impl Iterator<Item = &'a str>,
+    mark: &str,
     model: &mut LogicalModel,
     log: &mut Log,
 ) {
-    let (annotations, others): (Vec<_>, Vec<_>) = comments.partition(|it| it.starts_with('!'));
+    let (annotations, others): (Vec<_>, Vec<_>) = comments.partition(|it| it.starts_with(mark));
     read(
-        annotations.iter().map(|it| Annotation::parse(&it[1..])),
+        annotations
+            .iter()
+            .map(|it| Annotation::parse(&it[mark.len()..])),
         model,
         log,
     );
@@ -139,15 +142,16 @@ pub(crate) fn read_comments<'a>(
 }
 
 /// The same as [`write`], for formats without regulations and uninterpreted functions. The results are
-/// the texts of comments, after the `#`.
+/// the texts of comments. They start with the given mark, which ends with `!`.
 pub(crate) fn write_comments(
     model: &LogicalModel,
     original: &LogicalModel,
+    mark: &str,
     log: &mut Log,
 ) -> Vec<String> {
     let lines = write(model, original, true, log);
-    let without_mark = |line: Annotation| line.to_string().trim_start_matches('#').to_owned();
-    lines.into_iter().map(without_mark).collect()
+    let comment = |line: Annotation| line.to_string().replacen("#!", mark, 1);
+    lines.into_iter().map(comment).collect()
 }
 
 /// Creates the annotations for the content of the model that has no other place in the file, and

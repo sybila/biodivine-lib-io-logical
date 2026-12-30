@@ -225,7 +225,8 @@ Each format has its own conventions where the intermediate model needs one:
   are never used are left out.
 - *`.bnet`:* constants are `0` and `1`. Probabilistic models parse, but do not convert.
 - *Inputs* have identity functions in the intermediate model. They are written in this form to
-  `.bnet` and BooleanNet, and in the form that the format has for them to the others. A variable
+  `.bnet` and BooleanNet, and in the form that the format has for them to the others. For example, a
+  node of MaBoSS without attributes never changes. A variable
   without a rule keeps its level in most formats, so it is read as an input. In `.aeon` files, it has
   an unknown function, as in the intermediate model.
 - *Unknown constants* are written as inputs to the formats without unknown functions, and the report
@@ -236,13 +237,17 @@ Each format has its own conventions where the intermediate model needs one:
   threshold. All content of the archive is read; the model, its layout, its annotations and its
   initial states are written, and other entries (perturbations, simulation settings) are kept when
   a GINsim model is edited and saved, and reported when one is converted.
-- *MaBoSS:* a model is a `.bnd` and an optional list of `.cfg` files. The rates define the
-  dynamics, not the `logic` attribute. With parameter values from the configuration, the Boolean
-  function of `x` is `(!x & rate_up > 0) | (x & !(rate_down > 0))`. The loss of the rates is
-  reported, and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is
-  not decidable from zero tests, the conversion gives an error that names it. On export,
-  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1
-  in the `.cfg`.
+- *MaBoSS:* the conversion uses a `.bnd` file and one `.cfg` file, because the parameters in the
+  `.cfg` file can change the function of a node. The caller chooses the file when there are several,
+  and `from_logical` returns both parts without file names. The rates define the dynamics, not the
+  `logic` attribute. The Boolean function of `x` is
+  `(!x & rate_up > 0) | (x & !(rate_down > 0))`. It is written in the form of `logic` when both are
+  the same function. Otherwise, numbers are replaced by conditions, and arithmetic with several
+  nodes is evaluated in all states of these nodes, up to a limit. The loss of the rates is reported,
+  and so is a `logic` attribute that disagrees. If a parameter has no value, or a rate is not a
+  finite number, the conversion gives an error that names it. On export,
+  `rate_up = @logic ? $u_x : 0` and `rate_down = @logic ? 0 : $d_x`, with all parameters set to 1 in
+  the `.cfg`. An initial level is the value of `istate`. It is reported as lost when it is random.
 
 ## 10. Multi-valued to Boolean conversion
 

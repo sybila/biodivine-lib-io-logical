@@ -154,7 +154,7 @@ pub fn to_logical(model: &BooleannetModel) -> Result<Conversion<LogicalModel>, C
     );
     let ranks = model.rules().filter(|rule| rule.rank().is_some()).count();
     log.dropped("ranks-dropped", ranks, "rank");
-    annotations::read_comments(model.comments(), &mut result, &mut log);
+    annotations::read_comments(model.comments(), "!", &mut result, &mut log);
     log.finish(result)
 }
 
@@ -238,7 +238,7 @@ pub fn from_logical(
     let replace_missing = boolean::require_functions;
     let model = boolean::prepare(original, options, is_valid, replace_missing, &mut log)?;
     boolean::drop_regulations(original.regulations(), &mut log);
-    let comments = annotations::write_comments(&model, original, &mut log);
+    let comments = annotations::write_comments(&model, original, "!", &mut log);
 
     let target = |variable: &Variable| {
         let name = format::VariableName::new(variable.name().as_str());

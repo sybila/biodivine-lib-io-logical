@@ -59,8 +59,9 @@
 //!
 //! Conversions:
 //!
-//! - The modules [`aeon`], [`bnet`] and [`booleannet`] convert models of one format. Each has the
-//!   functions `to_logical` and `from_logical`, and describes how the format is translated.
+//! - The modules [`aeon`], [`bnet`], [`booleannet`] and [`maboss`] convert models of one format.
+//!   Each has the functions `to_logical` and `from_logical`, and describes how the format is
+//!   translated.
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
 //! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
 //!   [`ConversionError`] contains the reasons why a model cannot be converted.
@@ -135,6 +136,7 @@ mod function_symbol;
 mod level;
 mod level_expression;
 mod logical_model;
+pub mod maboss;
 mod macros;
 mod model_format;
 mod model_history;

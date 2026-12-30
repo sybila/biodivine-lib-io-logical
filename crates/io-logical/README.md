@@ -39,8 +39,8 @@ assert_eq!(model.validate(), Ok(vec![]));
 
 ## What the crate supports
 
-- Conversions to and from `.aeon`, `.bnet` and BooleanNet. Every conversion has a report of what is
-  different. By default, it fails when it would change the names or the behavior of the model.
+- Conversions to and from `.aeon`, `.bnet`, BooleanNet and MaBoSS. Every conversion has a report of
+  what is different. By default, it fails when it would change the names or the behavior of the model.
 - Variables with levels up to 100, update functions, regulations and annotations.
 - Models that are not complete: variables without an update function, and uninterpreted functions.
 - Validation of models, including update functions with terms that are in conflict or never used, and

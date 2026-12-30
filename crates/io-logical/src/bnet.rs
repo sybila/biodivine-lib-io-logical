@@ -134,7 +134,7 @@ pub fn to_logical(model: &BnetModel) -> Result<Conversion<LogicalModel>, Convers
         find_inputs(rule.function(), &mut seen, &mut inputs);
     }
     result.variables.extend(inputs);
-    annotations::read_comments(model.comments(), &mut result, &mut log);
+    annotations::read_comments(model.comments(), "!", &mut result, &mut log);
     log.finish(result)
 }
 
@@ -266,7 +266,7 @@ pub fn from_logical(
     let model = boolean::prepare(original, options, is_valid, replace_missing, &mut log)?;
     boolean::drop_regulations(original.regulations(), &mut log);
     log.dropped_initial_levels(&model);
-    let comments = annotations::write_comments(&model, original, &mut log);
+    let comments = annotations::write_comments(&model, original, "!", &mut log);
 
     let syntax = Syntax {
         not: "!",
