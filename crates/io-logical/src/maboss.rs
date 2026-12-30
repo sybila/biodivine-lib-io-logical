@@ -83,7 +83,6 @@
 //! | `logic-disagrees` | report | the attribute `logic` is not the same function as the rates |
 //! | `logic-not-compared` | report | it is not known if `logic` is the same function as the rates |
 //! | `model-name-dropped` | report | the name of the model has several lines |
-//! | `operators-replaced` | report | a function has operators that the common model does not have |
 //! | `parameters-dropped` | report | the common model has no parameters |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `rates-dropped` | report | the common model has no rates |
@@ -94,9 +93,9 @@
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
+//! | `invalid-attribute` | error | a rate or `logic` cannot be computed; only the first one is reported |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-parameter` | error | the value of a parameter cannot be computed |
-//! | `invalid-rate` | error | a rate or `logic` cannot be computed; only the first one is reported |
 //! | `missing-parameter` | error | a parameter of the network has no value in the configuration |
 //! | `missing-update-function` | error | a variable is regulated, but has no update function |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
@@ -233,8 +232,8 @@ fn report_derivation_error(
             return;
         }
         DerivationError::FunctionTooLarge { node } => (TooLarge::CODE, Some(node)),
-        DerivationError::InvalidAttribute { node, .. } => ("invalid-rate", Some(node)),
-        _ => ("invalid-rate", None),
+        DerivationError::InvalidAttribute { node, .. } => ("invalid-attribute", Some(node)),
+        _ => ("invalid-attribute", None),
     };
     let node = node.map(|it| name(it));
     log.error(code, node.as_ref(), error.to_string());
@@ -355,10 +354,6 @@ fn read_function(
         (Some(_), LogicComparison::Agrees, Some(logic)) => reader.read_logic(logic)?,
         (Some([up, down]), ..) => reader.read_rates(variable, up, down)?,
     };
-    if reader.is_changed.take() {
-        let message = "`and`, `or` and `not` replace the other operators";
-        log.report("operators-replaced", Some(variable), message);
-    }
     match comparison {
         LogicComparison::Disagrees => {
             let message = "the update function is from the rates, because the attribute `logic` is a \
@@ -372,7 +367,6 @@ fn read_function(
                                a different function";
                 log.report("logic-not-compared", Some(variable), message);
             }
-            reader.is_changed.set(false);
         }
         _ => {}
     }

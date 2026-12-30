@@ -163,7 +163,6 @@ fn reports_describe_what_is_different() {
         [
             "`a`: the update function is from the rates, because the attribute `logic` is a \
              different function [logic-disagrees]",
-            "`b`: `and`, `or` and `not` replace the other operators [operators-replaced]",
             "2 rates are not included [rates-dropped]",
             "2 attributes are not included [attributes-dropped]",
             "1 parameter is not included [parameters-dropped]",
@@ -186,18 +185,6 @@ fn reports_describe_what_is_different() {
              [unknown-annotation-target]"
         ]
     );
-
-    // The report does not depend on the values of the conditional expression.
-    for (logic, is_changed) in [
-        ("a ? 1 : b", true),
-        ("a ? b : 0", true),
-        ("a ? 1 : 0", false),
-    ] {
-        let network = format!("node a {{}} node b {{ logic = {logic}; }}");
-        let entries = report(read(&network, ""));
-        let is_reported = entries.iter().any(|it| it.contains("[operators-replaced]"));
-        assert_eq!(is_reported, is_changed, "{logic}");
-    }
 
     let function = UpdateFunction::boolean(equal("NOT", 0));
     let mut model = model(&[
@@ -329,7 +316,7 @@ fn errors_describe_what_is_not_possible() {
             "",
         );
         let error = error.unwrap_err();
-        assert_eq!(error.reasons()[0].code(), "invalid-rate");
+        assert_eq!(error.reasons()[0].code(), "invalid-attribute");
         assert_eq!(error.reasons()[0].variable(), Some(&name("a")));
     }
     let deep = deepest_function("!(", ")");
