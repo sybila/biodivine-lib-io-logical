@@ -59,8 +59,8 @@ impl UpdateTerm {
 
     /// The condition. It has only these parts:
     ///
-    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=` or
-    ///   `<=`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
+    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=`,
+    ///   `<=` or `=`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
     ///   on the right;
     /// - the constants true and false: an [`Expression::Literal`] with the text `1` or `0`;
     /// - the operators `&` and `|` ([`Expression::Nary`]) and `!` ([`Expression::Prefix`]).
@@ -76,6 +76,7 @@ static CONDITIONS: LazyLock<Dialect> = LazyLock::new(|| {
         .with_operator(Operator::nary("&", 2))
         .with_operator(comparison(">="))
         .with_operator(comparison("<="))
+        .with_operator(comparison("="))
         .with_operator(Operator::prefix("!", 4))
         .with_numbers(NumberSpec::Integer)
         .build()
@@ -108,10 +109,10 @@ fn holds(condition: &Expression, level_of: &impl Fn(&str) -> u32) -> bool {
                 unreachable!("comparisons have a variable on the left and a level on the right")
             };
             let level: u32 = text.parse().expect("the literal is a level");
-            if operator == ">=" {
-                level_of(name) >= level
-            } else {
-                level_of(name) <= level
+            match operator.as_str() {
+                ">=" => level_of(name) >= level,
+                "<=" => level_of(name) <= level,
+                _ => level_of(name) == level,
             }
         }
         _ => unreachable!("conditions have no other parts"),
@@ -176,6 +177,9 @@ struct Range<'a> {
 impl Range<'_> {
     /// The condition that the level is in the range.
     fn is_active(&self, span: Span) -> Expression {
+        if self.end == Some(self.start) {
+            return compare(self.source, "=", self.start, span);
+        }
         let start = compare(self.source, ">=", self.start, span);
         let end = self.end.map(|end| compare(self.source, "<=", end, span));
         all([Some(start), end].into_iter().flatten())

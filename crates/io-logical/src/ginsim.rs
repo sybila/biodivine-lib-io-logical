@@ -31,8 +31,9 @@
 //! - Expressions and logical parameters are translated to one update function, which selects the
 //!   highest level that applies. See the documentation of the
 //!   [format](biodivine_lib_io_ginsim#update-functions) for their meaning.
-//! - A variable that is not an input and has no update function gets none in the common model
-//!   either. GINsim keeps it at the level 0.
+//! - GINsim keeps a variable at the level 0 when it is not an input and has no update function. If
+//!   it has no regulators, it gets the constant update function 0. Otherwise, its update function was
+//!   probably forgotten, so it is also missing in the common model. Both cases are reported.
 //! - When a level of an update function is above the maximum level of the variable, the maximum is
 //!   raised.
 //! - All edges with the same source and target are one regulation. It has the sign [`Sign::Dual`] when
@@ -201,6 +202,7 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
         "update function",
     );
     read_edges(model, &positions, &mut result, &mut log);
+    set_constants(&mut result);
     read_initial_states(model, &positions, &mut result, &mut log);
     add_annotation(result.annotations_mut(), &model.annotation());
     if let Some(id) = model.id().filter(|id| *id != DEFAULT_ID) {
@@ -213,6 +215,20 @@ pub fn to_logical(model: &GinsimModel) -> Result<Conversion<LogicalModel>, Conve
 
 fn name(id: &str) -> VariableName {
     VariableName::new(id).expect("identifiers are not empty")
+}
+
+/// Gives the function 0 to the variables that have no update function and no regulators. Otherwise,
+/// they would be unknown constants, which are written as inputs.
+fn set_constants(model: &mut LogicalModel) {
+    let regulated = model.regulations.iter().map(Regulation::target);
+    let regulated: HashSet<&VariableName> = regulated.collect();
+    for variable in &mut model.variables {
+        if variable.update_function().is_none() && !regulated.contains(variable.name()) {
+            variable
+                .set_update_function(Some(UpdateFunction::new(vec![], Level::ZERO)))
+                .expect("every variable has the level 0");
+        }
+    }
 }
 
 fn report_missing_function(variable: &Variable, log: &mut Log) {
@@ -356,7 +372,7 @@ fn report_dropped_content(model: &GinsimModel, log: &mut Log) {
         attributes.filter(|(name, _)| !known.contains(name)).count()
     };
     let has_layout = |name, element: &XmlElement| usize::from(element.find_child(name).is_some());
-    let mut unknown = model.unknown_elements().count();
+    let mut unknown = model.unknown_elements().count() + model.unknown_attributes().count();
     let mut layout = 0;
     for variable in model.variables() {
         unknown += variable.unknown_elements().count() + is_unknown(&VARIABLE, variable.element());

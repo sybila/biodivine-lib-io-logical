@@ -105,7 +105,7 @@
 //!
 //! | reference | condition | meaning with the edges above |
 //! | --- | --- | --- |
-//! | `A:1` | the edge that begins at level 1 is active | `A >= 1 & A <= 1` |
+//! | `A:1` | the edge that begins at level 1 is active | `A = 1` |
 //! | `A:2` | the edge that begins at level 2 is active | `A >= 2` |
 //! | `A` | any of the edges is active | `A >= 1` |
 //!
@@ -134,8 +134,9 @@
 //! A model that is written and read again is equal to the original one. When a model is read,
 //! changed and written, all content that was not changed is kept. This includes the layout, the
 //! styles, unknown elements and attributes, and the other files in the archive.
-//! [`GinsimModel::unknown_elements`] and [`GinsimModel::other_entries`] list the content that this
-//! crate does not interpret, for example to report what a conversion loses.
+//! [`GinsimModel::unknown_elements`], [`GinsimModel::unknown_attributes`] and
+//! [`GinsimModel::other_entries`] list the content that this crate does not interpret, for example to
+//! report what a conversion loses.
 //!
 //! Only these details are not kept: whitespace between elements, the order of attributes, comments
 //! of XML (`<!-- -->`), the position of variables and edges relative to other elements, and document

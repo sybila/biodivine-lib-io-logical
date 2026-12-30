@@ -57,7 +57,7 @@ impl Reader<'_> {
             parts.push(self.read(operand)?);
         }
         Ok(if operator == "&" {
-            Condition::and(join_limits(parts))
+            Condition::and(parts)
         } else {
             Condition::or(parts)
         })
@@ -90,28 +90,6 @@ impl Reader<'_> {
             _ => compare(ComparisonOperator::Equal),
         })
     }
-}
-
-/// Writes `x >= 2 & x <= 2` as `x = 2`. GINsim models have such conditions for edges that are active
-/// at one level.
-fn join_limits(parts: Vec<Condition>) -> Vec<Condition> {
-    use ComparisonOperator::{Equal, GreaterOrEqual, LessOrEqual};
-    let mut result: Vec<Condition> = Vec::with_capacity(parts.len());
-    for part in parts {
-        if let Condition::Comparison {
-            expression,
-            operator: LessOrEqual,
-            level,
-        } = &part
-            && let Some(last) = result.last_mut()
-            && *last == Condition::comparison(expression.clone(), GreaterOrEqual, *level)
-        {
-            *last = Condition::comparison(expression.clone(), Equal, *level);
-        } else {
-            result.push(part);
-        }
-    }
-    result
 }
 
 fn read_constant(text: &str) -> Condition {

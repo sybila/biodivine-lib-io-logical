@@ -221,6 +221,10 @@ impl Syntax {
     /// Uses the opposite operator for a comparison. `!x >= 2` would be confusing, and the official
     /// parser of TabularQual does not accept it.
     fn negate(&self, expression: Expression) -> Expression {
+        if let Expression::Prefix { operand, .. } = expression {
+            // "Not" is the only prefix operator.
+            return *operand;
+        }
         let Expression::Infix {
             left,
             operator,

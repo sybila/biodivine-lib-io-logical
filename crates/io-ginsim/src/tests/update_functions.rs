@@ -46,12 +46,12 @@ fn condition(expression: &str) -> String {
 #[test]
 fn a_level_after_a_colon_selects_an_edge() {
     for (reference, expected) in [
-        ("A:1", "A >= 1 & A <= 1"),
-        ("A:2", "A >= 2 & A <= 2"),
+        ("A:1", "A = 1"),
+        ("A:2", "A = 2"),
         ("A:3", "A >= 3"),
         ("B:1", "B >= 1"),
         // One edge with several effects is the same as several edges.
-        ("C:2", "C >= 2 & C <= 2"),
+        ("C:2", "C = 2"),
         ("C:3", "C >= 3"),
     ] {
         assert_eq!(condition(reference), expected, "{reference}");
@@ -100,8 +100,8 @@ fn operators_have_their_usual_priority() {
     for (expression, expected) in [
         ("B | C & !A", "B >= 1 | C >= 2 & !(A >= 1)"),
         ("(B|C)&A", "(B >= 1 | C >= 2) & A >= 1"),
-        ("!(A:1 | !!B)", "!(A >= 1 & A <= 1 | !!(B >= 1))"),
-        ("B & A:1 & C", "B >= 1 & A >= 1 & A <= 1 & C >= 2"),
+        ("!(A:1 | !!B)", "!(A = 1 | !!(B >= 1))"),
+        ("B & A:1 & C", "B >= 1 & A = 1 & C >= 2"),
     ] {
         assert_eq!(condition(expression), expected, "{expression}");
     }
@@ -123,11 +123,11 @@ fn a_parameter_applies_when_no_other_edge_is_active() {
         // The only edge from a variable does not need its exact identifier.
         ("B:T C:T:3", "B >= 1 & C >= 3 & A <= 0"),
         // This is an identifier of an edge, and not a level.
-        ("A:T:1", "A >= 2 & A <= 2 & B <= 0 & C <= 1"),
+        ("A:T:1", "A = 2 & B <= 0 & C <= 1"),
         // This is a level.
-        ("A:T:2", "A >= 2 & A <= 2 & B <= 0 & C <= 1"),
+        ("A:T:2", "A = 2 & B <= 0 & C <= 1"),
         // Two edges of one regulator are never active together.
-        ("A:T:1 A:T:3", "A >= 2 & A <= 2 & A >= 3 & B <= 0 & C <= 1"),
+        ("A:T:1 A:T:3", "A = 2 & A >= 3 & B <= 0 & C <= 1"),
     ] {
         let content = format!("><parameter idActiveInteractions=\"{interactions}\" val=\"1\"/>");
         assert_eq!(
@@ -295,7 +295,7 @@ fn large_inputs_are_accepted_or_rejected_quickly() {
     let with_expression = |expression: &str| {
         let text = document(&format!(
             "<node id=\"A\"><value val=\"1\"><exp str=\"{expression}\"/></value></node>\
-             <edge from=\"A\" to=\"A\"/><edge from=\"A\" to=\"A\" minvalue=\"2\"/>"
+             <edge from=\"A\" to=\"A\"/><edge from=\"A\" to=\"A\" minvalue=\"3\"/>"
         ));
         text.parse::<GinsimModel>()
             .expect("valid")
@@ -305,7 +305,7 @@ fn large_inputs_are_accepted_or_rejected_quickly() {
     let chain = chain.expect("valid").expect("a function");
     assert_eq!(chain.terms()[0].condition().children().count(), 100_000);
 
-    // The condition for `A:1` is deeper than the reference.
+    // The condition for `A:1` is `A >= 1 & A <= 2`, which is deeper than the reference.
     let depth = Expression::MAX_DEPTH;
     assert!(with_expression(&format!("{}A:1", "!".repeat(depth - 3))).is_ok());
     let error = with_expression(&format!("{}A:1", "!".repeat(depth - 1)));
