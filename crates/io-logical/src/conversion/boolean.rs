@@ -21,11 +21,7 @@ pub(crate) fn prepare(
     replace_missing: fn(&mut LogicalModel, &mut Log),
     log: &mut Log,
 ) -> Result<LogicalModel, ConversionError> {
-    for issue in model.validate_structure() {
-        log.error(issue.code(), Some(issue.variable()), issue.to_string());
-    }
-    log.check()?;
-    log.dropped_functions(model);
+    log.check_structure(model)?;
 
     let mut model = model.clone();
     model.remove_unused_functions();
@@ -249,14 +245,14 @@ impl Expansion {
         }
     }
 
-    fn count(&mut self, repeated: &Condition) -> Result<(), TooLarge> {
-        let remaining = self.remaining.checked_sub(repeated.size());
-        self.remaining = remaining.ok_or(TooLarge)?;
+    /// Counts work or memory that is not proportional to the size of the model.
+    pub(crate) fn spend(&mut self, amount: usize) -> Result<(), TooLarge> {
+        self.remaining = self.remaining.checked_sub(amount).ok_or(TooLarge)?;
         Ok(())
     }
 
-    fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
-        self.count(condition)?;
+    pub(crate) fn repeat(&mut self, condition: &Condition) -> Result<Condition, TooLarge> {
+        self.spend(condition.size())?;
         Ok(condition.clone())
     }
 
@@ -266,8 +262,8 @@ impl Expansion {
         left: Condition,
         right: Condition,
     ) -> Result<Condition, TooLarge> {
-        self.count(&left)?;
-        self.count(&right)?;
+        self.spend(left.size())?;
+        self.spend(right.size())?;
         Ok(Condition::xor(left, right))
     }
 
@@ -277,8 +273,8 @@ impl Expansion {
         left: Condition,
         right: Condition,
     ) -> Result<Condition, TooLarge> {
-        self.count(&left)?;
-        self.count(&right)?;
+        self.spend(left.size())?;
+        self.spend(right.size())?;
         Ok(Condition::iff(left, right))
     }
 

@@ -167,7 +167,7 @@ impl Variable {
     pub fn is_fully_specified(&self) -> bool {
         self.update_function.as_ref().is_some_and(|function| {
             let mut terms = function.terms().iter();
-            !terms.any(|it| it.condition().has_calls())
+            !terms.any(|it| it.condition().find_call().is_some())
         })
     }
 

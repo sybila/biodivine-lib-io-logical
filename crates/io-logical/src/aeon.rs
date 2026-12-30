@@ -91,6 +91,7 @@ use crate::conversion::annotations;
 use crate::conversion::boolean::{self, Expansion, Syntax, TooLarge, no_span};
 use crate::conversion::log::Log;
 use crate::conversion::names::rename_functions;
+use crate::conversion::regulations::add_missing_regulations;
 use crate::{
     ComparisonOperator, Condition, Conversion, ConversionError, ConversionOptions, Essentiality,
     FunctionName, FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, Sign,
@@ -311,7 +312,7 @@ pub fn from_logical(
             log.report("essentiality-changed", Some(regulation.target()), message);
         }
     }
-    model.regulations = add_missing_regulations(&model, &mut log);
+    model.regulations = add_missing_regulations(&model, model.regulations().to_vec(), &mut log);
     // The added regulations are important here, because the path of an annotation can mention them.
     let annotations = annotations::write(&model, original, false, &mut log);
     let mut result = AeonModel::new();
@@ -408,37 +409,4 @@ fn write_regulation(regulation: &Regulation) -> format::Regulation {
     };
     let [source, target] = [regulation.source(), regulation.target()].map(write_name);
     format::Regulation::new(source, target, sign).with_essential(is_essential)
-}
-
-/// The regulations of the model, and one for each variable that is used in an update function without
-/// a regulation.
-fn add_missing_regulations(model: &LogicalModel, log: &mut Log) -> Vec<Regulation> {
-    let mut regulations = model.regulations().to_vec();
-    let mut known: HashSet<(VariableName, VariableName)> = HashSet::new();
-    for regulation in &regulations {
-        known.insert((regulation.source().clone(), regulation.target().clone()));
-    }
-    for variable in model.variables() {
-        let mut used = Vec::new();
-        for term in variable
-            .update_function()
-            .into_iter()
-            .flat_map(|it| it.terms())
-        {
-            term.condition().find_variables(&mut used);
-        }
-        let mut sources = Vec::new();
-        for source in used {
-            if known.insert((source.clone(), variable.name().clone())) {
-                sources.push(format!("`{source}`"));
-                regulations.push(Regulation::new(source.clone(), variable.name().clone()));
-            }
-        }
-        if !sources.is_empty() {
-            let sources = sources.join(", ");
-            let message = format!("the update function uses {sources} without a regulation");
-            log.report("regulations-added", Some(variable.name()), message);
-        }
-    }
-    regulations
 }
