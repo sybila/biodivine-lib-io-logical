@@ -220,9 +220,7 @@ impl<'a, T: Iterator<Item = Token> + Clone> ExpressionParser<'a, T> {
                     self.values.push(Value::leaf(identifier));
                     return Ok(());
                 }
-                TokenKind::Identifier
-                    if self.dialect.constants().iter().any(|word| word == text) =>
-                {
+                TokenKind::Identifier if self.dialect.is_constant(text) => {
                     let literal = Expression::literal(text, span);
                     self.values.push(Value::leaf(literal));
                     return Ok(());

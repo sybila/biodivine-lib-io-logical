@@ -99,12 +99,12 @@ fn reports_describe_what_is_different() {
     assert_eq!(
         report(Ok(written)),
         [
+            "`a b`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
+            "`0`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "`a b`: the new name is `a_b_2` [renamed]",
             "`0`: the new name is `_0` [renamed]",
-            "`a_b_2`: the variable is an unknown constant, which the format cannot express, so \
-             it is written as an input [unknown-constant-as-input]",
-            "`_0`: the variable is an unknown constant, which the format cannot express, so \
-             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 initial level is not included [initial-levels-dropped]",
             "1 display name is not included [display-names-dropped]",
@@ -130,12 +130,11 @@ fn multi_valued_variables_are_encoded_when_it_is_allowed() {
              variable for each level replaces it [boolean-encoding]",
             "`x`: the variable is an unknown constant, which the format cannot express, so \
              it is written as an input [unknown-constant-as-input]",
-            "1 display name is not included [display-names-dropped]",
-            "1 annotation is not included [annotations-dropped]",
             "1 regulation is not included [regulations-dropped]",
             "2 initial levels are not included [initial-levels-dropped]",
+            "1 display name is not included [display-names-dropped]",
             "2 history items are not included [history-dropped]",
-            "1 annotation is not included [annotations-dropped]",
+            "2 annotations are not included [annotations-dropped]",
         ]
     );
 }
@@ -160,13 +159,10 @@ fn errors_describe_what_is_not_possible() {
     check_missing_functions(from_logical);
     let options = ConversionOptions::default();
     let f = UpdateFunction::boolean(call("f", &[]));
-    let mut model = model(&[("a", 1, Some(f)), ("b", 1, None)]);
-    add_regulation(&mut model, "a", "b");
+    let model = model(&[("a", 1, Some(f)), ("b", 1, None)]);
     assert_eq!(
         reasons(from_logical(&model, &options)),
         [
-            "`b`: the variable is regulated, but it has no update function \
-             [missing-update-function]",
             "`a`: the format has no uninterpreted functions, such as `f` \
              [function-not-expressible]",
         ]
@@ -175,7 +171,7 @@ fn errors_describe_what_is_not_possible() {
     assert!(
         error
             .to_string()
-            .starts_with("the model cannot be converted: `b`: the variable")
+            .starts_with("the model cannot be converted: `a`: the format has")
     );
 }
 

@@ -75,10 +75,12 @@ fn update_functions_are_read() {
         </node>
         <node id="c" maxvalue="2" basevalue="1"><parameter idActiveInteractions="b:c" val="2"/></node>
         <node id="d" maxvalue="1"/>
+        <node id="e" maxvalue="1"/>
         <edge id="a:b:1" from="a" to="b" minvalue="1" maxvalue="1" sign="positive"/>
         <edge id="a:b:2" from="a" to="b" minvalue="2" sign="negative"/>
         <edge id="b:b" from="b" to="b" sign="dual"/>
-        <edge id="b:c" from="b" to="c"/>"#,
+        <edge id="b:c" from="b" to="c"/>
+        <edge id="b:e" from="b" to="e"/>"#,
     );
     assert_eq!(
         report(to_logical(&file)),
@@ -86,6 +88,8 @@ fn update_functions_are_read() {
             "`b`: the variable uses the level 3, so its maximum level is 3 instead of 1 \
              [maximum-level-raised]",
             "`d`: the variable has no update function, so GINsim keeps it at the level 0 \
+             [missing-update-function]",
+            "`e`: the variable has no update function, so GINsim keeps it at the level 0 \
              [missing-update-function]",
             "`b`: several regulations by `a` are one regulation [regulations-merged]",
         ]
@@ -108,7 +112,9 @@ fn update_functions_are_read() {
     );
     assert!(find(&model, "a").is_input());
     assert_eq!(functions[1], Some(&b));
-    assert_eq!(functions[3], None);
+    // Without regulators, the variable is a constant. Otherwise, its function is missing.
+    assert_eq!(functions[3], Some(&function(&[], 0)));
+    assert_eq!(functions[4], None);
     let regulations = model
         .regulations()
         .iter()
@@ -119,8 +125,22 @@ fn update_functions_are_read() {
             ("a", "b", Sign::Dual),
             ("b", "b", Sign::Dual),
             ("b", "c", Sign::Unrestricted),
+            ("b", "e", Sign::Unrestricted),
         ]
     );
+    // The constant does not become an input.
+    assert!(!write(&model).find_variable("d").unwrap().is_input());
+}
+
+#[test]
+fn double_negations_are_not_written() {
+    let mut original = model(&[
+        ("a", 1, None),
+        ("b", 1, Some(function(&[(1, !equal("a", 0))], 0))),
+    ]);
+    original.turn_unknown_constants_into_inputs();
+    let text = write(&original).to_string();
+    assert!(text.contains(r#"<exp str="a"/>"#), "{text}");
 }
 
 #[test]
@@ -143,7 +163,7 @@ fn problems_of_a_file_are_errors() {
 
 #[test]
 fn losses_of_reading_are_reported() {
-    let file = r#"<gxl xmlns:xlink="http://www.w3.org/1999/xlink"><graph class="regulatory" id="mine" nodeorder="">
+    let file = r#"<gxl xmlns:xlink="http://www.w3.org/1999/xlink"><graph class="regulatory" id="mine" nodeorder="" own="1">
         <node id="i" maxvalue="1" input="true"><value val="1"><exp str="a"/></value></node>
         <node id="a" name="Gene" maxvalue="2" own="1">
             <value val="1"><exp str="i"/></value>
@@ -170,7 +190,7 @@ fn losses_of_reading_are_reported() {
             "`a`: the edges from `a` begin at other levels than the ones that the update function \
              uses, so these levels are not included [thresholds-dropped]",
             "2 layout settings are not included [layout-dropped]",
-            "2 other elements are not included [unknown-content-dropped]",
+            "3 other elements are not included [unknown-content-dropped]",
         ]
     );
     let model = read(&model);

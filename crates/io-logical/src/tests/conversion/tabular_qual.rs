@@ -30,6 +30,12 @@ fn parse_sheets(files: &[(&str, &str)]) -> TabularQualModel {
     model.unwrap_or_else(|error| panic!("{error}")).into_value()
 }
 
+/// Writes the files of the model and reads them again.
+fn reread(file: &TabularQualModel) -> TabularQualModel {
+    let again = TabularQualModel::read_parts(file.write_parts());
+    again.unwrap_or_else(|error| panic!("{error}")).into_value()
+}
+
 fn read(file: &TabularQualModel) -> LogicalModel {
     to_logical(file).expect("it can be converted").into_value()
 }
@@ -54,7 +60,7 @@ fn a_model_is_the_same_after_writing_and_reading() {
     for seed in 0..500 {
         let original = Random::new(seed).model_without_calls();
         let written = write(&original);
-        let again: TabularQualModel = written.to_string().parse().unwrap();
+        let again = reread(&written);
         assert_eq!(again, written);
         assert_same_behavior(&original, &read(&again));
     }
@@ -269,7 +275,7 @@ fn annotations_are_kept() {
     }
     let written = from_logical(&original, &ConversionOptions::default()).unwrap();
     assert_eq!(written.report(), []);
-    let read: TabularQualModel = written.value().to_string().parse().unwrap();
+    let read = reread(written.value());
     let again = to_logical(&read).unwrap();
     assert_eq!(again.report(), []);
     assert_eq!(again.value(), &original);

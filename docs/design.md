@@ -86,7 +86,10 @@ variable — is a report entry, never a silent loss.
 The properties and the name of a model have the same form in all text formats whose comments start
 with `#`: the annotations of `.aeon` files, such as `#!name:Toggle` or `#!variable:a:color:red`. For
 other tools, they are only comments. The path of a property starts with the object that it belongs
-to, and the conversion removes this part, so it is still correct after a variable is renamed.
+to, and the conversion removes this part, so it is still correct after a variable is renamed. The
+keys `variable`, `regulation` and `function` are reserved for this. An annotation of an object that is
+not in the model is reported and not included. As a property of the model, it would look like it
+describes something, and its meaning would change when the object is added later.
 
 ## 6. Parsers report problems from the whole file, with positions
 
