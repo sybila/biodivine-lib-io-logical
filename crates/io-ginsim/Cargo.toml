@@ -17,7 +17,7 @@ workspace = true
 
 [dependencies]
 biodivine-lib-io-core = { path = "../io-core", version = "0.1.0" }
-biodivine-lib-xml-dom = "0.2.0"
+biodivine-lib-xml-dom = "0.2.1"
 thiserror = "2"
 # GINsim only uses the "deflate" compression.
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

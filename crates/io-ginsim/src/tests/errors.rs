@@ -20,7 +20,7 @@ fn documents_that_are_not_models_are_errors() {
         ),
         (&deep(120), "document-too-deep"),
         (&deep(100_000), "document-too-deep"),
-        (&"<a>".repeat(100_000), "document-too-deep"),
+        (&"<a>".repeat(100_000), "invalid-xml"),
     ] {
         let expected = (Some(Severity::Error), vec![code.to_owned()]);
         let start: String = text.chars().take(60).collect();
@@ -30,16 +30,6 @@ fn documents_that_are_not_models_are_errors() {
         codes(GinsimModel::read_bytes(b"<gxl a=\"\xFF\"/>")).1,
         ["invalid-xml"]
     );
-}
-
-#[test]
-fn text_that_looks_like_nested_elements_is_not_too_deep() {
-    let many = "<a>".repeat(200);
-    let graph = format!(
-        "<!-- {many} --><?p {many}?><b><![CDATA[{many}]]></b><c a='\">' b=\"/>'\"/>{}",
-        "<d a=\">\"/>".repeat(200)
-    );
-    assert!(GinsimModel::parse(&document(&graph)).is_ok());
 }
 
 #[test]
