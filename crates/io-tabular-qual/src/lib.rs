@@ -100,28 +100,13 @@
 //! - The operators in the order from the tightest one: comparisons, `!`, `&`, `^` (exclusive or),
 //!   `|`. This means that `!A >= 2` is the negation of `A >= 2`.
 //! - A name alone means that the level is at least 1, and `A:2` is the same as `A >= 2`.
+//! - The constants can be in upper or lower case.
 //! - A number alone is a constant: `0` is false, and every other number is true.
 //! - A name is the id of a species, or else its name. It must be in double quotes when it has other
 //!   characters than letters, digits and `_`, for example `"NF-kB (active)"`.
 //!
 //! The rows with the same target are one update function: the species has the highest level whose
 //! rule holds, or the level 0 when no rule holds.
-//!
-//! ## One text with all sheets
-//!
-//! [`TabularQualModel::parse`] and the [`Display`](std::fmt::Display) implementation of the model
-//! use a text with all CSV files, for example for tests or for the clipboard. This text is not a
-//! part of the format, and other tools do not know it. Each file begins with a line with its name:
-//!
-//! ```text
-//! === Species.csv
-//! Species_ID,MaxLevel
-//! RELA,2
-//!
-//! === Transitions.csv
-//! Target,Rule
-//! RELA,TRUE
-//! ```
 //!
 //! ## What is kept
 //!
@@ -137,14 +122,15 @@
 //!
 //! # Diagnostic codes
 //!
-//! The result contains the problems of all sheets. The parser uses these codes:
+//! The result contains the problems of all sheets. When the sheet *Species* or its required columns are
+//! missing, the sheets *Transitions* and *Interactions* are not read, because their names have no
+//! meaning. The parser uses these codes:
 //!
 //! | code | severity | meaning |
 //! | --- | --- | --- |
 //! | `missing-sheet` | error | there is no sheet *Species* or *Transitions* |
 //! | `duplicate-sheet` | error | there are two sheets with the same meaning or name |
 //! | `invalid-sheet-name` | error | a sheet or a file has a name that cannot be used |
-//! | `missing-sheet-name` | error | one text with all sheets does not begin with a name of a file |
 //! | `invalid-csv` | error | a closing quote is missing |
 //! | `invalid-workbook` | error | the file is not an Excel workbook |
 //! | `workbook-too-large` | error | the workbook is above the limit |

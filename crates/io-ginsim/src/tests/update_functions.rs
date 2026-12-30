@@ -118,25 +118,16 @@ fn terms_are_ordered_by_level_and_expressions_are_alternatives() {
 
 #[test]
 fn a_parameter_applies_when_no_other_edge_is_active() {
-    let no_a = "(A <= 0 | A >= 2) & (A <= 1 | A >= 3) & A <= 2";
-    let no_c = "(C <= 1 | C >= 3) & C <= 2";
     for (interactions, expected) in [
-        ("", format!("{no_a} & B <= 0 & {no_c}")),
+        ("", "A <= 0 & B <= 0 & C <= 1"),
         // The only edge from a variable does not need its exact identifier.
-        (
-            "B:T C:T:3",
-            format!("B >= 1 & C >= 3 & {no_a} & (C <= 1 | C >= 3)"),
-        ),
+        ("B:T C:T:3", "B >= 1 & C >= 3 & A <= 0"),
         // This is an identifier of an edge, and not a level.
-        (
-            "A:T:1",
-            format!("A >= 2 & A <= 2 & (A <= 0 | A >= 2) & A <= 2 & B <= 0 & {no_c}"),
-        ),
+        ("A:T:1", "A >= 2 & A <= 2 & B <= 0 & C <= 1"),
         // This is a level.
-        (
-            "A:T:2",
-            format!("A >= 2 & A <= 2 & (A <= 0 | A >= 2) & A <= 2 & B <= 0 & {no_c}"),
-        ),
+        ("A:T:2", "A >= 2 & A <= 2 & B <= 0 & C <= 1"),
+        // Two edges of one regulator are never active together.
+        ("A:T:1 A:T:3", "A >= 2 & A <= 2 & A >= 3 & B <= 0 & C <= 1"),
     ] {
         let content = format!("><parameter idActiveInteractions=\"{interactions}\" val=\"1\"/>");
         assert_eq!(
@@ -145,6 +136,17 @@ fn a_parameter_applies_when_no_other_edge_is_active() {
             "{interactions}"
         );
     }
+}
+
+#[test]
+fn edges_that_begin_at_the_same_level_are_active_together() {
+    let model = read(
+        "<node id=\"A\"><parameter idActiveInteractions=\"x\" val=\"1\"/></node>\
+         <edge id=\"x\" from=\"A\" to=\"A\"/><edge id=\"y\" from=\"A\" to=\"A\"/>",
+    );
+    let function = model.update_function("A").expect("valid");
+    let function = function.expect("a function");
+    assert_eq!(function.terms()[0].to_string(), "1: A >= 1");
 }
 
 #[test]
@@ -321,15 +323,21 @@ fn large_inputs_are_accepted_or_rejected_quickly() {
         (20_000, true)
     );
 
-    // The conditions of parameters contain the source of every edge.
-    let long = "A".repeat(1_000);
-    for (source, count, is_valid) in [("A", 1_000, true), ("A", 4_000, false), (&long, 200, false)]
-    {
+    // The conditions of parameters contain every regulator.
+    for (count, is_valid) in [(1_000, true), (1_500, false)] {
+        let ids: Vec<_> = (0..count).map(|index| format!("V{index:05}")).collect();
+        let nodes: String = ids
+            .iter()
+            .map(|id| format!("<node id=\"{id}\"/>"))
+            .collect();
+        let edges = ids
+            .iter()
+            .map(|id| format!("<edge from=\"{id}\" to=\"T\"/>"));
+        let edges: String = edges.collect();
         let parameters = "<parameter val=\"1\"/>".repeat(count);
-        let edges = format!("<edge from=\"{source}\" to=\"{source}\"/>").repeat(count);
-        let node = format!("<node id=\"{source}\">{parameters}</node>");
-        let model: GinsimModel = document(&(node + &edges)).parse().expect("valid");
-        let result = model.update_function(source);
+        let text = format!("{nodes}<node id=\"T\">{parameters}</node>{edges}");
+        let model: GinsimModel = document(&text).parse().expect("valid");
+        let result = model.update_function("T");
         assert_eq!(result.is_ok(), is_valid, "{count}");
         if let Err(error) = result {
             assert_eq!(error.first().code(), "too-many-parameters");

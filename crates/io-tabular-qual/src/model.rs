@@ -1,5 +1,5 @@
 use crate::cells::to_table;
-use crate::csv::{strip_extension, write_marker, write_rows};
+use crate::csv::{strip_extension, write_rows};
 use crate::error::{ModelError, ReadError, WriteError};
 use crate::index::SpeciesIndex;
 use crate::info::ModelInfo;
@@ -11,9 +11,7 @@ use crate::transition::{Transition, UpdateFunction};
 use biodivine_lib_io_core::{ParseError, Parsed};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Display};
 use std::path::Path;
-use std::str::FromStr;
 
 /// The content of a TabularQual model: the species, the transitions, the interactions, and
 /// information about the model.
@@ -25,11 +23,9 @@ use std::str::FromStr;
 /// | --- | --- | --- |
 /// | a directory with CSV files | [`read_path`] | [`write_path`] |
 /// | the names and texts of CSV files | [`read_parts`] | [`write_parts`] |
-/// | one text with all sheets | [`parse`], [`FromStr`] | [`Display`] |
 /// | an Excel workbook (feature `xlsx`) | `read_workbook_path`, `read_workbook_bytes` | `write_workbook_path`, `write_workbook_bytes` |
 ///
-/// All of them always give the same model. See the [documentation of the crate](crate) for a
-/// description of the one text with all sheets.
+/// All of them always give the same model.
 ///
 /// The rules, the targets and the sources always refer to species of the model. The methods that
 /// change a model return an error when this would not hold anymore.
@@ -51,12 +47,11 @@ use std::str::FromStr;
 /// model.add_transition(transition).expect("both species are in the model");
 ///
 /// let parts = model.write_parts();
-/// assert_eq!(parts[0].0, "Species.csv");
-/// assert_eq!(parts[1].0, "Transitions.csv");
-/// assert!(parts[1].1.ends_with(",,A,,!B,,,,\n"));
+/// let names = ["Model.csv", "Species.csv", "Transitions.csv", "Interactions.csv"];
+/// assert!(parts.iter().map(|(name, _)| name).eq(names));
+/// assert!(parts[2].1.ends_with(",,A,,!B,,,,\n"));
 /// ```
 ///
-/// [`parse`]: TabularQualModel::parse
 /// [`read_parts`]: TabularQualModel::read_parts
 /// [`write_parts`]: TabularQualModel::write_parts
 /// [`read_path`]: TabularQualModel::read_path
@@ -75,17 +70,6 @@ impl TabularQualModel {
     /// Creates an empty model.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Reads a model from one text with all sheets.
-    ///
-    /// The result contains the warnings; use [`FromStr`] when they are not needed.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`ParseError`] with the problems of all sheets.
-    pub fn parse(input: &str) -> Result<Parsed<Self>, ParseError> {
-        crate::parser::parse(input)
     }
 
     /// Reads a model from the names and texts of CSV files.
@@ -141,8 +125,8 @@ impl TabularQualModel {
         Ok(Self::read_parts(parts)?)
     }
 
-    /// The names and texts of the CSV files for this model. The sheets *Model* and *Interactions*
-    /// are only included when they are not empty.
+    /// The names and texts of the CSV files for this model. They include all sheets of the format,
+    /// also the ones without any content.
     pub fn write_parts(&self) -> Vec<(String, String)> {
         let to_part =
             |(name, rows): (&str, Vec<Vec<String>>)| (format!("{name}.csv"), write_rows(&rows));
@@ -151,7 +135,7 @@ impl TabularQualModel {
 
     /// Writes the CSV files into a directory, which is created when it does not exist. The files
     /// have the names from [`TabularQualModel::write_parts`]. Files with other names stay in the
-    /// directory, so it should not contain a different model.
+    /// directory, so it should not contain a different model, or the same one in files with a prefix.
     ///
     /// # Errors
     ///
@@ -172,14 +156,10 @@ impl TabularQualModel {
         let info: Vec<Vec<String>> = fields
             .map(|(name, text)| vec![name.to_owned(), text.to_owned()])
             .collect();
-        if !info.is_empty() {
-            tables.push((SheetKind::Model.name(), info));
-        }
+        tables.push((SheetKind::Model.name(), info));
         tables.push((SheetKind::Species.name(), to_table(&self.species)));
         tables.push((SheetKind::Transitions.name(), to_table(&self.transitions)));
-        if !self.interactions.is_empty() {
-            tables.push((SheetKind::Interactions.name(), to_table(&self.interactions)));
-        }
+        tables.push((SheetKind::Interactions.name(), to_table(&self.interactions)));
         let others = self.other_sheets.iter();
         tables.extend(others.map(|sheet| (sheet.name(), sheet.rows().to_vec())));
         tables
@@ -231,7 +211,24 @@ impl TabularQualModel {
     /// assert_eq!(model.find_species("s2"), None);
     /// ```
     pub fn find_species(&self, reference: &str) -> Option<&Species> {
-        Some(&self.species[self.index.find(reference)?])
+        Some(&self.species[self.find_species_index(reference)?])
+    }
+
+    /// The position in [`TabularQualModel::species`] of the species that
+    /// [`TabularQualModel::find_species`] returns.
+    ///
+    /// ```
+    /// use biodivine_lib_io_tabular_qual::{Species, TabularQualModel};
+    ///
+    /// let mut model = TabularQualModel::new();
+    /// model.add_species(Species::new("A")).expect("valid");
+    /// let index = model.find_species_index("A").expect("the species exists");
+    /// let mut species = model.species()[index].clone();
+    /// species.set_max_level(Some(2));
+    /// model.set_species(index, species).expect("the id is the same");
+    /// ```
+    pub fn find_species_index(&self, reference: &str) -> Option<usize> {
+        self.index.find(reference)
     }
 
     /// The update functions, in the order of the first transition for each target.
@@ -507,26 +504,5 @@ fn check_index<T>(index: usize, rows: &[T]) -> Result<(), ModelError> {
         Ok(())
     } else {
         Err(ModelError::InvalidIndex { index, count })
-    }
-}
-
-impl Display for TabularQualModel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, (file_name, text)) in self.write_parts().into_iter().enumerate() {
-            if index > 0 {
-                writeln!(f)?;
-            }
-            write!(f, "{}{text}", write_marker(&file_name))?;
-        }
-        Ok(())
-    }
-}
-
-impl FromStr for TabularQualModel {
-    type Err = ParseError;
-
-    /// Reads a model and ignores the warnings. See [`TabularQualModel::parse`].
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(Self::parse(s)?.into_value())
     }
 }

@@ -48,42 +48,6 @@ pub(crate) struct Sheet<'a> {
     pub(crate) rows: Vec<Vec<Cell>>,
 }
 
-/// Reads one text with all sheets. See [`TabularQualModel::parse`].
-pub(crate) fn parse(input: &str) -> Result<Parsed<TabularQualModel>, ParseError> {
-    let input = TextInput::new(input);
-    let mut parser = Parser::default();
-    let mut reader = CsvReader::new(&input);
-    let mut sheets: Vec<Sheet<'_>> = Vec::new();
-    loop {
-        let start = reader.position();
-        if let Some(file_name) = reader.read_marker() {
-            sheets.push(Sheet {
-                name: strip_extension(file_name).unwrap_or(file_name).to_owned(),
-                input: Some(&input),
-                start: Place::Text(Span::new(start, reader.position()).trim(input.text())),
-                rows: Vec::new(),
-            });
-            continue;
-        }
-        let Some(row) = reader.read_row() else {
-            break;
-        };
-        match sheets.last_mut() {
-            Some(sheet) => sheet.rows.push(row),
-            None if is_blank(&row) => {}
-            None => {
-                let span = Span::new(start, reader.position()).trim(input.text());
-                let message = "expected a line that begins a sheet, such as `=== Species.csv`";
-                let severity = Severity::Error;
-                let problem = Diagnostic::at(&input, "missing-sheet-name", severity, span, message);
-                return Err(ParseError::single(problem));
-            }
-        }
-    }
-    parser.report_unclosed(&input, &reader);
-    parser.build(sheets)
-}
-
 /// Reads the texts of CSV files. See [`TabularQualModel::read_parts`].
 pub(crate) fn read_parts(
     parts: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
@@ -206,15 +170,16 @@ impl<'a> Parser<'a> {
         if let Some(sheet) = known.remove(&SheetKind::Model) {
             self.read_info(sheet, &mut model);
         }
-        let has_species = match known.remove(&SheetKind::Species) {
-            Some(sheet) => self.read_species(sheet, &mut model),
-            None => false,
-        };
-        if let Some(sheet) = known.remove(&SheetKind::Transitions) {
-            self.read_transitions(sheet, &mut model, has_species);
-        }
-        if let Some(sheet) = known.remove(&SheetKind::Interactions) {
-            self.read_interactions(sheet, &mut model, has_species);
+        // Without the species, it is not known if the other names are valid.
+        if let Some(sheet) = known.remove(&SheetKind::Species)
+            && self.read_species(sheet, &mut model)
+        {
+            if let Some(sheet) = known.remove(&SheetKind::Transitions) {
+                self.read_transitions(sheet, &mut model);
+            }
+            if let Some(sheet) = known.remove(&SheetKind::Interactions) {
+                self.read_interactions(sheet, &mut model);
+            }
         }
         for sheet in others {
             self.read_other_sheet(sheet, &mut model);
@@ -314,12 +279,7 @@ impl<'a> Parser<'a> {
         true
     }
 
-    fn read_transitions(
-        &mut self,
-        sheet: Sheet<'a>,
-        model: &mut TabularQualModel,
-        has_species: bool,
-    ) {
+    fn read_transitions(&mut self, sheet: Sheet<'a>, model: &mut TabularQualModel) {
         let required: &[&[&str]] = &[&["Target"], &["Rule"]];
         let Some(table) = self.read_table(sheet, &TRANSITIONS, required) else {
             return;
@@ -329,9 +289,8 @@ impl<'a> Parser<'a> {
             let mut cells = self.read_cells(&table, row);
             self.check_identifier(&table, row, "Transitions_ID");
             self.read_level(&table, row, "Level", &mut cells);
-            let known = has_species.then_some(&*model);
-            let has_target = self.read_reference(&table, row, "Target", &mut cells, known);
-            let rule = self.read_rule(&table, row, known);
+            let has_target = self.read_reference(&table, row, "Target", &mut cells, model);
+            let rule = self.read_rule(&table, row, model);
             cells.set("Rule", "");
             let (true, Some(rule)) = (has_target, rule) else {
                 continue;
@@ -348,12 +307,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn read_interactions(
-        &mut self,
-        sheet: Sheet<'a>,
-        model: &mut TabularQualModel,
-        has_species: bool,
-    ) {
+    fn read_interactions(&mut self, sheet: Sheet<'a>, model: &mut TabularQualModel) {
         let required: &[&[&str]] = &[&["Target"], &["Source"]];
         let Some(table) = self.read_table(sheet, &INTERACTIONS, required) else {
             return;
@@ -364,9 +318,8 @@ impl<'a> Parser<'a> {
             self.check_value(&table, row, "Sign", signs, |text| {
                 Sign::parse(text).is_some()
             });
-            let known = has_species.then_some(&*model);
-            let has_target = self.read_reference(&table, row, "Target", &mut cells, known);
-            let has_source = self.read_reference(&table, row, "Source", &mut cells, known);
+            let has_target = self.read_reference(&table, row, "Target", &mut cells, model);
+            let has_source = self.read_reference(&table, row, "Source", &mut cells, model);
             if has_target && has_source {
                 model.interactions.push(Interaction { cells });
             }
@@ -517,15 +470,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Reads the id or the name of a species. Returns `false` when there is a problem. The name is
-    /// not checked when `model` is `None`.
+    /// Reads the id or the name of a species. Returns `false` when there is a problem.
     fn read_reference(
         &mut self,
         table: &Table,
         row: &[Cell],
         column: &str,
         cells: &mut Cells,
-        model: Option<&TabularQualModel>,
+        model: &TabularQualModel,
     ) -> bool {
         let cell = table.find(row, column);
         let name = cell.map_or("", |cell| read_reference(cell.text.trim()));
@@ -535,9 +487,7 @@ impl<'a> Parser<'a> {
             self.error("missing-species", place, message);
             return false;
         }
-        if let Some(model) = model
-            && let Err(error) = model.check_reference(name)
-        {
+        if let Err(error) = model.check_reference(name) {
             self.error("unknown-species", place, error.to_string());
             return false;
         }
@@ -549,7 +499,7 @@ impl<'a> Parser<'a> {
         &mut self,
         table: &Table,
         row: &[Cell],
-        model: Option<&TabularQualModel>,
+        model: &TabularQualModel,
     ) -> Option<Expression> {
         let Some(cell) = table.find(row, "Rule") else {
             let message = "expected a rule in the column `Rule`";
@@ -561,7 +511,7 @@ impl<'a> Parser<'a> {
                 let mut used = Vec::new();
                 references(&rule, &mut used);
                 let check = |(name, span)| {
-                    let error = model?.check_reference(name).err()?;
+                    let error = model.check_reference(name).err()?;
                     Some(RuleProblem {
                         code: "unknown-species".to_owned(),
                         span,

@@ -85,21 +85,25 @@ impl LevelExpression {
         }
     }
 
-    /// Changes the names of all variables.
-    pub(crate) fn rename_variables(
+    /// Changes the names of all variables and uninterpreted functions.
+    pub(crate) fn rename(
         &self,
-        rename: &impl Fn(&VariableName) -> VariableName,
+        rename_variable: &impl Fn(&VariableName) -> VariableName,
+        rename_function: &impl Fn(&FunctionName) -> FunctionName,
     ) -> LevelExpression {
         match self {
-            LevelExpression::Variable(name) => LevelExpression::Variable(rename(name)),
+            LevelExpression::Variable(name) => LevelExpression::Variable(rename_variable(name)),
             LevelExpression::Call {
                 function,
                 arguments,
             } => {
-                let arguments = arguments.iter().map(|it| it.rename_variables(rename));
-                LevelExpression::call(function.clone(), arguments)
+                let arguments = arguments.iter();
+                let arguments = arguments.map(|it| it.rename(rename_variable, rename_function));
+                LevelExpression::call(rename_function(function), arguments)
             }
-            LevelExpression::Condition(condition) => condition.rename_variables(rename).into(),
+            LevelExpression::Condition(condition) => {
+                condition.rename(rename_variable, rename_function).into()
+            }
         }
     }
 }
