@@ -64,6 +64,7 @@
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
 //! - [`Conversion`] is a converted model with a report, which is a list of [`ReportEntry`]s.
 //!   [`ConversionError`] contains the reasons why a model cannot be converted.
+//! - [`ModelFormat`] recognizes the format of a file.
 //!
 //! The parts of a model:
 //!
@@ -135,6 +136,7 @@ mod level;
 mod level_expression;
 mod logical_model;
 mod macros;
+mod model_format;
 mod model_history;
 mod name;
 mod regulation;
@@ -153,6 +155,7 @@ pub use crate::function_symbol::FunctionSymbol;
 pub use crate::level::Level;
 pub use crate::level_expression::LevelExpression;
 pub use crate::logical_model::{LogicalModel, ValidationIssue};
+pub use crate::model_format::ModelFormat;
 pub use crate::model_history::{ModelHistory, Person};
 pub use crate::name::{FunctionName, VariableName};
 pub use crate::regulation::{Essentiality, Regulation, Sign};

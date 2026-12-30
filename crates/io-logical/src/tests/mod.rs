@@ -8,6 +8,7 @@ mod disjoint_terms;
 mod encoded_regulations;
 mod macros;
 mod model;
+mod model_format;
 mod random;
 mod regulations;
 mod unknown_functions;
