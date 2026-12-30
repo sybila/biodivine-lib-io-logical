@@ -137,6 +137,6 @@ pub use crate::model::{AeonModel, UpdateFunction};
 pub use crate::regulation::{Regulation, Sign};
 pub use crate::variable_name::VariableName;
 pub use biodivine_lib_io_core::{
-    Annotation, Diagnostic, Expression, InvalidAnnotation, ParseError, Parsed, Position, Severity,
-    Span,
+    Annotation, Diagnostic, Dialect, Expression, InvalidAnnotation, ParseError, Parsed, Position,
+    Severity, Span,
 };

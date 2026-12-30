@@ -106,5 +106,5 @@ mod tests;
 pub use crate::dialect::dialect;
 pub use crate::model::{BnetModel, ModelError, Rule, VariableName};
 pub use biodivine_lib_io_core::{
-    Diagnostic, Expression, ParseError, Parsed, Position, Severity, Span,
+    Diagnostic, Dialect, Expression, ParseError, Parsed, Position, Severity, Span,
 };
