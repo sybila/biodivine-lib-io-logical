@@ -172,13 +172,20 @@ fn reports_describe_what_is_different() {
         ]
     );
 
-    let network = "//#!name:A\nnode a { //#!variable:a:color:red\n }";
+    let network = "#!name:A\nnode a { //#!variable:a:color:red\n }";
     let converted = read(network, "//#!run:5").unwrap();
     assert!(converted.report().is_empty());
     assert_eq!(converted.value().name(), Some("A"));
     let written = from_logical(converted.value(), &permissive()).unwrap();
     let expected = "//#!name:A\n//#!run:5\n//#!variable:a:color:red\nnode a {\n}\n";
     assert_eq!(written.value().0.to_string(), expected);
+    assert_eq!(
+        report(read("#!variable:b:color:red\nnode a {}", "")),
+        [
+            "1 annotation is not included, because the model has no such object: `variable:b` \
+             [unknown-annotation-target]"
+        ]
+    );
 
     // The report does not depend on the values of the conditional expression.
     for (logic, is_changed) in [
@@ -218,10 +225,10 @@ fn reports_describe_what_is_different() {
     assert_eq!(
         report(Ok(written)),
         [
+            "`NOT`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "`NOT`: the new name is `_NOT` [renamed]",
             "`true`: the new name is `_true` [renamed]",
-            "`_NOT`: the variable is an unknown constant, which the format cannot express, so \
-             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "2 history items are not included [history-dropped]",
@@ -338,11 +345,11 @@ fn errors_describe_what_is_not_possible() {
     add_regulation(&mut model, "a", "b");
     assert_eq!(
         reasons(from_logical(&model, &ConversionOptions::default())),
-        [
-            "`b`: the variable is regulated, but it has no update function \
-             [missing-update-function]",
-            "`a`: the format has no uninterpreted functions, such as `f` \
-             [function-not-expressible]",
-        ]
+        ["`b`: the variable is regulated, but it has no update function [missing-update-function]"]
+    );
+    model.regulations.clear();
+    assert_eq!(
+        reasons(from_logical(&model, &ConversionOptions::default())),
+        ["`a`: the format has no uninterpreted functions, such as `f` [function-not-expressible]"]
     );
 }

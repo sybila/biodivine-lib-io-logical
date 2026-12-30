@@ -40,13 +40,14 @@
 //! # Annotations
 //!
 //! A comment that starts with `#!` is an annotation, as in an `.aeon` file. The module
-//! [`aeon`](crate::aeon) describes how annotations are read and written.
+//! [`aeon`](crate::aeon) describes how annotations are read and written. The format has no regulations
+//! and uninterpreted functions, so their annotations are not included.
 //!
 //! # Codes
 //!
 //! | code | kind | meaning |
 //! | --- | --- | --- |
-//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the keys of a property |
+//! | `annotations-dropped` | report | the format has no links and notes, or cannot express the path of a property |
 //! | `annotations-split` | report | a property has several lines, so it is written as several ones |
 //! | `boolean-encoding` | report | Boolean variables replace a multi-valued one |
 //! | `comments-dropped` | report | the common model has no comments |
@@ -60,6 +61,7 @@
 //! | `renamed` | report | the format does not allow a name |
 //! | `repeated-initial-values-dropped` | report | a later line gives another initial value |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-number` | error | a rule has a number other than `0` and `1` |
@@ -74,7 +76,7 @@
 //! [`Dynamics::Change`]: crate::Dynamics::Change
 
 use crate::conversion::annotations;
-use crate::conversion::boolean::{self, Syntax, UnknownFunctions, no_span};
+use crate::conversion::boolean::{self, Syntax, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -232,11 +234,11 @@ pub fn from_logical(
 ) -> Result<Conversion<BooleannetModel>, ConversionError> {
     let mut log = Log::default();
     let is_valid = |name: &str| format::VariableName::new(name).is_ok();
-    let regulations = model.regulations();
-    let unknown = UnknownFunctions::Forbid;
-    let model = boolean::prepare(model, options, unknown, is_valid, &mut log)?;
-    boolean::drop_regulations(regulations, &mut log);
-    let comments = annotations::write_comments(&model, "!", &mut log);
+    let original = model;
+    let replace_missing = boolean::require_functions;
+    let model = boolean::prepare(original, options, is_valid, replace_missing, &mut log)?;
+    boolean::drop_regulations(original.regulations(), &mut log);
+    let comments = annotations::write_comments(&model, original, "!", &mut log);
 
     let target = |variable: &Variable| {
         let name = format::VariableName::new(variable.name().as_str());
@@ -247,7 +249,7 @@ pub fn from_logical(
         and: "and",
         or: "or",
         constant: |value| Expression::identifier(if value { "True" } else { "False" }, no_span()),
-        function_name: &|_| None,
+        has_functions: false,
     };
     let mut result = BooleannetModel::new();
     for comment in comments {

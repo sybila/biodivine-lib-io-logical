@@ -338,9 +338,6 @@ pub(crate) fn parse_document(bytes: &[u8]) -> Result<XmlElement, (&'static str, 
         let message = format!("more than {MAX_DEPTH} elements of the document contain each other");
         ("document-too-deep", message)
     };
-    if is_too_deep(bytes) {
-        return Err(too_deep());
-    }
     let document = Document::parse_bytes(bytes).map_err(|error| {
         (
             "invalid-xml",
@@ -349,45 +346,6 @@ pub(crate) fn parse_document(bytes: &[u8]) -> Result<XmlElement, (&'static str, 
     })?;
     let root = document.root().expect("a parsed document has a root");
     XmlElement::copy(&root, 0).ok_or_else(too_deep)
-}
-
-/// Checks the depth before the document is parsed, because the time that the XML parser needs grows
-/// with the square of the depth. The result only has to be exact for valid documents.
-fn is_too_deep(document: &[u8]) -> bool {
-    let mut depth = 0usize;
-    let mut rest = document;
-    let skip_after = |rest: &mut &[u8], end: &[u8]| {
-        let found = rest.windows(end.len()).position(|window| window == end);
-        *rest = &rest[found.map_or(rest.len(), |start| start + end.len())..];
-    };
-    while depth <= MAX_DEPTH + 1 {
-        skip_after(&mut rest, b"<");
-        match rest {
-            [] => return false,
-            [b'!', b'-', b'-', ..] => skip_after(&mut rest, b"-->"),
-            [b'!', b'[', ..] => skip_after(&mut rest, b"]]>"),
-            [b'?', ..] => skip_after(&mut rest, b"?>"),
-            [b'!', ..] => {}
-            [b'/', ..] => depth = depth.saturating_sub(1),
-            _ => {
-                let mut quote = None;
-                let end = rest.iter().position(|&byte| {
-                    match quote {
-                        Some(open) if open == byte => quote = None,
-                        None if matches!(byte, b'"' | b'\'') => quote = Some(byte),
-                        _ => {}
-                    }
-                    byte == b'>' && quote.is_none()
-                });
-                let end = end.unwrap_or(rest.len());
-                if !rest[..end].ends_with(b"/") {
-                    depth += 1;
-                }
-                rest = &rest[end..];
-            }
-        }
-    }
-    true
 }
 
 /// Finds the document type of a valid XML document, which the parser of XML ignores.

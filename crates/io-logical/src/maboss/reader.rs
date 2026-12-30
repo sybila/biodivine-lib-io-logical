@@ -43,16 +43,16 @@ impl Reader {
         self.finish(self.read(logic, IS_TRUE)?)
     }
 
-    /// Reads the function of the node `variable`, which has the form
-    /// `!variable & up > 0 | variable & !(down > 0)`.
+    /// Reads the function of the node `variable` from its rates. The node can be 1 after its next
+    /// change when it is 0 and `up` is positive, or when it is 1 and `down` is not positive.
     pub(super) fn read_rates(
         &self,
         variable: &VariableName,
-        function: &Expression,
+        up: &Expression,
+        down: &Expression,
     ) -> Result<Condition, TooLarge> {
-        let mut parts = function.children().filter_map(|it| it.children().nth(1));
-        let mut next = || self.read(parts.next().expect("the function has two parts"), IS_TRUE);
-        let [when_inactive, when_active] = [next()?, next()?];
+        let when_inactive = self.read(up, &|rate| rate > 0.0)?;
+        let when_active = self.read(down, &|rate| rate <= 0.0)?;
         if when_inactive == when_active {
             return self.finish(when_inactive);
         }

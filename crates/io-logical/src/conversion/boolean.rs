@@ -8,23 +8,17 @@ use crate::{
     FunctionSymbol, Level, LevelExpression, LogicalModel, Regulation, UpdateFunction, Variable,
 };
 use biodivine_lib_io_core::{Expression, Span};
-use std::collections::HashSet;
-
-/// What to do with variables that have no update function.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UnknownFunctions {
-    /// The format cannot express them. Only unknown constants are allowed, which become inputs.
-    Forbid,
-    /// New uninterpreted functions replace them if the model has to be changed to a Boolean one.
-    TurnIntoSymbols,
-}
 
 /// Changes a model so that a Boolean format can express its variables and their names.
+///
+/// `replace_missing` has to change the missing update functions that the format cannot express. The
+/// Boolean encoding does not keep missing functions, so it also has to replace all of them when the
+/// model is not [Boolean](is_boolean).
 pub(crate) fn prepare(
     model: &LogicalModel,
     options: &ConversionOptions,
-    unknown_functions: UnknownFunctions,
     is_valid_name: fn(&str) -> bool,
+    replace_missing: fn(&mut LogicalModel, &mut Log),
     log: &mut Log,
 ) -> Result<LogicalModel, ConversionError> {
     for issue in model.validate_structure() {
@@ -33,25 +27,42 @@ pub(crate) fn prepare(
     log.check()?;
     log.dropped_functions(model);
 
-    let mut multi_valued = model
-        .variables()
-        .iter()
-        .filter(|it| it.max_level() > Level::ONE)
-        .peekable();
-    let mut is_boolean = multi_valued.peek().is_none();
-    for variable in multi_valued {
+    let mut model = model.clone();
+    model.remove_unused_functions();
+    report_encoding(&model, options.dynamics(), log);
+    replace_missing(&mut model, log);
+    if !is_boolean(&model) {
+        log.check()?;
+        model = model.boolean_encoding();
+    }
+    rename_variables(&mut model, options.renaming(), is_valid_name, log);
+    log.check()?;
+    Ok(model)
+}
+
+/// Whether all variables and uninterpreted functions of the model have at most two levels.
+pub(crate) fn is_boolean(model: &LogicalModel) -> bool {
+    let mut variables = model.variables().iter();
+    variables.all(|it| it.max_level() <= Level::ONE)
+        && model.functions().iter().all(FunctionSymbol::is_boolean)
+}
+
+/// Reports what the Boolean encoding will replace, as errors if it is not allowed for variables.
+fn report_encoding(model: &LogicalModel, dynamics: Dynamics, log: &mut Log) {
+    for variable in model.variables() {
         let maximum = variable.max_level();
+        if maximum <= Level::ONE {
+            continue;
+        }
         let message = format!("the variable has levels up to {maximum}, but the format is Boolean");
-        if options.dynamics() == Dynamics::Preserve {
+        if dynamics == Dynamics::Preserve {
             log.error("multi-valued-variable", Some(variable.name()), message);
         } else {
             let message = format!("{message}; one Boolean variable for each level replaces it");
             log.report("boolean-encoding", Some(variable.name()), message);
         }
     }
-    let is_multi_valued = |it: &&FunctionSymbol| !it.is_boolean();
-    for function in model.functions().iter().filter(is_multi_valued) {
-        is_boolean = false;
+    for function in model.functions().iter().filter(|it| !it.is_boolean()) {
         let name = function.name();
         let message = format!(
             "the uninterpreted function `{name}` has more than two levels; Boolean functions with \
@@ -59,64 +70,6 @@ pub(crate) fn prepare(
         );
         log.report("boolean-encoding", None, message);
     }
-    let mut model = model.clone();
-    if !is_boolean && unknown_functions == UnknownFunctions::Forbid {
-        // The encoding would replace them.
-        require_functions(&mut model, log);
-    } else if !is_boolean {
-        for variable in &model.variables {
-            if variable.update_function().is_none() {
-                let message = "a new uninterpreted function replaces the missing update function";
-                log.report("function-added", Some(variable.name()), message);
-            }
-        }
-    }
-    log.check()?;
-    let mut result = if is_boolean {
-        model
-    } else {
-        // These are the descriptions of the variables that are replaced.
-        let encoded = model.boolean_encoding();
-        log.dropped_details(&find_replaced(&model, &encoded), 0);
-        encoded
-    };
-    rename_variables(&mut result, options.renaming(), is_valid_name, log);
-    log.check()?;
-    if unknown_functions == UnknownFunctions::Forbid {
-        require_functions(&mut result, log);
-    }
-    Ok(result)
-}
-
-/// The variables, regulations and functions that are not in the encoded model.
-fn find_replaced(model: &LogicalModel, encoded: &LogicalModel) -> LogicalModel {
-    let variables: HashSet<_> = encoded.variables.iter().map(Variable::name).collect();
-    let functions: HashSet<_> = encoded.functions.iter().map(FunctionSymbol::name).collect();
-    let is_kept = |it: &&Regulation| {
-        [it.source(), it.target()]
-            .iter()
-            .all(|it| variables.contains(it))
-    };
-    let mut result = LogicalModel::new();
-    result.variables = model
-        .variables
-        .iter()
-        .filter(|it| !variables.contains(it.name()))
-        .cloned()
-        .collect();
-    result.regulations = model
-        .regulations
-        .iter()
-        .filter(|it| !is_kept(it))
-        .cloned()
-        .collect();
-    result.functions = model
-        .functions
-        .iter()
-        .filter(|it| !functions.contains(it.name()))
-        .cloned()
-        .collect();
-    result
 }
 
 /// Turns unknown constants into inputs, and reports an error for every other variable without an
@@ -152,14 +105,13 @@ pub(crate) fn drop_regulations(regulations: &[Regulation], log: &mut Log) {
 }
 
 /// How a format writes Boolean expressions.
-pub(crate) struct Syntax<'a> {
+pub(crate) struct Syntax {
     pub(crate) not: &'static str,
     pub(crate) and: &'static str,
     pub(crate) or: &'static str,
     pub(crate) constant: fn(bool) -> Expression,
-    /// The name that is written for an uninterpreted function, or `None` when the format has no
-    /// such functions.
-    pub(crate) function_name: &'a dyn Fn(&FunctionName) -> Option<String>,
+    /// Whether the format has uninterpreted functions.
+    pub(crate) has_functions: bool,
 }
 
 /// The format has no uninterpreted functions.
@@ -174,7 +126,7 @@ impl UninterpretedFunction {
     }
 }
 
-impl Syntax<'_> {
+impl Syntax {
     /// Writes the update function of a Boolean variable as a single expression.
     pub(crate) fn write(
         &self,
@@ -250,17 +202,17 @@ impl Syntax<'_> {
         function: &FunctionName,
         arguments: &[LevelExpression],
     ) -> Result<Expression, UninterpretedFunction> {
-        let Some(name) = (self.function_name)(function) else {
+        if !self.has_functions {
             return Err(UninterpretedFunction(function.clone()));
-        };
+        }
         if arguments.is_empty() {
-            return Ok(Expression::identifier(name, no_span()));
+            return Ok(Expression::identifier(function.as_str(), no_span()));
         }
         let mut written = Vec::with_capacity(arguments.len());
         for argument in arguments {
             written.push(self.write_level(argument)?);
         }
-        Ok(Expression::call(name, written, no_span()))
+        Ok(Expression::call(function.as_str(), written, no_span()))
     }
 }
 

@@ -37,7 +37,7 @@ pub enum Dynamics {
 /// let options = ConversionOptions::default().with_renaming(Renaming::Allow);
 /// let conversion = bnet::from_logical(&model, &options).expect("the name can be changed");
 /// assert_eq!(conversion.value().to_string(), "targets, factors\nNF__B, NF__B\n");
-/// assert_eq!(conversion.report()[0].code(), "renamed");
+/// assert!(conversion.report().iter().any(|entry| entry.code() == "renamed"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
