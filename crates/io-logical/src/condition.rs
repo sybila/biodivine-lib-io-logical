@@ -319,13 +319,15 @@ impl Condition {
         }
     }
 
-    /// Changes the names of all variables.
-    pub(crate) fn rename_variables(
+    /// Changes the names of all variables and uninterpreted functions.
+    pub(crate) fn rename(
         &self,
-        rename: &impl Fn(&VariableName) -> VariableName,
+        rename_variable: &impl Fn(&VariableName) -> VariableName,
+        rename_function: &impl Fn(&FunctionName) -> FunctionName,
     ) -> Condition {
         self.map_comparisons(&|expression, operator, level| {
-            Condition::comparison(expression.rename_variables(rename), operator, level)
+            let expression = expression.rename(rename_variable, rename_function);
+            Condition::comparison(expression, operator, level)
         })
     }
 }

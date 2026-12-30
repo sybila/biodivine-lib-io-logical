@@ -111,6 +111,15 @@ fn check_missing_functions<T>(
                         [missing-update-function]";
         assert_eq!(reasons(convert(&model, &permissive())), [expected]);
     }
+    let mut model = super::model(&[("a b", 1, None)]);
+    add_regulation(&mut model, "a b", "a b");
+    let expected = [
+        "`a b`: the variable is regulated, but it has no update function \
+         [missing-update-function]",
+        "`a b`: the format does not allow this name [invalid-name]",
+    ];
+    let options = ConversionOptions::default();
+    assert_eq!(reasons(convert(&model, &options)), expected);
 }
 
 /// A function with the highest depth that the formats allow.

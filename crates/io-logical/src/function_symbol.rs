@@ -75,6 +75,10 @@ impl FunctionSymbol {
         &self.name
     }
 
+    pub(crate) fn set_name(&mut self, name: FunctionName) {
+        self.name = name;
+    }
+
     /// The number of arguments.
     pub fn arity(&self) -> usize {
         self.argument_levels.len()

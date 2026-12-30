@@ -52,7 +52,7 @@ impl FileKind {
         let report = |code: &str, span: Span, message: &str| {
             Diagnostic::at(input, code, Severity::Error, span, message)
         };
-        let mut expression = match parse_expression_at(self.dialect(), code, span) {
+        let expression = match parse_expression_at(self.dialect(), code, span) {
             Ok(parsed) => parsed.into_value(),
             Err(error) => {
                 let problems = error.diagnostics().iter();
@@ -61,9 +61,6 @@ impl FileKind {
                 return Err(error.expect("there is at least one problem"));
             }
         };
-        if self == FileKind::Config {
-            read_constants(&mut expression);
-        }
         let mut problems = Vec::new();
         self.check_names(&expression, &mut |span, message| {
             problems.push(report("unexpected-token", span, message));
@@ -129,35 +126,4 @@ pub(crate) fn is_number(text: &str) -> bool {
         let whole = Span::new(0, text.len());
         matches!(&tokens[..], [token] if token.kind() == TokenKind::Number && token.span() == whole)
     })
-}
-
-/// Makes the words `TRUE` and `FALSE` literals, because they are numbers in a `.cfg` file.
-fn read_constants(expression: &mut Expression) {
-    match expression {
-        Expression::Identifier { name, span } => {
-            if ["true", "false"]
-                .iter()
-                .any(|word| word.eq_ignore_ascii_case(name))
-            {
-                *expression = Expression::literal(std::mem::take(name), *span);
-            }
-        }
-        Expression::Literal { .. } => {}
-        Expression::Call { arguments, .. } => arguments.iter_mut().for_each(read_constants),
-        Expression::Nary { operands, .. } => operands.iter_mut().for_each(read_constants),
-        Expression::Prefix { operand, .. } => read_constants(operand),
-        Expression::Infix { left, right, .. } => {
-            read_constants(left);
-            read_constants(right);
-        }
-        Expression::Conditional {
-            condition,
-            on_true,
-            on_false,
-        } => {
-            read_constants(condition);
-            read_constants(on_true);
-            read_constants(on_false);
-        }
-    }
 }

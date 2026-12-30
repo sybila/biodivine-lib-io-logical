@@ -2,8 +2,8 @@
 
 use super::{config, expression, network};
 use crate::{
-    DerivationError, DerivedNode, DynamicsSource, EvaluationError, LogicComparison, dialect,
-    evaluate,
+    AttributeProblem, DerivationError, DerivedNode, DynamicsSource, EvaluationError,
+    LogicComparison, dialect, evaluate,
 };
 use std::collections::BTreeMap;
 
@@ -89,7 +89,7 @@ fn functions_follow_the_rates() {
 }
 
 #[test]
-fn functions_always_have_the_same_form() {
+fn functions_have_the_documented_form() {
     let text = "node A { rate_up = (@x & A) ? $minus : $large; rate_down = $zero; x = A & B; }
                 node B { logic = A; } node C { }";
     let nodes = derive(text).expect("valid");
@@ -97,7 +97,7 @@ fn functions_always_have_the_same_form() {
     let functions: Vec<String> = functions.map(|f| dialect().print_expression(f)).collect();
     let expected = [
         "!A & (A & B & A ? -0.5 : 1e300) > 0 | A & !(0 > 0)",
-        "!B & (A ? 1 : 0) > 0 | B & !((A ? 0 : 1) > 0)",
+        "A",
         "C",
     ];
     assert_eq!(functions, expected);
@@ -105,73 +105,73 @@ fn functions_always_have_the_same_form() {
     for (node, text) in nodes.iter().zip(expected) {
         assert_eq!(node.function(), &expression(text));
     }
+    let rates = nodes.iter().map(|node| {
+        let rates = node.rates()?;
+        Some(rates.map(|rate| dialect().print_expression(rate)))
+    });
+    let expected = ["A & B & A ? -0.5 : 1e300", "0"].map(str::to_owned);
+    assert_eq!(rates.collect::<Vec<_>>(), [Some(expected), None, None]);
+
+    // A missing rate has its default value.
+    let nodes = derive("node A { logic = !A; rate_up = 2; }").expect("valid");
+    let rates = nodes[0].rates().expect("the node has a rate");
+    let rates = rates.map(|rate| dialect().print_expression(rate));
+    assert_eq!(rates, ["2", "!A ? 0 : 1"]);
     assert_eq!(derive(""), Ok(Vec::new()));
 }
 
 #[test]
 fn problems_name_the_node_and_the_attribute() {
-    let node = || "A".to_owned();
-    let up = || "rate_up".to_owned();
+    let text = str::to_owned;
     for (attributes, expected) in [
         (
             "rate_up = $x;",
-            DerivationError::MissingParameter {
-                node: node(),
-                attribute: up(),
-                parameter: "x".to_owned(),
+            AttributeProblem::MissingParameter {
+                parameter: text("x"),
             },
         ),
         (
             "x = \"1\"; rate_up = @x;",
-            DerivationError::UnknownReference {
-                node: node(),
-                attribute: up(),
-                reference: "x".to_owned(),
+            AttributeProblem::UnknownReference {
+                reference: text("x"),
             },
         ),
         (
             "rate_up = @x; x = @y; y = !@z; z = @y;",
-            DerivationError::ReferenceCycle {
-                node: node(),
-                attribute: up(),
-                cycle: ["y", "z", "y"].map(str::to_owned).to_vec(),
+            AttributeProblem::ReferenceCycle {
+                cycle: ["y", "z", "y"].map(text).to_vec(),
             },
         ),
         (
             "rate_up = X;",
-            DerivationError::UnknownNode {
-                node: node(),
-                attribute: up(),
-                name: "X".to_owned(),
-            },
+            AttributeProblem::UnknownNode { name: text("X") },
         ),
         (
             "rate_up = f(A);",
-            DerivationError::Evaluation {
-                node: node(),
-                attribute: up(),
-                error: EvaluationError::UnknownFunction {
-                    name: "f".to_owned(),
-                },
-            },
+            AttributeProblem::Evaluation(EvaluationError::UnknownFunction { name: text("f") }),
         ),
         (
             "logic = !A; rate_up = 1 / B;",
-            DerivationError::InvalidRate {
-                node: node(),
-                attribute: up(),
-                state: BTreeMap::from([("A".to_owned(), false), ("B".to_owned(), false)]),
+            AttributeProblem::InvalidRate {
+                state: BTreeMap::from([(text("A"), false), (text("B"), false)]),
                 value: f64::INFINITY,
             },
         ),
-        (
-            "} node A {",
-            DerivationError::DuplicateNode { name: node() },
-        ),
     ] {
         let error = derive(&format!("node A {{ {attributes} }} node B {{ }}")).unwrap_err();
+        let expected = DerivationError::InvalidAttribute {
+            node: text("A"),
+            attribute: text("rate_up"),
+            problem: expected,
+        };
         assert_eq!(error, expected);
     }
+    let error = derive("node A { } node B { } node A { }").unwrap_err();
+    assert_eq!(error, DerivationError::DuplicateNode { name: text("A") });
+    let error = derive("A : f(A);").unwrap_err();
+    let expected = "the attribute `logic` of `A` cannot be evaluated: the function `f` is not known, \
+                    or it has a wrong number of arguments";
+    assert_eq!(error.to_string(), expected);
     let error = derive("node A { rate_up = 1 / B; } node B { }").unwrap_err();
     let expected = "the attribute `rate_up` of `A` has the value inf when A = 0, B = 0";
     assert_eq!(error.to_string(), expected);
@@ -256,9 +256,10 @@ fn references_cannot_make_a_function_too_large() {
     assert_eq!(derive(&chain("!x", 1000)), Err(expected.clone()));
     let depth = crate::Expression::MAX_DEPTH;
     assert_eq!(
-        derive(&format!("A : {}A", "!".repeat(depth))),
+        derive(&format!("node A {{ rate_up = {}A; }}", "!".repeat(depth))),
         Err(expected)
     );
+    assert!(derive(&format!("A : {}A", "!".repeat(depth))).is_ok());
     assert!(derive(&chain("!x", 100)).is_ok());
 }
 

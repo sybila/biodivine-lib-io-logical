@@ -414,10 +414,6 @@ pub enum NumberSpec {
     /// exponent sign is only part of the number when digits follow it; in `1e5` the whole text is
     /// one number, while `1e` is the number `1` followed by the identifier `e`.
     Real,
-    /// Everything that [`NumberSpec::Real`] allows, and hexadecimal fractions as in the language C.
-    /// These always have a binary exponent: `0x1.8p3` is the hexadecimal fraction `1.8`, which is
-    /// 1.5, times 2 to the power of 3.
-    RealOrHexadecimal,
 }
 
 /// A function that may be called in expressions of a [`Dialect`], with a fixed number of
@@ -629,11 +625,18 @@ impl Dialect {
         &self.constants
     }
 
+    /// Whether `word` is a constant, in any letter case.
+    pub(crate) fn is_constant(&self, word: &str) -> bool {
+        self.constants
+            .iter()
+            .any(|it| it.eq_ignore_ascii_case(word))
+    }
+
     /// Whether `name` is read as an identifier when it is written without quotes.
     pub(crate) fn is_bare_identifier(&self, name: &str) -> bool {
         self.identifier.matches(name)
             && self.operator_length_at(name).is_none()
-            && !self.constants.iter().any(|constant| constant == name)
+            && !self.is_constant(name)
     }
 
     /// Which numeric literals are allowed.
@@ -799,15 +802,16 @@ impl DialectBuilder {
         self
     }
 
-    /// The words that are literals and not identifiers, such as `true` and `false`. They are
-    /// case-sensitive, and each must have the form of an identifier. Defaults to none.
+    /// The words that are literals and not identifiers, such as `true` and `false`. Upper and
+    /// lower case letters are the same, and the literal has the text from the input. Each word must
+    /// have the form of an identifier. Defaults to none.
     ///
     /// ```
     /// use biodivine_lib_io_core::{Dialect, Expression, parse_expression};
     ///
     /// let dialect = Dialect::builder().with_constants(["true", "false"]).build().expect("valid");
-    /// let parsed = parse_expression(&dialect, "true").expect("valid");
-    /// assert!(matches!(parsed.value(), Expression::Literal { text, .. } if text == "true"));
+    /// let parsed = parse_expression(&dialect, "True").expect("valid");
+    /// assert!(matches!(parsed.value(), Expression::Literal { text, .. } if text == "True"));
     /// ```
     pub fn with_constants(
         mut self,

@@ -63,6 +63,7 @@
 //! # Annotations
 //!
 //! A comment that starts with `#!`, such as `//#!name:Toggle`, is an annotation as in an `.aeon` file.
+//! In the network, the line can also start with `#!`, without the `//`.
 //! The module [`aeon`](crate::aeon) describes how annotations are read and written. They are written
 //! at the start of the network.
 //!
@@ -82,19 +83,19 @@
 //! | `logic-disagrees` | report | the attribute `logic` is not the same function as the rates |
 //! | `logic-not-compared` | report | it is not known if `logic` is the same function as the rates |
 //! | `model-name-dropped` | report | the name of the model has several lines |
-//! | `operators-replaced` | report | a function has operators that the common model does not have |
 //! | `parameters-dropped` | report | the common model has no parameters |
 //! | `random-initial-values-dropped` | report | the common model has no random initial values |
 //! | `rates-dropped` | report | the common model has no rates |
 //! | `regulations-dropped` | report | the format has no regulations |
 //! | `renamed` | report | the format does not allow a name |
 //! | `settings-dropped` | report | the common model has no settings of a simulation, such as its time or a schedule |
+//! | `unknown-annotation-target` | report | an annotation belongs to an object that is not in the model |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `function-not-expressible` | error | the format cannot express an update function |
 //! | `function-too-large` | error | a function is too large without the operators that the common model does not have |
+//! | `invalid-attribute` | error | a rate or `logic` cannot be computed; only the first one is reported |
 //! | `invalid-name` | error | the format does not allow a name, and [`Renaming::Allow`] is not set |
 //! | `invalid-parameter` | error | the value of a parameter cannot be computed |
-//! | `invalid-rate` | error | a rate or `logic` cannot be computed; only the first one is reported |
 //! | `missing-parameter` | error | a parameter of the network has no value in the configuration |
 //! | `missing-update-function` | error | a variable is regulated, but has no update function |
 //! | `multi-valued-variable` | error | the format is Boolean, and [`Dynamics::Change`] is not set |
@@ -108,7 +109,7 @@
 mod reader;
 
 use crate::conversion::annotations;
-use crate::conversion::boolean::{self, Syntax, TooLarge, UnknownFunctions, no_span};
+use crate::conversion::boolean::{self, Syntax, TooLarge, no_span};
 use crate::conversion::log::Log;
 use crate::{
     Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel, UpdateFunction,
@@ -116,8 +117,8 @@ use crate::{
 };
 use biodivine_lib_io_core::Expression;
 use biodivine_lib_io_maboss::{
-    Attribute, BndModel, Comment, DerivationError, DerivedNode, DynamicsSource, Element,
-    IStateGroup, LogicComparison, ModelError, NodeAttribute, NodeDecl, NodeItem,
+    Attribute, AttributeProblem, BndModel, Comment, DerivationError, DerivedNode, DynamicsSource,
+    Element, IStateGroup, LogicComparison, ModelError, NodeAttribute, NodeDecl, NodeItem,
     ParameterAssignment, RunConfigElement, RunConfigModel, evaluate,
 };
 use reader::Reader;
@@ -208,7 +209,10 @@ fn report_derivation_error(
     log: &mut Log,
 ) {
     let (code, node) = match error {
-        DerivationError::MissingParameter { .. } => {
+        DerivationError::InvalidAttribute {
+            problem: AttributeProblem::MissingParameter { .. },
+            ..
+        } => {
             let mut seen = HashSet::new();
             for node in network.nodes() {
                 let values = node.attributes().map(Attribute::value);
@@ -228,12 +232,8 @@ fn report_derivation_error(
             return;
         }
         DerivationError::FunctionTooLarge { node } => (TooLarge::CODE, Some(node)),
-        DerivationError::UnknownReference { node, .. }
-        | DerivationError::ReferenceCycle { node, .. }
-        | DerivationError::UnknownNode { node, .. }
-        | DerivationError::Evaluation { node, .. }
-        | DerivationError::InvalidRate { node, .. } => ("invalid-rate", Some(node)),
-        _ => ("invalid-rate", None),
+        DerivationError::InvalidAttribute { node, .. } => ("invalid-attribute", Some(node)),
+        _ => ("invalid-attribute", None),
     };
     let node = node.map(|it| name(it));
     log.error(code, node.as_ref(), error.to_string());
@@ -349,14 +349,11 @@ fn read_function(
     let logic = logic.filter(|it| evaluate(it, is_node).is_ok());
 
     let comparison = derived.logic_comparison();
-    let condition = match (comparison, logic) {
-        (LogicComparison::Agrees, Some(logic)) => reader.read_logic(logic)?,
-        _ => reader.read_rates(variable, derived.function())?,
+    let condition = match (derived.rates(), comparison, logic) {
+        (None, ..) => reader.read_logic(derived.function())?,
+        (Some(_), LogicComparison::Agrees, Some(logic)) => reader.read_logic(logic)?,
+        (Some([up, down]), ..) => reader.read_rates(variable, up, down)?,
     };
-    if reader.is_changed.take() {
-        let message = "`and`, `or` and `not` replace the other operators";
-        log.report("operators-replaced", Some(variable), message);
-    }
     match comparison {
         LogicComparison::Disagrees => {
             let message = "the update function is from the rates, because the attribute `logic` is a \
@@ -370,7 +367,6 @@ fn read_function(
                                a different function";
                 log.report("logic-not-compared", Some(variable), message);
             }
-            reader.is_changed.set(false);
         }
         _ => {}
     }
@@ -427,11 +423,11 @@ pub fn from_logical(
     options: &ConversionOptions,
 ) -> Result<Conversion<(BndModel, RunConfigModel)>, ConversionError> {
     let mut log = Log::default();
-    let regulations = model.regulations();
-    let unknown = UnknownFunctions::Forbid;
-    let model = boolean::prepare(model, options, unknown, is_valid_name, &mut log)?;
-    boolean::drop_regulations(regulations, &mut log);
-    let annotations = annotations::write_comments(&model, ANNOTATION, &mut log);
+    let original = model;
+    let replace_missing = boolean::require_functions;
+    let model = boolean::prepare(original, options, is_valid_name, replace_missing, &mut log)?;
+    boolean::drop_regulations(original.regulations(), &mut log);
+    let annotations = annotations::write_comments(&model, original, ANNOTATION, &mut log);
 
     let mut network = BndModel::new();
     let mut config = RunConfigModel::new();
@@ -484,7 +480,7 @@ fn write_function(function: &UpdateFunction) -> Result<Attribute, String> {
         and: "&",
         or: "|",
         constant: |value| literal(if value { "1" } else { "0" }),
-        function_name: &|_| None,
+        has_functions: false,
     };
     let logic = syntax.write(function).map_err(|it| it.message())?;
     if logic.depth() + DEPTH_OF_RATES > Expression::MAX_DEPTH {

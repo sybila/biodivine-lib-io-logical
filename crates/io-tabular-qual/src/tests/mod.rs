@@ -27,11 +27,10 @@ fn read(parts: &[Part]) -> Parsed<TabularQualModel> {
 }
 
 fn check_round_trip(model: &TabularQualModel) {
-    let text = model.to_string();
-    let again: TabularQualModel = text.parse().expect("the text is valid");
-    assert_eq!(&again, model, "{text}");
-    let again = TabularQualModel::read_parts(model.write_parts()).expect("the parts are valid");
-    assert_eq!(again.value(), model, "{text}");
+    let parts = model.write_parts();
+    let again = TabularQualModel::read_parts(parts.clone()).expect("the parts are valid");
+    assert_eq!(again.value(), model, "{parts:?}");
+    assert_eq!(again.value().write_parts(), parts);
 }
 
 fn rules(model: &TabularQualModel) -> Vec<String> {
