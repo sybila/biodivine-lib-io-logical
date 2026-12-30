@@ -122,7 +122,6 @@ use biodivine_lib_io_tabular_qual::{
     Interaction, ModelInfo, Species, TabularQualModel, Transition, dialect,
 };
 use std::collections::{HashMap, HashSet};
-use std::ptr;
 
 /// The fields of the sheet *Model* with links, and their qualifiers. When two fields have the same
 /// qualifier, the first one is written.
@@ -146,16 +145,16 @@ const PROPERTY_FIELDS: [(&str, &str); 2] = [("Model_ID", "id"), ("Version", "ver
 pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, ConversionError> {
     let mut log = Log::default();
     let mut result = LogicalModel::new();
-    let positions = read_species(model, &mut result, &mut log);
+    read_species(model, &mut result, &mut log);
     let position = |name: &str| {
-        let species = model.find_species(name).expect("the format checks names");
-        positions[&ptr::from_ref(species)]
+        let index = model.find_species_index(name);
+        index.expect("the format checks names")
     };
 
     let mut functions = HashMap::new();
     let mut expansion = Expansion::new();
     for function in model.update_functions() {
-        let target = positions[&ptr::from_ref(function.target())];
+        let target = position(function.terms()[0].target());
         let mut reader = Reader {
             variable: &|name| result.variables[position(name)].name().clone(),
             expansion: &mut expansion,
@@ -228,17 +227,11 @@ pub fn to_logical(model: &TabularQualModel) -> Result<Conversion<LogicalModel>, 
     log.finish(result)
 }
 
-/// Adds a variable for each species. Returns the positions of the species.
-fn read_species(
-    model: &TabularQualModel,
-    result: &mut LogicalModel,
-    log: &mut Log,
-) -> HashMap<*const Species, usize> {
+/// Adds a variable for each species, in the same order.
+fn read_species(model: &TabularQualModel, result: &mut LogicalModel, log: &mut Log) {
     let ids = model.species().iter().filter_map(Species::id);
     let mut unique = UniqueNames::new(ids);
-    let mut positions = HashMap::new();
-    for (index, species) in model.species().iter().enumerate() {
-        positions.insert(ptr::from_ref(species), index);
+    for species in model.species() {
         let name = species.name().unwrap_or_default();
         let id = match species.id() {
             Some(id) => id.to_owned(),
@@ -255,7 +248,6 @@ fn read_species(
         *variable.annotations_mut() = read_annotations(species.annotations(), species.notes());
         result.variables.push(variable);
     }
-    positions
 }
 
 fn read_annotations<'a>(
@@ -496,7 +488,7 @@ fn write_function(variable: &Variable, result: &mut TabularQualModel, log: &mut 
         and: "&",
         or: "|",
         constant: |value| Expression::literal(if value { "TRUE" } else { "FALSE" }, no_span()),
-        function_name: &|_| None,
+        has_functions: false,
     };
     let mut rules = Vec::new();
     match function.terms() {

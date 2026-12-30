@@ -22,8 +22,6 @@ pub(super) struct Reader {
     expansion: RefCell<Expansion>,
     /// The number of operators and operands that can still be evaluated for this model.
     evaluations_left: Cell<usize>,
-    /// Whether a function has operators that the common model does not have.
-    pub(super) is_changed: Cell<bool>,
 }
 
 impl Reader {
@@ -34,7 +32,6 @@ impl Reader {
         Self {
             expansion: RefCell::new(Expansion::new()),
             evaluations_left: Cell::new(Self::EVALUATION_LIMIT),
-            is_changed: Cell::new(false),
         }
     }
 
@@ -43,16 +40,16 @@ impl Reader {
         self.finish(self.read(logic, IS_TRUE)?)
     }
 
-    /// Reads the function of the node `variable`, which has the form
-    /// `!variable & up > 0 | variable & !(down > 0)`.
+    /// Reads the function of the node `variable` from its rates. The node can be 1 after its next
+    /// change when it is 0 and `up` is positive, or when it is 1 and `down` is not positive.
     pub(super) fn read_rates(
         &self,
         variable: &VariableName,
-        function: &Expression,
+        up: &Expression,
+        down: &Expression,
     ) -> Result<Condition, TooLarge> {
-        let mut parts = function.children().filter_map(|it| it.children().nth(1));
-        let mut next = || self.read(parts.next().expect("the function has two parts"), IS_TRUE);
-        let [when_inactive, when_active] = [next()?, next()?];
+        let when_inactive = self.read(up, &|rate| rate > 0.0)?;
+        let when_active = self.read(down, &|rate| rate <= 0.0)?;
         if when_inactive == when_active {
             return self.finish(when_inactive);
         }
@@ -68,11 +65,8 @@ impl Reader {
         };
         let when_inactive = replace(&when_inactive, &Condition::False);
         let when_active = replace(&when_active, &Condition::True);
-        let is_changed = self.is_changed.get();
         let is_active = Condition::at_least(variable, Level::ONE);
-        let condition = self.choose(is_active, when_active, when_inactive)?;
-        self.is_changed.set(is_changed);
-        self.finish(condition)
+        self.finish(self.choose(is_active, when_active, when_inactive)?)
     }
 
     /// Checks the limits. A conditional can add more than one level to a condition, but conditions
@@ -144,7 +138,6 @@ impl Reader {
             (None, None) if operator == "^" => {
                 let left = self.read(left, IS_TRUE)?;
                 let right = self.read(right, IS_TRUE)?;
-                self.is_changed.set(true);
                 let different = self.expansion.borrow_mut().exclusive_or(left, right)?;
                 Ok(test_condition(different, test))
             }
@@ -203,9 +196,6 @@ impl Reader {
             };
             results.push(test(self.evaluate(expression, value)));
         }
-        if !names.is_empty() {
-            self.is_changed.set(true);
-        }
         self.read_results(&names, &results)
     }
 
@@ -228,10 +218,6 @@ impl Reader {
     ) -> Result<Condition, TooLarge> {
         if on_true == on_false {
             return Ok(on_true);
-        }
-        let is_constant = |it: &Condition| matches!(it, Condition::True | Condition::False);
-        if !is_constant(&on_true) || !is_constant(&on_false) {
-            self.is_changed.set(true);
         }
         Ok(match (on_true, on_false) {
             (Condition::True, on_false) => Condition::or([condition, on_false]),

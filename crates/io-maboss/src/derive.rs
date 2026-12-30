@@ -5,8 +5,8 @@ use biodivine_lib_io_core::{Expression, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The number of values that are computed at most to compare the rates of a network with the
-/// attributes `logic`. This takes less than ten seconds.
-const EVALUATION_LIMIT: u64 = 1 << 31;
+/// attributes `logic`. This takes less than a second.
+const EVALUATION_LIMIT: u64 = 1 << 26;
 
 /// The number of parts of expressions that references (`@name`) can add to the functions of a
 /// network. It stops networks where the references grow exponentially.
@@ -17,6 +17,7 @@ const REFERENCE_LIMIT: usize = 4_000_000;
 pub struct DerivedNode {
     name: String,
     source: DynamicsSource,
+    rates: Option<[Expression; 2]>,
     function: Expression,
     logic_comparison: LogicComparison,
 }
@@ -32,11 +33,18 @@ impl DerivedNode {
         self.source
     }
 
-    /// The function: whether the node can be 1 after its next change.
+    /// The rates of the changes to 1 and to 0, with the values of the parameters. A missing rate has
+    /// its default value. The result is `None` when the node has none of them.
+    pub fn rates(&self) -> Option<[&Expression; 2]> {
+        self.rates.as_ref().map(<[Expression; 2]>::each_ref)
+    }
+
+    /// The function: whether the node can be 1 after its next change. It holds when the value is
+    /// not 0.
     ///
     /// For a node `x` with rates, it is always `!x & up > 0 | x & !(down > 0)`, where `up` and
-    /// `down` are the rates with the values of the parameters. For a node without rates and without
-    /// `logic`, it is `x`.
+    /// `down` are the [`DerivedNode::rates`]. For a node that only has `logic`, it is this
+    /// attribute, and for a node without all three, it is `x`.
     pub fn function(&self) -> &Expression {
         &self.function
     }
@@ -79,16 +87,6 @@ pub enum LogicComparison {
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum DerivationError {
-    /// A parameter has no value.
-    #[error("the attribute `{attribute}` of `{node}` uses `${parameter}`, which has no value")]
-    MissingParameter {
-        /// The node.
-        node: String,
-        /// The attribute of the node.
-        attribute: String,
-        /// The name of the parameter, without the `$`.
-        parameter: String,
-    },
     /// The value of a parameter cannot be computed, or it is not a finite number.
     #[error("the value of the parameter `${parameter}` is not valid: {reason}")]
     InvalidParameter {
@@ -97,60 +95,22 @@ pub enum DerivationError {
         /// What is wrong.
         reason: String,
     },
-    /// There is a reference `@name`, but the node has no expression with this name.
-    #[error("the attribute `{attribute}` of `{node}` uses `@{reference}`, which does not exist")]
-    UnknownReference {
-        /// The node.
-        node: String,
-        /// The attribute of the node.
-        attribute: String,
-        /// The name of the reference, without the `@`.
-        reference: String,
-    },
-    /// The attributes of a node refer to each other in a cycle.
-    #[error("the attribute `{attribute}` of `{node}` has a cycle: {}", cycle.join(" -> "))]
-    ReferenceCycle {
-        /// The node.
-        node: String,
-        /// The attribute of the node.
-        attribute: String,
-        /// The names in the cycle. The first and the last one are the same.
-        cycle: Vec<String>,
-    },
-    /// An expression uses a name that is not a node of the network.
-    #[error("the attribute `{attribute}` of `{node}` uses `{name}`, which is not a node")]
-    UnknownNode {
-        /// The node.
-        node: String,
-        /// The attribute of the node.
-        attribute: String,
-        /// The unknown name.
+    /// The network has several nodes with the same name.
+    #[error("there are several nodes with the name `{name}`")]
+    DuplicateNode {
+        /// The name.
         name: String,
     },
-    /// An expression uses a function or a symbol that has no known meaning.
-    #[error("the attribute `{attribute}` of `{node}` cannot be evaluated: {error}")]
-    Evaluation {
+    /// An attribute that the function of a node depends on has no defined value.
+    #[error("the attribute `{attribute}` of `{node}` {problem}")]
+    InvalidAttribute {
         /// The node.
         node: String,
-        /// The attribute of the node.
+        /// The attribute of the node: `rate_up`, `rate_down` or `logic`. The problem can also be
+        /// in another attribute that this one refers to.
         attribute: String,
         /// What is wrong.
-        error: EvaluationError,
-    },
-    /// A rate is infinite or not a number in some state, for example after a division by zero.
-    #[error(
-        "the attribute `{attribute}` of `{node}` has the value {value} when {}",
-        print_state(state)
-    )]
-    InvalidRate {
-        /// The node.
-        node: String,
-        /// The attribute of the node.
-        attribute: String,
-        /// The nodes that the function depends on, with their values.
-        state: BTreeMap<String, bool>,
-        /// The value of the rate.
-        value: f64,
+        problem: AttributeProblem,
     },
     /// The function of a node is too large or too deep, because the attributes of the node refer to
     /// each other many times.
@@ -159,11 +119,48 @@ pub enum DerivationError {
         /// The node.
         node: String,
     },
-    /// The network has several nodes with the same name.
-    #[error("there are several nodes with the name `{name}`")]
-    DuplicateNode {
-        /// The name.
+}
+
+/// What is wrong with an attribute, see [`DerivationError::InvalidAttribute`].
+///
+/// The text continues a sentence that starts with the name of the attribute.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum AttributeProblem {
+    /// A parameter has no value.
+    #[error("uses `${parameter}`, which has no value")]
+    MissingParameter {
+        /// The name of the parameter, without the `$`.
+        parameter: String,
+    },
+    /// There is a reference `@name`, but the node has no expression with this name.
+    #[error("uses `@{reference}`, which does not exist")]
+    UnknownReference {
+        /// The name of the reference, without the `@`.
+        reference: String,
+    },
+    /// The attributes of the node refer to each other in a cycle.
+    #[error("has a cycle: {}", cycle.join(" -> "))]
+    ReferenceCycle {
+        /// The names in the cycle. The first and the last one are the same.
+        cycle: Vec<String>,
+    },
+    /// An expression uses a name that is not a node of the network.
+    #[error("uses `{name}`, which is not a node")]
+    UnknownNode {
+        /// The unknown name.
         name: String,
+    },
+    /// An expression uses a function or a symbol that has no known meaning.
+    #[error("cannot be evaluated: {0}")]
+    Evaluation(#[from] EvaluationError),
+    /// A rate is infinite or not a number in some state, for example after a division by zero.
+    #[error("has the value {value} when {}", print_state(state))]
+    InvalidRate {
+        /// The nodes that the function depends on, with their values.
+        state: BTreeMap<String, bool>,
+        /// The value of the rate.
+        value: f64,
     },
 }
 
@@ -220,6 +217,7 @@ impl BndModel {
     /// The attribute `logic` has no effect, unless a rate uses it as `@logic` or a rate is missing.
     /// Without `rate_up`, the rate is 1 when `logic` holds and 0 otherwise. Without `rate_down`, it
     /// is the opposite. When a node with only one of the rates has no `logic`, the other rate is 0.
+    /// The function of a node without both rates is therefore the same as `logic`.
     ///
     /// The argument contains the values of the parameters without the `$`, for example from
     /// [`RunConfigModel::parameter_values`]. In the functions, all parameters and references are
@@ -309,18 +307,28 @@ impl Derivation<'_> {
         // When both rates are present and do not use `logic`, a problem in it has no effect.
         let logic = resolve("logic");
 
-        let source = match (&up, &down, &logic) {
-            (None, None, None) => {
+        if up.is_none() && down.is_none() {
+            let Some(logic) = logic else {
                 return Ok(DerivedNode {
                     name: name.to_owned(),
                     source: DynamicsSource::Neither,
+                    rates: None,
                     function: identifier(name),
                     logic_comparison: LogicComparison::Absent,
                 });
-            }
-            (None, None, Some(_)) => DynamicsSource::Logic,
-            _ => DynamicsSource::Rates,
-        };
+            };
+            let logic = logic?;
+            // All names are known, so this only finds other problems.
+            evaluate(&logic, |_| Some(0.0))
+                .map_err(|error| invalid_attribute(name, "logic", error.into()))?;
+            return Ok(DerivedNode {
+                name: name.to_owned(),
+                source: DynamicsSource::Logic,
+                rates: None,
+                function: logic,
+                logic_comparison: LogicComparison::Agrees,
+            });
+        }
         let default_rate = |when_true: &str, when_false: &str| match &logic {
             Some(Ok(logic)) => Ok(Expression::conditional(
                 logic.clone(),
@@ -336,11 +344,11 @@ impl Derivation<'_> {
         let logic_comparison = self.compare(name, &up, &down, logic.as_ref())?;
         let is_positive = |rate| Expression::infix(rate, ">", literal("0"));
         let is_inactive = Expression::prefix("!", identifier(name));
-        let is_stable = Expression::prefix("!", is_positive(down));
+        let is_stable = Expression::prefix("!", is_positive(down.clone()));
         let function = nary(
             "|",
             [
-                nary("&", [is_inactive, is_positive(up)]),
+                nary("&", [is_inactive, is_positive(up.clone())]),
                 nary("&", [identifier(name), is_stable]),
             ],
         );
@@ -350,7 +358,8 @@ impl Derivation<'_> {
         }
         Ok(DerivedNode {
             name: name.to_owned(),
-            source,
+            source: DynamicsSource::Rates,
+            rates: Some([up, down]),
             function,
             logic_comparison,
         })
@@ -373,11 +382,8 @@ impl Derivation<'_> {
                 let index = *variables.entry(name.to_owned()).or_insert(next);
                 Some(Program::Variable(index))
             };
-            Program::new(expression, &mut resolve).map_err(|error| DerivationError::Evaluation {
-                node: node.to_owned(),
-                attribute: attribute.to_owned(),
-                error,
-            })
+            Program::new(expression, &mut resolve)
+                .map_err(|error| invalid_attribute(node, attribute, error.into()))
         };
         let up = prepare("rate_up", up)?;
         let down = prepare("rate_down", down)?;
@@ -407,12 +413,11 @@ impl Derivation<'_> {
             if let Some((attribute, value)) = rates.iter().find(|(_, value)| !value.is_finite()) {
                 let state = variables.into_iter();
                 let bit = |index: usize| (number >> index) & 1 == 1;
-                return Err(DerivationError::InvalidRate {
-                    node: node.to_owned(),
-                    attribute: (*attribute).to_owned(),
+                let problem = AttributeProblem::InvalidRate {
                     state: state.map(|(name, index)| (name, bit(index))).collect(),
                     value: *value,
-                });
+                };
+                return Err(invalid_attribute(node, attribute, problem));
             }
             let [(_, up), (_, down)] = rates;
             let next = if state[0] { down <= 0.0 } else { up > 0.0 };
@@ -474,8 +479,7 @@ impl<'a> Resolver<'a, '_> {
     }
 
     fn resolve_name(&mut self, name: &'a str, depth: usize) -> Result<Expression, DerivationError> {
-        let node = self.node.to_owned();
-        let attribute = self.attribute.to_owned();
+        let invalid = |problem| Err(invalid_attribute(self.node, self.attribute, problem));
         if let Some(parameter) = name.strip_prefix('$') {
             return match self.derivation.parameters.get(parameter) {
                 Some(value) if value.is_finite() => Ok(number(*value)),
@@ -483,26 +487,20 @@ impl<'a> Resolver<'a, '_> {
                     parameter: parameter.to_owned(),
                     reason: format!("{value} is not a finite number"),
                 }),
-                None => Err(DerivationError::MissingParameter {
-                    node,
-                    attribute,
+                None => invalid(AttributeProblem::MissingParameter {
                     parameter: parameter.to_owned(),
                 }),
             };
         }
         if let Some(reference) = name.strip_prefix('@') {
             let Some(target) = self.expressions.get(reference) else {
-                return Err(DerivationError::UnknownReference {
-                    node,
-                    attribute,
+                return invalid(AttributeProblem::UnknownReference {
                     reference: reference.to_owned(),
                 });
             };
             if let Some(start) = self.open_references.iter().position(|r| *r == reference) {
                 let cycle = self.open_references[start..].iter().chain([&reference]);
-                return Err(DerivationError::ReferenceCycle {
-                    node,
-                    attribute,
+                return invalid(AttributeProblem::ReferenceCycle {
                     cycle: cycle.map(|name| (*name).to_owned()).collect(),
                 });
             }
@@ -513,9 +511,7 @@ impl<'a> Resolver<'a, '_> {
         }
         match self.derivation.names.contains(name) {
             true => Ok(identifier(name)),
-            false => Err(DerivationError::UnknownNode {
-                node,
-                attribute,
+            false => invalid(AttributeProblem::UnknownNode {
                 name: name.to_owned(),
             }),
         }
@@ -524,6 +520,14 @@ impl<'a> Resolver<'a, '_> {
     fn too_large(&self) -> DerivationError {
         let node = self.node.to_owned();
         DerivationError::FunctionTooLarge { node }
+    }
+}
+
+fn invalid_attribute(node: &str, attribute: &str, problem: AttributeProblem) -> DerivationError {
+    DerivationError::InvalidAttribute {
+        node: node.to_owned(),
+        attribute: attribute.to_owned(),
+        problem,
     }
 }
 

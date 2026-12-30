@@ -13,7 +13,7 @@ use std::path::Path;
 ///
 /// let content = b"# A toggle.\na* = not b\nb* = not a\n";
 /// let path = Path::new("model.txt");
-/// assert_eq!(ModelFormat::detect(path, content), Some(ModelFormat::BooleanNet));
+/// assert_eq!(ModelFormat::detect(path, content), Some(ModelFormat::Booleannet));
 ///
 /// // The content does not say anything here, so the extension decides.
 /// let path = Path::new("model.bnet");
@@ -29,12 +29,13 @@ pub enum ModelFormat {
     Bnet,
     /// The BooleanNet format (`.booleannet` or `.booleannet.txt`). The content starts with a rule
     /// (`a* = b`) or an initial value (`a = True`).
-    BooleanNet,
+    Booleannet,
     /// The network of a MaBoSS model (`.bnd`). The content starts with a node (`node a {`). The
     /// configuration (`.cfg`) is not a model, so it is not recognized.
     MaBoSS,
     /// The TabularQual format: an Excel workbook (`.xlsx`), or a CSV file with the name of a sheet,
-    /// for example `Toy_Species.csv`. The content of CSV files is not recognized.
+    /// for example `Toy_Species.csv`. The content of CSV files is not recognized. The sheets of a
+    /// workbook are not checked, so any workbook is recognized.
     TabularQual,
     /// The GINsim format: an archive (`.zginml`) with a `.ginml` document, or only the document.
     Ginsim,
@@ -59,8 +60,8 @@ impl ModelFormat {
         match extension {
             "aeon" => Some(Self::Aeon),
             "bnet" => Some(Self::Bnet),
-            "booleannet" => Some(Self::BooleanNet),
-            "txt" if stem.ends_with(".booleannet") => Some(Self::BooleanNet),
+            "booleannet" => Some(Self::Booleannet),
+            "txt" if stem.ends_with(".booleannet") => Some(Self::Booleannet),
             "bnd" => Some(Self::MaBoSS),
             "xlsx" => Some(Self::TabularQual),
             "csv" => {
@@ -83,7 +84,7 @@ impl ModelFormat {
             return if contains(b".ginml") {
                 Some(Self::Ginsim)
             } else {
-                contains(b"[Content_Types].xml").then_some(Self::TabularQual)
+                contains(b"xl/workbook.xml").then_some(Self::TabularQual)
             };
         }
         let text = std::str::from_utf8(content).ok()?;
@@ -119,16 +120,20 @@ impl ModelFormat {
         {
             return Some(Self::MaBoSS);
         }
+        if line.starts_with('$') {
+            // The function can contain `=>`. The parameters of MaBoSS, such as `$a = 1;`, are not a
+            // model.
+            let end = line.find([':', '='])?;
+            return line[end..].starts_with(':').then_some(Self::Aeon);
+        }
         if let Some((left, right)) = line.split_once('=') {
-            // The parameters of MaBoSS, such as `$a = 1;`, are not a model.
             let value = right.rsplit('=').next()?.trim();
             let is_value = matches!(value, "True" | "False" | "Random");
             let is_rule = left.trim_end().ends_with('*');
-            return (is_rule || is_value).then_some(Self::BooleanNet);
+            return (is_rule || is_value).then_some(Self::Booleannet);
         }
-        let is_function = line.starts_with('$') && line.contains(':');
         let is_regulation = ["->", "-|", "-?"].iter().any(|sign| line.contains(sign));
-        (is_function || is_regulation).then_some(Self::Aeon)
+        is_regulation.then_some(Self::Aeon)
     }
 }
 

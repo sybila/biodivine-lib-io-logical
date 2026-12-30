@@ -772,7 +772,7 @@ impl FunctionWriter<'_> {
             and: "&",
             or: "|",
             constant: |_| unreachable!("constants were removed"),
-            function_name: &|_| None,
+            has_functions: false,
         };
         let write_comparison =
             |source: &VariableName, operator, level| self.write_comparison(source, operator, level);

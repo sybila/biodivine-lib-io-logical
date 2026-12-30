@@ -141,13 +141,14 @@ dependencies = [
  "calamine",
  "rust_xlsxwriter",
  "thiserror",
+ "zip",
 ]
 
 [[package]]
 name = "biodivine-lib-xml-dom"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bda3cd45f5d9d5dd2ac7fe5b820a2a180aad5e6b2cb27e7f7efe6475dba44094"
+checksum = "09265dae1c5fd6c6d47b92fc3010ea5ceef73f03deda7ffcc9757207274a9166"
 dependencies = [
  "cancel-this",
  "parking_lot",
