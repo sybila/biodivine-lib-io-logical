@@ -55,7 +55,8 @@
 //! - The levels of the common model start at zero, so other ranges are shifted. A variable with a
 //!   single level has the maximum level 0 and a constant update function.
 //! - Names in the format can be empty or repeated, because each variable also has a number (its id).
-//!   Such names are changed. A repeated name is kept as the display name.
+//!   Such names are changed to one with the id, such as `var_12` or `Notch_12`. A repeated name is
+//!   kept as the display name.
 //! - An activator and an inhibitor with the same variables are one regulation with [`Sign::Dual`].
 //! - The descriptions of the variables and of the model are notes.
 //!
@@ -239,7 +240,7 @@ fn read_names(network: &BmaNetwork, log: &mut Log) -> Vec<VariableName> {
             (new, format!("the variable with the id {id} has no name"))
         } else {
             let reason = format!("another variable also has the name `{old}`");
-            (unique.create(old), reason)
+            (unique.create(&format!("{old}_{}", variable.id())), reason)
         };
         let message = format!("{reason}, so the new name is `{new}`");
         let new = VariableName::new(new).expect("it is not empty");
