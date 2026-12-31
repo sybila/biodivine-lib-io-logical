@@ -47,8 +47,7 @@ fn transition(inputs: &str, terms: &str) -> String {
         r#"<$transition $id="t">
             <$listOfInputs>{inputs}</$listOfInputs>
             <$listOfOutputs>
-              <$output $id="out" $qualitativeSpecies="c" $transitionEffect="assignmentLevel"
-                $outputLevel="2"/>
+              <$output $id="out" $qualitativeSpecies="c" $transitionEffect="assignmentLevel"/>
             </$listOfOutputs>
             <$listOfFunctionTerms>{terms}</$listOfFunctionTerms>
         </$transition>"#
@@ -73,9 +72,10 @@ fn with_transitions(transitions: &str) -> Sbml {
 const INPUT: &str =
     r#"<$input $id="in" $qualitativeSpecies="a" $transitionEffect="none" $thresholdLevel="2"/>"#;
 
-/// Reads a model in which `c` has the formula.
+/// A model in which `c` has the formula. The identifier `in` stands for the level 2, and `out` too.
 fn with_formula(formula: &str) -> Sbml {
-    with_transitions(&transition(INPUT, &term(formula)))
+    let output = r#"$id="out" $outputLevel="2""#;
+    with_transitions(&transition(INPUT, &term(formula)).replace(r#"$id="out""#, output))
 }
 
 fn write(model: &LogicalModel) -> String {
@@ -184,7 +184,8 @@ fn formulas_are_translated() {
     let compare = |operator, level| Condition::comparison(name("a"), operator, Level::new(level));
     let apply = |content: &str| format!("<apply>{content}</apply>");
     let both = |operator: &str| apply(&format!("<{operator}/>{a_text}{b_text}"));
-    let exclusive = Condition::or([
+    let equivalence = Condition::iff(a.clone(), b.clone());
+    let exclusive_or = Condition::or([
         Condition::and([a.clone(), !b.clone()]),
         Condition::and([!a.clone(), b.clone()]),
     ]);
@@ -193,7 +194,11 @@ fn formulas_are_translated() {
         ("<false/>".to_owned(), Condition::False),
         (both("and"), Condition::and([a.clone(), b.clone()])),
         (both("or"), Condition::or([a.clone(), b.clone()])),
-        (both("xor"), exclusive),
+        (both("xor"), exclusive_or.clone()),
+        (both("neq"), exclusive_or.clone()),
+        (both("eq"), equivalence),
+        // Only one side has to be a condition that is not a comparison.
+        (apply(&format!("<neq/>{a_text}<true/>")), !a.clone()),
         (both("implies"), Condition::or([!a.clone(), b.clone()])),
         (apply(&format!("<not/>{a_text}")), !a.clone()),
         (apply("<and/>"), Condition::True),
@@ -261,7 +266,11 @@ fn unsupported_formulas_are_errors() {
             "the element `ci` is not supported in a comparison",
         ),
         (
-            "<apply><eq/><true/><true/></apply>",
+            "<apply><eq/><true/><ci>a</ci></apply>",
+            "the level `a` is used as a truth value; it must be compared with a number",
+        ),
+        (
+            "<apply><eq/><true/><true/><true/></apply>",
             "the element `true` is not supported in a comparison",
         ),
         (
@@ -376,10 +385,12 @@ fn reports_describe_what_is_not_read() {
         <listOfParameters/><listOfCompartments><compartment id="x" size="1"/></listOfCompartments>
         {}<$listOfTransitions><unknown/>{}<$transition/></$listOfTransitions>"#,
         species().replace("$id=\"a\"", "$id=\"a\" $name=\"a\" sboTerm=\"SBO:1\""),
-        transition("", &terms).replace(
-            "$id=\"t\">",
-            "$id=\"t\"><notes><p xmlns=\"http://www.w3.org/1999/xhtml\">Moved.</p></notes>"
-        ),
+        transition("", &terms)
+            .replace(
+                "$id=\"t\">",
+                "$id=\"t\"><notes><p xmlns=\"http://www.w3.org/1999/xhtml\">Moved.</p></notes>"
+            )
+            .replace("$id=\"out\"", "$id=\"out\" $outputLevel=\"2\""),
     );
     let converted = to_logical(&document(&text)).unwrap();
     let model = converted.value();
@@ -395,6 +406,7 @@ fn reports_describe_what_is_not_read() {
             "1 `listOfCompartments` element is not included [elements-dropped]",
             "1 `listOfParameters` element is not included [elements-dropped]",
             "1 `unknown` element is not included [elements-dropped]",
+            "1 `output outputLevel` attribute is not included [attributes-dropped]",
             "1 `qualitativeSpecies sboTerm` attribute is not included [attributes-dropped]",
             "the formatting of notes is not included (elements with notes: 1) \
              [formatting-dropped]",
@@ -457,8 +469,6 @@ fn annotations_in_other_vocabularies_are_read() {
             "1 `y` element is not included [elements-dropped]",
             "the formatting of notes is not included (elements with notes: 1) \
              [formatting-dropped]",
-            "the common model does not distinguish the qualifiers of models and of biology \
-             (affected links: 2) [vocabulary-dropped]",
         ]
     );
 }

@@ -1,7 +1,7 @@
 //! Reads the elements of a document.
 
-use super::annotation::{Description, Subject, read_annotation, read_notes};
-use super::formula::{FormulaError, FormulaReader};
+use super::annotation::{Description, read_annotation, read_notes};
+use super::formula::{Constant, FormulaError, FormulaReader};
 use super::{CREATED, ID, MODIFIED, VERSION, VERSION_NOTE, element_name};
 use crate::conversion::boolean::Expansion;
 use crate::conversion::levels::{find_starts, max_levels};
@@ -24,8 +24,6 @@ pub(super) struct Losses {
     elements: BTreeMap<String, usize>,
     /// The number of notes that have more than plain paragraphs.
     pub(super) formatted_notes: usize,
-    /// The number of links that would be written with the other vocabulary.
-    pub(super) vocabularies: usize,
     attributes: BTreeMap<String, usize>,
     moved_annotations: usize,
     /// The number of creators and contributors of elements other than the model.
@@ -76,14 +74,6 @@ impl Losses {
         }
         log.dropped_history(self.people);
         log.dropped("annotations-dropped", self.dates, "transition date");
-        if self.vocabularies > 0 {
-            let message = format!(
-                "the common model does not distinguish the qualifiers of models and of biology \
-                 (affected links: {})",
-                self.vocabularies
-            );
-            log.report("vocabulary-dropped", None, message);
-        }
     }
 }
 
@@ -244,7 +234,7 @@ impl Reader {
                 "listOfTransitions" => transitions.extend(self.items(&child, &["transition"])),
                 // Every document needs a compartment, so this one has no information.
                 "listOfCompartments" if is_plain_compartment(&child) => {}
-                _ => self.read_annotations(&child, Subject::Model, &mut description),
+                _ => self.read_annotations(&child, &mut description),
             }
         }
         let mut annotations = description.annotations;
@@ -281,10 +271,10 @@ impl Reader {
     }
 
     /// Reads a child element that has notes or annotations. Other elements are not read.
-    fn read_annotations(&mut self, child: &XmlElement, subject: Subject, result: &mut Description) {
+    fn read_annotations(&mut self, child: &XmlElement, result: &mut Description) {
         match element_name(child).as_str() {
             "notes" => read_notes(child, result, &mut self.losses),
-            "annotation" => read_annotation(child, subject, result, &mut self.losses),
+            "annotation" => read_annotation(child, result, &mut self.losses),
             _ => self.losses.drop_element(child),
         }
     }
@@ -343,7 +333,7 @@ impl Reader {
         variable.set_display_name(display_name.filter(|it| !it.is_empty() && *it != id));
         let mut description = Description::default();
         for child in species.child_elements() {
-            self.read_annotations(&child, Subject::Variable, &mut description);
+            self.read_annotations(&child, &mut description);
         }
         *variable.annotations_mut() = description.into_annotations(&mut self.losses);
 
@@ -419,7 +409,7 @@ impl Reader {
                 "listOfFunctionTerms" => {
                     terms.extend(self.items(&child, &["defaultTerm", "functionTerm"]));
                 }
-                _ => self.read_annotations(&child, Subject::Variable, &mut description),
+                _ => self.read_annotations(&child, &mut description),
             }
         }
         if outputs.is_empty() {
@@ -443,7 +433,10 @@ impl Reader {
             return;
         };
         let first = self.model.variables[*first].name().clone();
-        let function = self.read_terms(&terms, &first, described, &constants, &mut description);
+        let function = self.read_terms(&terms, &first, described, &mut constants, &mut description);
+        for output in &outputs {
+            self.drop_output_attributes(output, &constants);
+        }
         let annotations = description.into_annotations(&mut self.losses);
         self.losses.moved_annotations += count_items(&annotations);
 
@@ -468,7 +461,7 @@ impl Reader {
         &mut self,
         input: &XmlElement,
         described: &str,
-        constants: &mut HashMap<String, Option<Level>>,
+        constants: &mut HashMap<String, Constant>,
     ) -> Option<Input> {
         let known = [
             "qualitativeSpecies",
@@ -481,11 +474,11 @@ impl Reader {
         self.losses.drop_attributes(input, &known);
         let mut description = Description::default();
         for child in input.child_elements() {
-            self.read_annotations(&child, Subject::Variable, &mut description);
+            self.read_annotations(&child, &mut description);
         }
         let threshold = self.level(input, "thresholdLevel", described);
         if let Some(id) = input.get_attribute("id") {
-            constants.insert(id.trim().to_owned(), threshold);
+            constants.insert(id.trim().to_owned(), Constant::new(threshold));
         }
         let effect = self.required(input, "transitionEffect", described);
         if effect == Some(TransitionInputEffect::Consumption) {
@@ -519,17 +512,15 @@ impl Reader {
         &mut self,
         output: &XmlElement,
         described: &str,
-        constants: &mut HashMap<String, Option<Level>>,
+        constants: &mut HashMap<String, Constant>,
     ) -> Option<usize> {
-        let known = ["qualitativeSpecies", "transitionEffect", "outputLevel"];
-        self.losses.drop_attributes(output, &known);
         let mut description = Description::default();
         for child in output.child_elements() {
-            self.read_annotations(&child, Subject::Variable, &mut description);
+            self.read_annotations(&child, &mut description);
         }
         let level = self.level(output, "outputLevel", described);
         if let Some(id) = output.get_attribute("id") {
-            constants.insert(id.trim().to_owned(), level);
+            constants.insert(id.trim().to_owned(), Constant::new(level));
         }
         let effect = self.required(output, "transitionEffect", described);
         if effect == Some(TransitionOutputEffect::Production) {
@@ -545,6 +536,22 @@ impl Reader {
         let of_variable = self.model.variables[target].annotations_mut();
         self.losses.dates += add_annotations(of_variable, annotations);
         Some(target)
+    }
+
+    /// Counts the attributes of an output that are not read. Its level has no meaning when no formula
+    /// uses it.
+    fn drop_output_attributes(
+        &mut self,
+        output: &XmlElement,
+        constants: &HashMap<String, Constant>,
+    ) {
+        let id = output.get_attribute("id");
+        let constant = id.and_then(|id| constants.get(id.trim()));
+        let mut known = vec!["qualitativeSpecies", "transitionEffect"];
+        if constant.is_some_and(|it| it.is_used) {
+            known.push("outputLevel");
+        }
+        self.losses.drop_attributes(output, &known);
     }
 
     /// The position of the variable that an input or an output refers to.
@@ -564,7 +571,7 @@ impl Reader {
         terms: &[XmlElement],
         target: &VariableName,
         described: &str,
-        constants: &HashMap<String, Option<Level>>,
+        constants: &mut HashMap<String, Constant>,
         description: &mut Description,
     ) -> Option<UpdateFunction> {
         if terms.is_empty() {
@@ -580,7 +587,7 @@ impl Reader {
             for child in element.child_elements() {
                 match element_name(&child).as_str() {
                     "math" => formulas.push(child),
-                    _ => self.read_annotations(&child, Subject::Variable, description),
+                    _ => self.read_annotations(&child, description),
                 }
             }
             let level = self.required(element, "resultLevel", &described);
