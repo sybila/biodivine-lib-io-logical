@@ -15,6 +15,18 @@ fn make_valid(name: &str, is_valid: fn(&str) -> bool) -> String {
     }
 }
 
+/// Keeps the names that [`rename_variables`] would change as display names, for formats that have
+/// them. A variable that already has a display name keeps it.
+pub(crate) fn keep_as_display_names(model: &mut LogicalModel, is_valid: fn(&str) -> bool) {
+    for variable in &mut model.variables {
+        let name = variable.name().as_str();
+        if variable.display_name().is_none() && !is_valid(name) {
+            let name = name.to_owned();
+            variable.set_display_name(Some(name));
+        }
+    }
+}
+
 /// Chooses a new name for each name that is not valid. The new names are different from all names of
 /// the list, and from the `reserved` ones.
 fn choose_names<'a>(

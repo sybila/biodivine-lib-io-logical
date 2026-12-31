@@ -119,8 +119,8 @@ use crate::conversion::log::Log;
 use crate::conversion::regulations::{add_missing_regulations, merge_regulations};
 use crate::logical_model::unique_names::UniqueNames;
 use crate::{
-    Annotations, Condition, Conversion, ConversionError, ConversionOptions, Essentiality, Level,
-    LogicalModel, Regulation, Sign, Term, UpdateFunction, Variable, VariableName,
+    Annotations, Condition, Conversion, ConversionError, ConversionOptions, Level, LogicalModel,
+    Regulation, Sign, Term, UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_bma::update_function::BmaUpdateFunction;
 use biodivine_lib_io_bma::{
@@ -490,10 +490,7 @@ fn report_dropped(model: &LogicalModel, log: &mut Log) {
     let notes = model.variables().iter().map(|it| it.annotations());
     let notes = notes.chain([model.annotations()]).map(|it| it.notes.len());
     log.dropped_details(model, notes.sum());
-    let regulations = model.regulations();
-    let is_restricted = |it: &&Regulation| it.essentiality() != Essentiality::Unrestricted;
-    let essentiality = regulations.iter().filter(is_restricted).count();
-    log.dropped("essentiality-dropped", essentiality, "essentiality value");
+    log.dropped_essentiality(model);
 }
 
 /// Places the variables in a grid. Its container is large enough for all of them.

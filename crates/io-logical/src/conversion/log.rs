@@ -1,4 +1,7 @@
-use crate::{Conversion, ConversionError, LogicalModel, ReportEntry, VariableName};
+use crate::{
+    Annotations, Conversion, ConversionError, Essentiality, LogicalModel, ModelHistory, Regulation,
+    ReportEntry, VariableName,
+};
 
 /// Collects what happens during a conversion.
 #[derive(Default)]
@@ -56,14 +59,14 @@ impl Log {
             display_names.count(),
             "display name",
         );
-        let history = model.history();
-        let dates = [&history.created, &history.modified];
-        let history = history.creators.len()
-            + history.contributors.len()
-            + dates.into_iter().flatten().count();
-        self.dropped("history-dropped", history, "history item");
+        self.dropped_history(count_history(model.history()));
         let annotations = count_annotations(model) - written_annotations;
         self.dropped("annotations-dropped", annotations, "annotation");
+    }
+
+    /// Reports the people and dates in the history of a model.
+    pub(crate) fn dropped_history(&mut self, count: usize) {
+        self.dropped("history-dropped", count, "history item");
     }
 
     /// Reports the initial levels of a model, for formats that cannot express them.
@@ -71,6 +74,14 @@ impl Log {
         let variables = model.variables().iter();
         let count = variables.filter(|it| it.initial_level().is_some()).count();
         self.dropped("initial-levels-dropped", count, "initial level");
+    }
+
+    /// Reports what a model says about the essentiality of regulations, for formats that cannot
+    /// express it.
+    pub(crate) fn dropped_essentiality(&mut self, model: &LogicalModel) {
+        let is_restricted = |it: &&Regulation| it.essentiality() != Essentiality::Unrestricted;
+        let count = model.regulations().iter().filter(is_restricted).count();
+        self.dropped("essentiality-dropped", count, "essentiality statement");
     }
 
     /// Fails if a part of the model uses something that is not in the model. Reports the
@@ -115,6 +126,16 @@ fn count_annotations(model: &LogicalModel) -> usize {
         .chain(variables)
         .chain(regulations)
         .chain(functions)
-        .map(|it| it.links.len() + it.notes.len() + it.properties.len())
+        .map(count_items)
         .sum()
+}
+
+pub(crate) fn count_items(annotations: &Annotations) -> usize {
+    annotations.links.len() + annotations.notes.len() + annotations.properties.len()
+}
+
+/// The number of people and dates.
+pub(crate) fn count_history(history: &ModelHistory) -> usize {
+    let dates = [&history.created, &history.modified];
+    history.creators.len() + history.contributors.len() + dates.into_iter().flatten().count()
 }

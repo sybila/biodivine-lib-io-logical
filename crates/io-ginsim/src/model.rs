@@ -5,7 +5,7 @@ use crate::error::{ModelError, ReadError};
 use crate::initial_state::InitialState;
 use crate::parser;
 use crate::update_function::{UpdateFunction, incoming_edges, update_function};
-use crate::variable::Variable;
+use crate::variable::{Variable, check_word};
 use crate::xml::{XmlElement, XmlNode};
 use biodivine_lib_io_core::{Diagnostic, ParseError, Parsed, Position, Severity, Span};
 use std::collections::BTreeMap;
@@ -378,6 +378,16 @@ impl GinsimModel {
         self.graph.attribute("id")
     }
 
+    /// Sets the identifier of the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::InvalidText`] when the text is empty or contains whitespace.
+    pub fn set_id(&mut self, id: impl Into<String>) -> Result<(), ModelError> {
+        self.graph.set_attribute("id", Some(check_word(id)?));
+        Ok(())
+    }
+
     /// The identifier in the document type declaration, which says the version of the format. For
     /// example, `http://ginsim.org/GINML_2_2.dtd`.
     pub fn document_type(&self) -> Option<&str> {
@@ -393,6 +403,13 @@ impl GinsimModel {
         let graph = self.graph.unknown_elements().into_iter();
         let states = self.initial_states.unknown_elements().into_iter();
         root.chain(graph).chain(states)
+    }
+
+    /// The names and values of the attributes of the graph that this crate does not interpret.
+    pub fn unknown_attributes(&self) -> impl Iterator<Item = (&str, &str)> {
+        let is_known = |name: &str| ["class", "id", "nodeorder"].contains(&name);
+        let attributes = self.graph.attributes();
+        attributes.filter(move |(name, _)| !is_known(name))
     }
 
     /// The entries of the archive that this crate does not interpret, such as perturbations

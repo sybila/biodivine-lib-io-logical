@@ -1,7 +1,7 @@
 mod boolean_encoding;
-mod declarations;
-mod disjoint_terms;
-mod state_set;
+pub(crate) mod declarations;
+pub(crate) mod disjoint_terms;
+pub(crate) mod state_set;
 pub(crate) mod unique_names;
 mod unknown_functions;
 mod validation;

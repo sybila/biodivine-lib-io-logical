@@ -35,10 +35,8 @@ impl LogicalModel {
     /// model is not changed in this case.
     pub fn make_terms_disjoint_with_limit(&mut self, max_steps: usize) -> Cancellable<()> {
         let declarations = Declarations::new(self);
-        let make_disjoint = |function: &UpdateFunction| {
-            let overlaps = find_overlaps(function, &declarations, max_steps)?;
-            Ok(add_negations(function, &overlaps))
-        };
+        let make_disjoint =
+            |function: &UpdateFunction| make_disjoint(function, &declarations, max_steps);
         let functions = self.variables.iter().map(|it| it.update_function());
         let functions: Vec<Option<UpdateFunction>> = functions
             .map(|it| it.map(make_disjoint).transpose())
@@ -50,6 +48,16 @@ impl LogicalModel {
         }
         Ok(())
     }
+}
+
+/// See [`LogicalModel::make_terms_disjoint_with_limit`].
+pub(crate) fn make_disjoint(
+    function: &UpdateFunction,
+    declarations: &Declarations<'_>,
+    max_steps: usize,
+) -> Cancellable<UpdateFunction> {
+    let overlaps = find_overlaps(function, declarations, max_steps)?;
+    Ok(add_negations(function, &overlaps))
 }
 
 /// For each term, the earlier terms that can hold in the same state, or `None` when the term is never

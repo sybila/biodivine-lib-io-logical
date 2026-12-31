@@ -3,6 +3,7 @@
 
 pub(crate) mod annotations;
 pub(crate) mod boolean;
+pub(crate) mod levels;
 pub(crate) mod log;
 pub(crate) mod names;
 mod options;
