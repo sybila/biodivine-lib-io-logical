@@ -89,10 +89,13 @@ pub const FORMATS: &[Format] = &[
         name: "TabularQual",
         file: None,
         is_boolean: false,
-        read: |text| {
-            Ok(tabular_qual::to_logical(&read_text::<TabularQualModel>(text)?)?.into_value())
+        read: read_tabular_qual,
+        write: |model| {
+            let model = tabular_qual::from_logical(model, &options())?.into_value();
+            let parts = model.write_parts().into_iter();
+            let texts: Vec<_> = parts.flat_map(|(name, text)| [name, text]).collect();
+            write_text(texts.join(PART_SEPARATOR))
         },
-        write: |model| write_text(tabular_qual::from_logical(model, &options())?.into_value()),
     },
     Format {
         name: SBML,
@@ -113,6 +116,9 @@ pub const SBML: &str = "SBML-qual";
 
 /// Divides the two files of a MaBoSS model.
 const SEPARATOR: &str = "\n// configuration\n";
+
+/// Divides the names and contents of the CSV files of a TabularQual model.
+const PART_SEPARATOR: &str = "\0";
 
 fn options() -> ConversionOptions {
     ConversionOptions::default()
@@ -171,6 +177,17 @@ fn read_ginsim(file: &[u8]) -> Result<LogicalModel> {
     }
     model.rename_variables(&names)?;
     Ok(model)
+}
+
+/// Workbooks are not used, because the cells of Excel are too short for some models.
+fn read_tabular_qual(text: &[u8]) -> Result<LogicalModel> {
+    let texts: Vec<_> = str::from_utf8(text)?.split(PART_SEPARATOR).collect();
+    let (parts, _) = texts.as_chunks();
+    let parts = parts.iter().map(|[name, text]| (name, text));
+    let model = TabularQualModel::read_parts(parts)?.into_value();
+    let again = TabularQualModel::read_parts(model.write_parts())?.into_value();
+    check_same(&model, &again)?;
+    Ok(tabular_qual::to_logical(&model)?.into_value())
 }
 
 /// The crate `biodivine-lib-sbml` has its own tests, so writing is not checked again.

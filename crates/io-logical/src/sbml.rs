@@ -37,7 +37,8 @@
 //! - A formula can have the operators `and`, `or`, `not`, `xor`, `implies`, `eq`, `neq`, `lt`,
 //!   `leq`, `gt` and `geq`, and the constants `true` and `false`. A comparison has a species and a
 //!   number. In place of the number, it can have the `id` of an input or an output, which stands
-//!   for the `thresholdLevel` or `outputLevel`.
+//!   for the `thresholdLevel` or `outputLevel`. The operators `eq` and `neq` can also have two
+//!   formulas.
 //! - The common model has one regulation for all inputs of a transition with the same species. It has
 //!   no thresholds, because they follow from the update function. If they do not, this is reported.
 //! - The attribute `essential` of an input, which AEON adds to the format, gives the
@@ -66,7 +67,8 @@
 //!   update function uses has to be an input. The missing ones are added.
 //! - A renamed variable keeps its original name as the display name if it has none.
 //! - The links of variables have the qualifiers of biology (`bqbiol`). The links of the model have
-//!   the qualifiers of models (`bqmodel`) where they exist. Each note is a paragraph.
+//!   the qualifiers of models (`bqmodel`) where they exist, even if the original link had the
+//!   qualifier of biology with the same name. Each note is a paragraph.
 //! - The properties described above are written back. The format has no place for others.
 //!
 //! # Codes
@@ -96,7 +98,6 @@
 //! | `thresholds-dropped` | report | the threshold of an input is not a level that the update function uses |
 //! | `transition-dropped` | report | a transition has no output |
 //! | `transition-without-terms` | report | a variable is regulated, but has no update function. The format requires one, so some tools cannot read this |
-//! | `vocabulary-dropped` | report | a link has a qualifier of models instead of biology, or the other way around |
 //! | `unknown-constant-as-input` | report | an unknown constant is written as an input, because the format has no unknown functions |
 //! | `cancelled` | error | the conversion was stopped by the [`cancel_this`] crate |
 //! | `effect-not-supported` | error | a transition consumes or produces its species, as in a Petri net |

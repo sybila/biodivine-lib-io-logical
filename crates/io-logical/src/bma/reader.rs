@@ -8,7 +8,7 @@ use biodivine_lib_io_bma::update_function::{
 };
 use biodivine_lib_io_bma::{BmaVariable, Decimal};
 use biodivine_lib_io_core::Expression;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A number that depends on the levels of variables.
 pub(super) struct Steps {
@@ -135,24 +135,16 @@ impl Reader<'_> {
         let ranges = variables.iter().map(|id| self.variables[id].0.range());
         let sizes = ranges.map(|(low, high)| to_usize(high - low) + 1);
         let table_size = sizes.fold(nodes.len(), usize::saturating_mul);
-        let result = if has_repetition
-            && nodes.iter().any(|(node, _)| combines_values(node))
-            && table_size <= Self::TABLE_LIMIT
-        {
-            self.expansion.spend(table_size / Self::FAST_STEPS)?;
-            let mut arguments = Vec::new();
-            for id in &variables {
-                arguments.push(self.read_variable(*id, target)?);
-            }
-            let evaluate = |values: &[Decimal]| {
-                let values = variables.iter().copied().zip(values.iter().copied());
-                let value = function.evaluate_raw(&values.collect())?;
-                Ok(Decimal::from(target.normalize_output_level(value)))
-            };
-            self.apply(arguments, evaluate)?
+        let is_small = table_size <= Self::TABLE_LIMIT;
+        let has_arithmetic = nodes.iter().any(|(node, _)| combines_values(node));
+        let result = if has_repetition && has_arithmetic && is_small {
+            self.read_table(function, &variables, table_size, target)?
         } else {
             match self.read_nodes(&nodes, target) {
-                // The levels for which the evaluation fails may be impossible.
+                // The operands for which the evaluation fails may be impossible together.
+                Err(Problem::Evaluation(_)) if has_repetition && is_small => {
+                    self.read_table(function, &variables, table_size, target)?
+                }
                 Err(Problem::Evaluation(error))
                     if has_repetition
                         && !matches!(error, EvaluationError::EmptyAggregation { .. }) =>
@@ -165,6 +157,26 @@ impl Reader<'_> {
         let normalize =
             |values: &[Decimal]| Ok(Decimal::from(target.normalize_output_level(values[0])));
         self.apply(vec![result], normalize)
+    }
+
+    /// Evaluates the whole function for all levels of its variables.
+    fn read_table(
+        &mut self,
+        function: &BmaUpdateFunction,
+        variables: &BTreeSet<u32>,
+        table_size: usize,
+        target: &BmaVariable,
+    ) -> Result<Steps, Problem> {
+        self.expansion.spend(table_size / Self::FAST_STEPS)?;
+        let mut arguments = Vec::new();
+        for id in variables {
+            arguments.push(self.read_variable(*id, target)?);
+        }
+        self.apply(arguments, |values| {
+            let values = variables.iter().copied().zip(values.iter().copied());
+            let value = function.evaluate_raw(&values.collect())?;
+            Ok(Decimal::from(target.normalize_output_level(value)))
+        })
     }
 
     /// Reads one operator after another.

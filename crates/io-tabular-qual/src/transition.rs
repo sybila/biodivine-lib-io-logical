@@ -133,9 +133,11 @@ pub(crate) fn read_reference(text: &str) -> &str {
 /// ```
 /// use biodivine_lib_io_tabular_qual::TabularQualModel;
 ///
-/// let file = "=== Species.csv\nSpecies_ID\nA\nB\n\n\
-///             === Transitions.csv\nTarget,Level,Rule\nA,1,B\nA,2,B:2\n";
-/// let model = TabularQualModel::parse(file).expect("valid").into_value();
+/// let files = [
+///     ("Species.csv", "Species_ID\nA\nB\n"),
+///     ("Transitions.csv", "Target,Level,Rule\nA,1,B\nA,2,B:2\n"),
+/// ];
+/// let model = TabularQualModel::read_parts(files).expect("valid").into_value();
 ///
 /// let function = model.update_functions().next().expect("there is one");
 /// assert_eq!(function.target().id(), Some("A"));

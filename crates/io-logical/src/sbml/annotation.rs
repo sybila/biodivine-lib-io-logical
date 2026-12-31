@@ -138,7 +138,6 @@ pub(super) fn read_notes(notes: &XmlElement, result: &mut Description, losses: &
 /// Adds the content of an `annotation` element.
 pub(super) fn read_annotation(
     annotation: &XmlElement,
-    subject: Subject,
     result: &mut Description,
     losses: &mut Losses,
 ) {
@@ -153,18 +152,13 @@ pub(super) fn read_annotation(
                 continue;
             }
             for property in description.child_elements() {
-                read_property(&property, subject, result, losses);
+                read_property(&property, result, losses);
             }
         }
     }
 }
 
-fn read_property(
-    property: &XmlElement,
-    subject: Subject,
-    result: &mut Description,
-    losses: &mut Losses,
-) {
+fn read_property(property: &XmlElement, result: &mut Description, losses: &mut Losses) {
     let url = property.namespace_url();
     let name = property.tag_name();
     if url == BIOLOGY.1 || url == MODEL.1 {
@@ -178,9 +172,6 @@ fn read_property(
                 }
                 None => losses.drop_element(&item),
             }
-        }
-        if vocabulary(subject, &name).1 != url {
-            losses.vocabularies += resources.len();
         }
         let links = resources.into_iter().map(|it| Annotation::new(&name, it));
         result.annotations.links.extend(links);

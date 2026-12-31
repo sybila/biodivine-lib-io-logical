@@ -122,12 +122,13 @@ impl Annotation {
     }
 }
 
-/// The links whose target is missing, which [`Annotation::read`] ignores.
+/// The number of links without the attribute for the target. [`Annotation::read`] also ignores links
+/// with an empty target, but nothing is lost then.
 pub(crate) fn count_invalid_links(parent: &XmlElement) -> usize {
     let lists = annotation_parts(parent).filter(|part| part.name() == "linklist");
     let links = lists.flat_map(XmlElement::child_elements);
     links
-        .filter(|link| link.name() == "link" && link_target(link).is_none())
+        .filter(|link| link.name() == "link" && link_attribute(link).is_none())
         .count()
 }
 
@@ -137,8 +138,11 @@ fn annotation_parts(parent: &XmlElement) -> impl Iterator<Item = &XmlElement> {
 }
 
 fn link_target(link: &XmlElement) -> Option<&str> {
-    let target = link.attribute("xlink:href").or(link.attribute("href"));
-    target.filter(|target| !target.is_empty())
+    link_attribute(link).filter(|target| !target.is_empty())
+}
+
+fn link_attribute(link: &XmlElement) -> Option<&str> {
+    link.attribute("xlink:href").or(link.attribute("href"))
 }
 
 /// Checks that an XML file can contain the text.

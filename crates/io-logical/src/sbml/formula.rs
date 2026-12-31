@@ -26,11 +26,25 @@ fn not_supported<T>(message: impl Into<String>) -> Result<T, FormulaError> {
     Err(FormulaError("formula-not-supported", message.into()))
 }
 
+/// The level that the identifier of an input or an output stands for.
+pub(super) struct Constant {
+    pub(super) level: Option<Level>,
+    /// Whether a formula has the identifier.
+    pub(super) is_used: bool,
+}
+
+impl Constant {
+    pub(super) fn new(level: Option<Level>) -> Self {
+        let is_used = false;
+        Self { level, is_used }
+    }
+}
+
 pub(super) struct FormulaReader<'a> {
     /// The identifiers of species.
     pub(super) species: &'a HashMap<String, usize>,
-    /// The levels that the identifiers of inputs and outputs stand for.
-    pub(super) constants: &'a HashMap<String, Option<Level>>,
+    /// The identifiers of inputs and outputs.
+    pub(super) constants: &'a mut HashMap<String, Constant>,
     pub(super) expansion: &'a mut Expansion,
     /// Whether a formula has operators that the common model does not have.
     pub(super) is_changed: bool,
@@ -78,6 +92,12 @@ impl FormulaReader<'_> {
             ("xor", _) => self.read_exclusive_or(&arguments, depth),
             ("not", [inner]) => Ok(!self.read(inner, depth + 1)?),
             ("implies", [left, right]) => self.read_implication(left, right, depth),
+            ("eq", [left, right]) if is_condition(left) || is_condition(right) => {
+                self.read_equivalence(left, right, depth)
+            }
+            ("neq", [left, right]) if is_condition(left) || is_condition(right) => {
+                self.read_exclusive_or(&arguments, depth)
+            }
             ("neq", [_, _]) => {
                 self.is_changed = true;
                 Ok(!self.read_comparison(Equal, &arguments)?)
@@ -139,6 +159,18 @@ impl FormulaReader<'_> {
         Ok(result)
     }
 
+    fn read_equivalence(
+        &mut self,
+        left: &XmlElement,
+        right: &XmlElement,
+        depth: usize,
+    ) -> Result<Condition, FormulaError> {
+        self.is_changed = true;
+        let left = self.read(left, depth + 1)?;
+        let right = self.read(right, depth + 1)?;
+        Ok(self.expansion.equivalence(left, right)?)
+    }
+
     fn read_implication(
         &mut self,
         left: &XmlElement,
@@ -153,7 +185,7 @@ impl FormulaReader<'_> {
 
     /// Reads a comparison. With more than two arguments, each one is compared with the next one.
     fn read_comparison(
-        &self,
+        &mut self,
         operator: ComparisonOperator,
         arguments: &[XmlElement],
     ) -> Result<Condition, FormulaError> {
@@ -166,7 +198,7 @@ impl FormulaReader<'_> {
         Ok(Condition::and(pairs.collect::<Result<Vec<_>, _>>()?))
     }
 
-    fn read_operand(&self, element: &XmlElement) -> Result<Operand, FormulaError> {
+    fn read_operand(&mut self, element: &XmlElement) -> Result<Operand, FormulaError> {
         let text = element.text_content();
         let text = text.trim();
         match element_name(element).as_str() {
@@ -176,19 +208,20 @@ impl FormulaReader<'_> {
                 Err(_) => not_supported(format!("the number `{text}` is not a level")),
             },
             "ci" if element.child_elements().is_empty() => {
-                match (self.species.get(text), self.constants.get(text)) {
-                    (Some(_), _) => {
-                        let name = VariableName::new(text).expect("species have an identifier");
-                        Ok(Operand::Variable(name))
-                    }
-                    (None, Some(Some(level))) => Ok(Operand::Level(*level)),
-                    (None, Some(None)) => not_supported(format!(
+                if self.species.contains_key(text) {
+                    let name = VariableName::new(text).expect("species have an identifier");
+                    return Ok(Operand::Variable(name));
+                }
+                let Some(constant) = self.constants.get_mut(text) else {
+                    let message = format!("`{text}` is not a species, an input or an output");
+                    return Err(FormulaError("unknown-variable", message));
+                };
+                constant.is_used = true;
+                match constant.level {
+                    Some(level) => Ok(Operand::Level(level)),
+                    None => not_supported(format!(
                         "`{text}` stands for the level of an input or an output, but that has none"
                     )),
-                    (None, None) => {
-                        let message = format!("`{text}` is not a species, an input or an output");
-                        Err(FormulaError("unknown-variable", message))
-                    }
                 }
             }
             name => not_supported(format!(
@@ -196,6 +229,11 @@ impl FormulaReader<'_> {
             )),
         }
     }
+}
+
+/// Whether an element is a truth value, and not a level.
+fn is_condition(element: &XmlElement) -> bool {
+    matches!(element_name(element).as_str(), "apply" | "true" | "false")
 }
 
 /// The error for an element that is not a truth value.

@@ -405,6 +405,13 @@ impl GinsimModel {
         root.chain(graph).chain(states)
     }
 
+    /// The names and values of the attributes of the graph that this crate does not interpret.
+    pub fn unknown_attributes(&self) -> impl Iterator<Item = (&str, &str)> {
+        let is_known = |name: &str| ["class", "id", "nodeorder"].contains(&name);
+        let attributes = self.graph.attributes();
+        attributes.filter(move |(name, _)| !is_known(name))
+    }
+
     /// The entries of the archive that this crate does not interpret, such as perturbations
     /// (`GINsim-data/mutant`) and simulation settings (`GINsim-data/reg2dyn_parameters`).
     pub fn other_entries(&self) -> &[ArchiveEntry] {

@@ -188,6 +188,8 @@ fn content_that_is_not_interpreted_is_kept_and_listed() {
     };
     let unknown = names(model.unknown_elements().collect());
     assert_eq!(unknown, ["foreign", "nodestyle", "other"]);
+    let unknown: Vec<_> = model.unknown_attributes().collect();
+    assert_eq!(unknown, [("extra", "1")]);
     let variable = &model.variables()[0];
     assert_eq!(names(variable.unknown_elements().collect()), ["custom"]);
     assert_eq!(

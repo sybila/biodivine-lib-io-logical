@@ -252,7 +252,7 @@ fn names_are_unique() {
         ("var_2_2", None),
         ("a_3", Some("a")),
         ("a_2", None),
-        ("a_4", Some("a")),
+        ("a_5", Some("a")),
         ("var_6", None),
         ("var_2", None),
     ];
@@ -484,6 +484,14 @@ fn errors_describe_what_is_not_possible() {
     model.set_update_function(&name("b"), Some(b)).unwrap();
     let error = from_logical(&model, &ConversionOptions::default()).unwrap_err();
     assert_eq!(error.reasons()[0].code(), "unknown-variable");
+}
+
+#[test]
+fn impossible_divisions_by_zero_are_ignored() {
+    // Both operands of the maximum can be zero, but not in the same state.
+    let function = "3 / max(1 - var(1), var(1))";
+    let file = network(&[("a", (0, 1), "0"), ("b", (0, 4), function)], &[]);
+    assert_same_evaluation(&file, &read(&file));
 }
 
 #[test]

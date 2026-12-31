@@ -21,7 +21,7 @@ static DIALECT: LazyLock<Dialect> = LazyLock::new(|| {
         .with_operator(Operator::nary("&", 3))
         .with_operator(Operator::prefix("!", 4))
         .with_numbers(NumberSpec::Integer)
-        .with_constants(["TRUE", "FALSE", "True", "False", "true", "false"])
+        .with_constants(["TRUE", "FALSE"])
         .with_quoted_identifiers();
     for (symbol, _) in COMPARISONS {
         builder = builder.with_operator(Operator::binary(symbol, 5, Associativity::NonAssociative));

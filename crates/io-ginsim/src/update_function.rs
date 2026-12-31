@@ -1,17 +1,17 @@
 use crate::edge::Edge;
 use crate::expression::{self, split_reference};
 use crate::model::{GinsimModel, quote};
-use crate::variable::{Parameter, Variable};
+use crate::variable::Variable;
 use biodivine_lib_io_core::{
     Associativity, Diagnostic, Dialect, Expression, NumberSpec, Operator, ParseError, Position,
     Severity, Span, TextInput,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Display};
 use std::sync::LazyLock;
 
-/// The condition of each parameter mentions the source of every edge to the variable, so a small file
-/// can have huge conditions. This limits the length of all these identifiers together.
+/// The condition of each parameter mentions every regulator of the variable, so a small file can have
+/// huge conditions. This limits the length of all these identifiers together.
 const MAX_PARAMETER_BYTES: usize = 10_000_000;
 
 /// The update function of a variable, as a list of levels with conditions.
@@ -59,8 +59,8 @@ impl UpdateTerm {
 
     /// The condition. It has only these parts:
     ///
-    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=` or
-    ///   `<=`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
+    /// - comparisons of a variable with a level: an [`Expression::Infix`] with the operator `>=`,
+    ///   `<=` or `=`, an [`Expression::Identifier`] on the left, and an [`Expression::Literal`]
     ///   on the right;
     /// - the constants true and false: an [`Expression::Literal`] with the text `1` or `0`;
     /// - the operators `&` and `|` ([`Expression::Nary`]) and `!` ([`Expression::Prefix`]).
@@ -76,6 +76,7 @@ static CONDITIONS: LazyLock<Dialect> = LazyLock::new(|| {
         .with_operator(Operator::nary("&", 2))
         .with_operator(comparison(">="))
         .with_operator(comparison("<="))
+        .with_operator(comparison("="))
         .with_operator(Operator::prefix("!", 4))
         .with_numbers(NumberSpec::Integer)
         .build()
@@ -108,10 +109,10 @@ fn holds(condition: &Expression, level_of: &impl Fn(&str) -> u32) -> bool {
                 unreachable!("comparisons have a variable on the left and a level on the right")
             };
             let level: u32 = text.parse().expect("the literal is a level");
-            if operator == ">=" {
-                level_of(name) >= level
-            } else {
-                level_of(name) <= level
+            match operator.as_str() {
+                ">=" => level_of(name) >= level,
+                "<=" => level_of(name) <= level,
+                _ => level_of(name) == level,
             }
         }
         _ => unreachable!("conditions have no other parts"),
@@ -176,19 +177,12 @@ struct Range<'a> {
 impl Range<'_> {
     /// The condition that the level is in the range.
     fn is_active(&self, span: Span) -> Expression {
+        if self.end == Some(self.start) {
+            return compare(self.source, "=", self.start, span);
+        }
         let start = compare(self.source, ">=", self.start, span);
         let end = self.end.map(|end| compare(self.source, "<=", end, span));
         all([Some(start), end].into_iter().flatten())
-    }
-
-    /// The condition that the level is not in the range.
-    fn is_inactive(&self) -> Expression {
-        let span = Span::new(0, 0);
-        let below = self.start.checked_sub(1);
-        let below = below.map(|level| compare(self.source, "<=", level, span));
-        let above = self.end.and_then(|level| level.checked_add(1));
-        let above = above.map(|level| compare(self.source, ">=", level, span));
-        any([below, above].into_iter().flatten())
     }
 }
 
@@ -210,7 +204,7 @@ struct Reader<'a> {
     by_source: Lookup<&'a str>,
     by_level: Lookup<(&'a str, u32)>,
     /// The lowest level at which each regulator has an effect.
-    thresholds: HashMap<&'a str, u32>,
+    thresholds: BTreeMap<&'a str, u32>,
     problems: Vec<Diagnostic>,
 }
 
@@ -239,7 +233,7 @@ impl<'a> Reader<'a> {
             let mut later = starts[range.source].range(range.start..).skip(1);
             range.end = later.next().map(|next| next - 1);
         }
-        let mut thresholds = HashMap::new();
+        let mut thresholds = BTreeMap::new();
         for range in &ranges {
             let lowest = thresholds.entry(range.source).or_insert(range.start);
             *lowest = range.start.min(*lowest);
@@ -338,37 +332,36 @@ impl<'a> Reader<'a> {
         ("unknown-edge", message)
     }
 
-    /// Adds the terms for the parameters and the base level.
+    /// Adds the terms for the parameters and the base level, which is a parameter without interactions.
     fn read_parameters(&mut self, terms: &mut Vec<(u32, Expression)>) {
-        let count = self.variable.parameters().count();
-        let sources: usize = self.ranges.iter().map(|range| range.source.len()).sum();
-        // The base level also has a condition with all edges.
-        if count.saturating_add(1).saturating_mul(sources) > MAX_PARAMETER_BYTES {
-            let edges = self.ranges.len();
+        let base = self.variable.base_level().map(|level| (level, Vec::new()));
+        let parameters = self.variable.parameters();
+        let parameters = parameters.map(|it| (it.level(), it.interactions().to_vec()));
+        let parameters: Vec<_> = parameters.chain(base).collect();
+        let sources: usize = self.thresholds.keys().map(|source| source.len()).sum();
+        if parameters.len().saturating_mul(sources) > MAX_PARAMETER_BYTES {
+            let (count, regulators) = (parameters.len(), self.thresholds.len());
             let message = format!(
-                "the conditions of {count} parameters for {edges} edges to the variable are too \
-                 large"
+                "the conditions of {count} parameters for {regulators} regulators are too large"
             );
             return self.error("too-many-parameters", message);
         }
-        for parameter in self.variable.parameters() {
-            if let Some(condition) = self.read_parameter(&parameter) {
-                terms.push((parameter.level(), condition));
+        for (level, interactions) in parameters {
+            if let Some(condition) = self.read_parameter(&interactions) {
+                terms.push((level, condition));
             }
-        }
-        if let Some(level) = self.variable.base_level() {
-            terms.push((level, all(self.ranges.iter().map(Range::is_inactive))));
         }
     }
 
-    fn read_parameter(&mut self, parameter: &Parameter) -> Option<Expression> {
+    fn read_parameter(&mut self, interactions: &[String]) -> Option<Expression> {
         let mut conditions = Vec::new();
         let mut active = HashSet::new();
-        for interaction in parameter.interactions() {
+        for interaction in interactions {
             match self.find_interaction(interaction) {
                 Some(Found::One(index)) => {
-                    active.insert(index);
-                    conditions.push(self.ranges[index].is_active(Span::new(0, 0)));
+                    let range = &self.ranges[index];
+                    active.insert(range.source);
+                    conditions.push(range.is_active(Span::new(0, 0)));
                 }
                 Some(Found::Many) => {
                     let message = format!("`{interaction}` refers to more than one edge");
@@ -382,9 +375,13 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        for (index, range) in self.ranges.iter().enumerate() {
-            if !active.contains(&index) {
-                conditions.push(range.is_inactive());
+        // The edges of one regulator exclude each other, so only the other regulators are left.
+        for (source, threshold) in &self.thresholds {
+            if !active.contains(source) {
+                conditions.push(match threshold.checked_sub(1) {
+                    Some(level) => compare(source, "<=", level, Span::new(0, 0)),
+                    None => any([]),
+                });
             }
         }
         Some(all(conditions))

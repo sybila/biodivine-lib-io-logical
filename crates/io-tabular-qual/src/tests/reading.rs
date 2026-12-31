@@ -29,7 +29,7 @@ fn rules_are_written_in_a_standard_form() {
         ("A>2|A<1|A<=1|A>=1", "A > 2 | A < 1 | A <= 1 | A >= 1"),
         // Constants.
         (
-            "TRUE | false | True | 0 | 1 | 2",
+            "TRUE | false | tRuE | 0 | 1 | 2",
             "TRUE | FALSE | TRUE | 0 | 1 | 2",
         ),
         (" A\n&\nB ", "A & B"),
@@ -90,7 +90,7 @@ fn a_model_can_be_written_to_a_directory() {
     let model = read(&[
         ("x_species.CSV", "Species_ID\nA\n"),
         ("x_TRANSITIONS.csv", "Target,Rule\nA,A\n"),
-        ("Lab.v1.csv", "\n,\na,,b,\n\"\", \n\"=== X.csv\"\n"),
+        ("Lab.v1.csv", "\n,\na,,b,\n\"\", \nx\n"),
     ])
     .into_value();
     assert_eq!(model.other_sheets()[0].name(), "Lab.v1");
@@ -98,6 +98,22 @@ fn a_model_can_be_written_to_a_directory() {
     std::fs::write(directory.join("ignored.txt"), "text").expect("the directory exists");
     let again = TabularQualModel::read_path(&directory).expect("valid");
     assert_eq!(again.value(), &model);
+
+    // A sheet that has no content anymore replaces the old file.
+    let mut model = read(&[
+        ("Species.csv", SPECIES),
+        ("Transitions.csv", "Target,Rule\n"),
+        ("Interactions.csv", "Target,Source\nA,B\n"),
+        ("Model.csv", "Version,1\n"),
+    ])
+    .into_value();
+    model.write_path(&directory).expect("the directory exists");
+    model.remove_interaction(0).expect("there is one");
+    model.info_mut().set_field("Version", "").expect("valid");
+    model.write_path(&directory).expect("the directory exists");
+    let again = TabularQualModel::read_path(&directory).expect("valid");
+    assert_eq!(again.value().interactions(), []);
+    assert_eq!(again.value().info(), model.info());
 
     std::fs::write(directory.join("Lab.v1.csv"), [0xff]).expect("the directory exists");
     let error = TabularQualModel::read_path(&directory).expect_err("the text is not UTF-8");
@@ -211,7 +227,7 @@ fn the_written_columns_have_the_order_of_the_format() {
     let expected = "Transitions_ID,Name,Target,Level,Rule,Relation1,Identifier1,Relation2,\
                     Identifier10,Notes1,Comments,Alpha,Zed\n\
                     ,,\"\"\"NF-kB\"\"\",,A,,,is,x:10,,,2,1\n";
-    assert_eq!(model.write_parts()[1].1, expected);
+    assert_eq!(model.write_parts()[2].1, expected);
 }
 
 #[test]
@@ -316,17 +332,6 @@ fn fields_that_are_not_defined_are_kept() {
         "unnamed-column",
     ];
     assert_eq!(codes, expected);
-}
-
-#[test]
-fn a_line_in_quotes_does_not_begin_a_sheet() {
-    let text = "\n=== Species.csv\nSpecies_ID,Name\nA,\"5\n=== Notes.csv\"\nB,5\"\n\n\
-                === Transitions.csv \r\nTarget,Rule\n=== README.csv";
-    let model: TabularQualModel = text.parse().expect("valid");
-    assert_eq!(model.species()[0].name(), Some("5\n=== Notes.csv"));
-    assert_eq!(model.species().len(), 2);
-    assert_eq!(model.other_sheets()[0].name(), "README");
-    check_round_trip(&model);
 }
 
 #[test]

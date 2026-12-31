@@ -163,7 +163,6 @@ fn reports_describe_what_is_different() {
         [
             "`a`: the update function is from the rates, because the attribute `logic` is a \
              different function [logic-disagrees]",
-            "`b`: `and`, `or` and `not` replace the other operators [operators-replaced]",
             "2 rates are not included [rates-dropped]",
             "2 attributes are not included [attributes-dropped]",
             "1 parameter is not included [parameters-dropped]",
@@ -172,25 +171,20 @@ fn reports_describe_what_is_different() {
         ]
     );
 
-    let network = "//#!name:A\nnode a { //#!variable:a:color:red\n }";
+    let network = "#!name:A\nnode a { //#!variable:a:color:red\n }";
     let converted = read(network, "//#!run:5").unwrap();
     assert!(converted.report().is_empty());
     assert_eq!(converted.value().name(), Some("A"));
     let written = from_logical(converted.value(), &permissive()).unwrap();
     let expected = "//#!name:A\n//#!run:5\n//#!variable:a:color:red\nnode a {\n}\n";
     assert_eq!(written.value().0.to_string(), expected);
-
-    // The report does not depend on the values of the conditional expression.
-    for (logic, is_changed) in [
-        ("a ? 1 : b", true),
-        ("a ? b : 0", true),
-        ("a ? 1 : 0", false),
-    ] {
-        let network = format!("node a {{}} node b {{ logic = {logic}; }}");
-        let entries = report(read(&network, ""));
-        let is_reported = entries.iter().any(|it| it.contains("[operators-replaced]"));
-        assert_eq!(is_reported, is_changed, "{logic}");
-    }
+    assert_eq!(
+        report(read("#!variable:b:color:red\nnode a {}", "")),
+        [
+            "1 annotation is not included, because the model has no such object: `variable:b` \
+             [unknown-annotation-target]"
+        ]
+    );
 
     let function = UpdateFunction::boolean(equal("NOT", 0));
     let mut model = model(&[
@@ -218,10 +212,10 @@ fn reports_describe_what_is_different() {
     assert_eq!(
         report(Ok(written)),
         [
+            "`NOT`: the variable is an unknown constant, which the format cannot express, so \
+             it is written as an input [unknown-constant-as-input]",
             "`NOT`: the new name is `_NOT` [renamed]",
             "`true`: the new name is `_true` [renamed]",
-            "`_NOT`: the variable is an unknown constant, which the format cannot express, so \
-             it is written as an input [unknown-constant-as-input]",
             "1 regulation is not included [regulations-dropped]",
             "1 display name is not included [display-names-dropped]",
             "2 history items are not included [history-dropped]",
@@ -322,7 +316,7 @@ fn errors_describe_what_is_not_possible() {
             "",
         );
         let error = error.unwrap_err();
-        assert_eq!(error.reasons()[0].code(), "invalid-rate");
+        assert_eq!(error.reasons()[0].code(), "invalid-attribute");
         assert_eq!(error.reasons()[0].variable(), Some(&name("a")));
     }
     let deep = deepest_function("!(", ")");
@@ -338,11 +332,11 @@ fn errors_describe_what_is_not_possible() {
     add_regulation(&mut model, "a", "b");
     assert_eq!(
         reasons(from_logical(&model, &ConversionOptions::default())),
-        [
-            "`b`: the variable is regulated, but it has no update function \
-             [missing-update-function]",
-            "`a`: the format has no uninterpreted functions, such as `f` \
-             [function-not-expressible]",
-        ]
+        ["`b`: the variable is regulated, but it has no update function [missing-update-function]"]
+    );
+    model.regulations.clear();
+    assert_eq!(
+        reasons(from_logical(&model, &ConversionOptions::default())),
+        ["`a`: the format has no uninterpreted functions, such as `f` [function-not-expressible]"]
     );
 }

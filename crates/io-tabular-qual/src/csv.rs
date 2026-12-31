@@ -1,8 +1,5 @@
 use biodivine_lib_io_core::{Position, Span, TextInput};
 
-/// The start of a line that begins a sheet in the text form of a model.
-const MARKER: &str = "=== ";
-
 /// Where a cell is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -36,22 +33,6 @@ impl<'a> CsvReader<'a> {
             position: 0,
             unclosed: Vec::new(),
         }
-    }
-
-    pub(crate) fn position(&self) -> usize {
-        self.position
-    }
-
-    /// Reads a line such as `=== Species.csv` and returns the name of the file. Returns `None`
-    /// when there is a different line, or no line at all.
-    pub(crate) fn read_marker(&mut self) -> Option<&'a str> {
-        let rest = &self.text[self.position..];
-        let line = &rest[..rest.find(['\n', '\r']).unwrap_or(rest.len())];
-        let file_name = line.strip_prefix(MARKER)?.trim();
-        strip_extension(file_name)?;
-        self.position += line.len();
-        self.skip_line_end();
-        Some(file_name)
     }
 
     /// Reads the next row. An empty line is a row with one empty cell.
@@ -148,9 +129,8 @@ pub(crate) fn write_rows(rows: &[Vec<String>]) -> String {
                 text.push(',');
             }
             // A byte-order mark at the start of a file is not a part of the text.
-            let needs_quotes = cell.contains([',', '"', '\n', '\r'])
-                || cell.starts_with(MARKER)
-                || cell.starts_with('\u{feff}');
+            let needs_quotes =
+                cell.contains([',', '"', '\n', '\r']) || cell.starts_with('\u{feff}');
             if needs_quotes {
                 text.push('"');
                 text.push_str(&cell.replace('"', "\"\""));
@@ -162,11 +142,6 @@ pub(crate) fn write_rows(rows: &[Vec<String>]) -> String {
         text.push('\n');
     }
     text
-}
-
-/// Writes the line that begins a sheet in the text form of a model.
-pub(crate) fn write_marker(file_name: &str) -> String {
-    format!("{MARKER}{file_name}\n")
 }
 
 /// Removes `.csv` from a file name. Returns `None` when there is no such extension, or no name.
