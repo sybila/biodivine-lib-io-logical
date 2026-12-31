@@ -2,7 +2,9 @@
 # foundation crate, and the crate `biodivine-lib-io-logical`, which converts between the formats.
 # See `docs/design.md` for the layout and the reasons behind it.
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "corpus-tests"]
+# Commands without `--workspace` use only the published crates.
+default-members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
