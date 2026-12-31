@@ -125,7 +125,8 @@
 
 use crate::conversion::boolean::{Expansion, Syntax, TooLarge, UninterpretedFunction, no_span};
 use crate::conversion::levels::{
-    Reader, max_levels, normalize_functions, remove_input_functions, selected_levels, set_levels,
+    Reader, find_starts, max_levels, normalize_functions, remove_input_functions, selected_levels,
+    set_levels,
 };
 use crate::conversion::log::{Log, count_history};
 use crate::conversion::names::{keep_as_display_names, rename_variables};
@@ -634,41 +635,12 @@ fn connect(
                 Ok(Some(signs)) => edges = signs,
                 Ok(None) | Err(Interrupted::TooLarge) => {}
                 Err(Interrupted::Cancelled(_)) => {
-                    log.error("cancelled", None, "the conversion was cancelled");
+                    log.cancelled();
                     return result;
                 }
             }
         }
         result.push(Connection { regulation, edges });
-    }
-    result
-}
-
-/// The levels at which the edges to a variable must begin, by their source: the conditions of the
-/// update function change their value only at these levels. A source is not included when there is no
-/// such level.
-fn find_starts<'a>(
-    variable: &'a Variable,
-    max_levels: &HashMap<VariableName, Level>,
-) -> HashMap<&'a VariableName, BTreeSet<u32>> {
-    let mut comparisons = Vec::new();
-    for term in variable
-        .update_function()
-        .into_iter()
-        .flat_map(|it| it.terms())
-    {
-        find_comparisons(term.condition(), &mut comparisons);
-    }
-    let mut result: HashMap<_, BTreeSet<u32>> = HashMap::new();
-    for (source, operator, level) in comparisons {
-        let maximum = max_levels[source];
-        if let Some(levels) = selected_levels(operator, level, maximum) {
-            let (first, last) = levels.into_inner();
-            let starts = [first, last + 1].into_iter();
-            for start in starts.filter(|it| (1..=maximum.value()).contains(it)) {
-                result.entry(source).or_default().insert(start);
-            }
-        }
     }
     result
 }
@@ -707,22 +679,6 @@ fn find_signs(
         effect = (effect.0 || increases, effect.1 || decreases);
     }
     Ok((effect == (true, true)).then_some(signs))
-}
-
-type Comparison<'a> = (&'a VariableName, ComparisonOperator, Level);
-
-fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>>) {
-    if let Condition::Comparison {
-        expression: LevelExpression::Variable(variable),
-        operator,
-        level,
-    } = condition
-    {
-        found.push((variable, *operator, *level));
-    }
-    for child in condition.children() {
-        find_comparisons(child, found);
-    }
 }
 
 /// The first and the last level for which the comparison holds.

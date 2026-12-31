@@ -10,7 +10,7 @@ use crate::{
     UpdateFunction, Variable, VariableName,
 };
 use biodivine_lib_io_core::Expression;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 /// Translates expressions to conditions.
@@ -175,7 +175,7 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = simplify_terms(function, &max_levels);
         if is_ambiguous(&terms) {
-            terms = merge_neighbors(terms);
+            terms = merge_neighbors(&terms);
         }
         set_terms(variable, terms);
     }
@@ -188,21 +188,19 @@ pub(crate) fn normalize_functions(
         };
         let mut terms = function.terms().to_vec();
         if is_ambiguous(&terms) {
-            // In the worst case, each condition is repeated in all terms after it.
-            let sizes = terms.iter().rev().enumerate();
-            let size = sizes.map(|(count, term)| count * term.condition().size());
-            if expansion.spend(size.sum()).is_err() {
-                let message = "the update function has too many terms with large conditions";
-                log.error(TooLarge::CODE, Some(variable.name()), message);
-                continue;
-            }
             match make_disjoint(
                 function,
                 &declarations,
                 LogicalModel::DEFAULT_ANALYSIS_LIMIT,
+                expansion.remaining(),
             ) {
-                Ok(disjoint) => terms = disjoint.terms().to_vec(),
-                Err(_) => return log.error("cancelled", None, "the conversion was cancelled"),
+                Ok(Some(disjoint)) => terms = disjoint.terms().to_vec(),
+                Ok(None) => {
+                    let message = "the update function has too many terms with large conditions";
+                    log.error(TooLarge::CODE, Some(variable.name()), message);
+                    continue;
+                }
+                Err(_) => return log.cancelled(),
             }
         }
         // At most one term holds, or the constant is the last term. In the first case, the other terms
@@ -267,7 +265,7 @@ fn simplify_terms(
 }
 
 /// Merges terms that are next to each other and have the same level.
-fn merge_neighbors(terms: Vec<Term>) -> Vec<Term> {
+pub(crate) fn merge_neighbors(terms: &[Term]) -> Vec<Term> {
     let groups = terms.chunk_by(|a, b| a.level() == b.level());
     let merge = |group: &[Term]| {
         let conditions = group.iter().map(|term| term.condition().clone());
@@ -310,4 +308,49 @@ pub(crate) fn remove_input_functions(
     });
     log.dropped("annotations-dropped", dropped, "annotation");
     inputs
+}
+
+pub(crate) type Comparison<'a> = (&'a VariableName, ComparisonOperator, Level);
+
+/// Finds all comparisons of variables with levels.
+pub(crate) fn find_comparisons<'a>(condition: &'a Condition, found: &mut Vec<Comparison<'a>>) {
+    if let Condition::Comparison {
+        expression: LevelExpression::Variable(variable),
+        operator,
+        level,
+    } = condition
+    {
+        found.push((variable, *operator, *level));
+    }
+    for child in condition.children() {
+        find_comparisons(child, found);
+    }
+}
+
+/// The levels of each regulator at which the conditions of the update function can change their value.
+/// A regulator is not included when there is no such level.
+pub(crate) fn find_starts<'a>(
+    variable: &'a Variable,
+    max_levels: &HashMap<VariableName, Level>,
+) -> HashMap<&'a VariableName, BTreeSet<u32>> {
+    let mut comparisons = Vec::new();
+    for term in variable
+        .update_function()
+        .into_iter()
+        .flat_map(|it| it.terms())
+    {
+        find_comparisons(term.condition(), &mut comparisons);
+    }
+    let mut result: HashMap<_, BTreeSet<u32>> = HashMap::new();
+    for (source, operator, level) in comparisons {
+        let maximum = max_levels[source];
+        if let Some(levels) = selected_levels(operator, level, maximum) {
+            let (first, last) = levels.into_inner();
+            let starts = [first, last + 1].into_iter();
+            for start in starts.filter(|it| (1..=maximum.value()).contains(it)) {
+                result.entry(source).or_default().insert(start);
+            }
+        }
+    }
+    result
 }

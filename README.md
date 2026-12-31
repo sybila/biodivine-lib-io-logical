@@ -23,7 +23,7 @@ The crates are added one at a time. Available now:
 | [`biodivine-lib-io-maboss`](crates/io-maboss) | the MaBoSS format (`.bnd` and `.cfg`) |
 | [`biodivine-lib-io-tabular-qual`](crates/io-tabular-qual) | the TabularQual format (CSV and XLSX) |
 | [`biodivine-lib-io-ginsim`](crates/io-ginsim) | GINsim archives |
-| [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of all of these formats and BMA; SBML-qual will follow |
+| [`biodivine-lib-io-logical`](crates/io-logical) | the common model and the conversions of all of these formats, SBML-qual and BMA |
 
 SBML-qual and BMA have their own libraries,
 [`biodivine-lib-sbml`](https://github.com/sybila/biodivine-lib-sbml) and

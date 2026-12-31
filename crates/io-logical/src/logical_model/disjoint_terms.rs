@@ -35,8 +35,10 @@ impl LogicalModel {
     /// model is not changed in this case.
     pub fn make_terms_disjoint_with_limit(&mut self, max_steps: usize) -> Cancellable<()> {
         let declarations = Declarations::new(self);
-        let make_disjoint =
-            |function: &UpdateFunction| make_disjoint(function, &declarations, max_steps);
+        let make_disjoint = |function: &UpdateFunction| {
+            let result = make_disjoint(function, &declarations, max_steps, &mut { usize::MAX })?;
+            Ok(result.expect("the size has no limit"))
+        };
         let functions = self.variables.iter().map(|it| it.update_function());
         let functions: Vec<Option<UpdateFunction>> = functions
             .map(|it| it.map(make_disjoint).transpose())
@@ -50,14 +52,30 @@ impl LogicalModel {
     }
 }
 
-/// See [`LogicalModel::make_terms_disjoint_with_limit`].
+/// See [`LogicalModel::make_terms_disjoint_with_limit`]. Subtracts the size of the added conditions from
+/// `max_size`. The result is `None` when they are larger than that.
 pub(crate) fn make_disjoint(
     function: &UpdateFunction,
     declarations: &Declarations<'_>,
     max_steps: usize,
-) -> Cancellable<UpdateFunction> {
+    max_size: &mut usize,
+) -> Cancellable<Option<UpdateFunction>> {
     let overlaps = find_overlaps(function, declarations, max_steps)?;
-    Ok(add_negations(function, &overlaps))
+    let sizes: Vec<_> = function
+        .terms()
+        .iter()
+        .map(|it| it.condition().size())
+        .collect();
+    let added = overlaps
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|index| sizes[*index]);
+    let Some(remaining) = max_size.checked_sub(added.sum()) else {
+        return Ok(None);
+    };
+    *max_size = remaining;
+    Ok(Some(add_negations(function, &overlaps)))
 }
 
 /// For each term, the earlier terms that can hold in the same state, or `None` when the term is never

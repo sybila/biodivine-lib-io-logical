@@ -362,6 +362,31 @@ impl LogicalModel {
     }
 }
 
+/// Finds the first two terms of the update function that have different levels, but hold in the same
+/// state. The result is [`ValidationIssue::AnalysisTooLarge`] when this needs more than `max_steps`.
+pub(crate) fn find_conflict(
+    variable: &Variable,
+    declarations: &Declarations<'_>,
+    max_steps: usize,
+) -> Cancellable<Option<ValidationIssue>> {
+    let Some(function) = variable.update_function() else {
+        return Ok(None);
+    };
+    let mut manager = StateSetManager::new(declarations, max_steps);
+    let mut issues = Vec::new();
+    let result = validate_terms(variable.name(), function, &mut manager, &mut issues);
+    issues.retain(|it| matches!(it, ValidationIssue::ConflictingTerms { .. }));
+    let conflict = issues.into_iter().next();
+    match result {
+        Err(Interrupted::Cancelled(cancelled)) => Err(cancelled),
+        Err(Interrupted::TooLarge) => {
+            let variable = variable.name().clone();
+            Ok(conflict.or(Some(ValidationIssue::AnalysisTooLarge { variable })))
+        }
+        Ok(_) => Ok(conflict),
+    }
+}
+
 /// Finds variables and uninterpreted functions that are not in the model, or not used in the declared
 /// way. These are all problems with [`Severity::Error`].
 fn validate_names(

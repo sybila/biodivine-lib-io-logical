@@ -59,7 +59,7 @@
 //!
 //! Conversions:
 //!
-//! - The modules [`aeon`], [`bma`], [`bnet`], [`booleannet`], [`ginsim`], [`maboss`] and
+//! - The modules [`aeon`], [`bma`], [`bnet`], [`booleannet`], [`ginsim`], [`maboss`], [`sbml`] and
 //!   [`tabular_qual`] convert models of one format. Each has the functions `to_logical` and
 //!   `from_logical`, and describes how the format is translated.
 //! - [`ConversionOptions`] say which changes of the model are allowed ([`Renaming`], [`Dynamics`]).
@@ -144,6 +144,7 @@ mod model_format;
 mod model_history;
 mod name;
 mod regulation;
+pub mod sbml;
 pub mod tabular_qual;
 #[cfg(test)]
 mod tests;
